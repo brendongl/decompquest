@@ -67,7 +67,7 @@ TimeoutStartSec=45min
 Description=Run the Spare Cycles maintainer on a bounded interval
 
 [Timer]
-OnBootSec=5m
+OnActiveSec=2m
 OnUnitActiveSec={args.interval}
 RandomizedDelaySec=90
 Persistent=true
