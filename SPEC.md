@@ -63,6 +63,11 @@ watches simple progress on a web dashboard from their PC or phone. No technical 
     user should do next. Technical details may follow the explanation, but a raw tool error, exit code or
     vague line such as "failed" or "wrong version" is never the whole message. Errors remain visible until
     dismissed and fit on both desktop and phone screens.
+16. **Public explainer website.** Done when: the public project URL opens a fast, responsive one-page site
+    that explains what Spare Cycles is, how the verified work loop protects games and contributors, what the
+    current Docker/Linux preview can and cannot do, the roadmap, and clear links to the preview and source.
+    The page uses the approved app style and a real app screenshot, works without JavaScript, and is deployed
+    automatically from the reviewed public `main` branch.
 
 ## Must never
 - Upload, share or commit game files or anything extracted from them.
@@ -81,7 +86,8 @@ watches simple progress on a web dashboard from their PC or phone. No technical 
 ## Out of scope (for now)
 - N64/PS1/PS2/DS projects (need old Linux compilers; Windows would need WSL). v1 = GameCube/Wii projects
   built on the common decomp-toolkit template, with FSA as the first test project.
-- The community website (later; the relay's stats feed it).
+- An interactive community-statistics website (later; the relay's opt-in stats feed it).
+- Live community statistics, accounts, sign-up forms and blog content on the public explainer site.
 - Answering maintainer review comments automatically.
 
 ## Autonomous public maintenance
@@ -147,12 +153,17 @@ public GitHub repository as its live queue.
   runtime mount for testing; credentials are never baked into the image.
 - The Docker real test uses the existing FSA fixture/project, disables hand-in, and proves a genuine Claude
   attempt and verification path without creating a commit or pull request upstream.
+- The public explainer is a static GitHub Pages site with no analytics, cookies, forms or third-party scripts.
+- Roadmap items use honest stages rather than promised dates; the preview's disabled submission and hosted
+  phone-link features remain explicit.
 
 ## Open questions
 - [NEEDS ANSWER] Where the shared relay + bot live long term (domain, server, GitHub bot account and a
   GitHub OAuth app for sign-in). Until then I test on this box only.
 
 ## Changelog
+- 2026-11-30: added the public one-page explainer: approved visual language, concrete work-loop explanation,
+  honest preview limits and roadmap, no tracking or data collection, deployed from reviewed public source.
 - 2026-11-30: agreed the autonomous public-maintenance control plane: contributor contract, required hosted CI,
   protected main, file-confined AI workers, two-review merge gate and explicit high-risk human exceptions.
 - 2026-11-30: verified the public control plane end to end: GitHub rejected a direct push, hosted CI passed,
