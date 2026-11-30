@@ -59,8 +59,8 @@ class ControllerTests(unittest.TestCase):
             [{"filename": "app/b.go", "status": "added", "changes": 4}],
         ]))
         self.assertEqual(controller.changed_files(4), [
-            {"filename": "app/a.go", "status": "modified", "changes": 2, "patch": "ignored"},
-            {"filename": "app/b.go", "status": "added", "changes": 4, "patch": None},
+            {"filename": "app/a.go", "status": "modified", "changes": 2, "additions": None, "deletions": None, "patch": "ignored"},
+            {"filename": "app/b.go", "status": "added", "changes": 4, "additions": None, "deletions": None, "patch": None},
         ])
 
     def test_high_risk_pr_never_reaches_ci_or_agent(self) -> None:
@@ -75,6 +75,14 @@ class ControllerTests(unittest.TestCase):
         })
         self.assertTrue(handled)
         controller.labels.assert_called_once_with(7, "human-review-required")
+
+    def test_already_escalated_pr_does_not_starve_queue(self) -> None:
+        controller, _ = self.make_controller()
+        controller.changed_files = mock.Mock(side_effect=AssertionError("must skip escalated PR"))
+        self.assertFalse(controller.review_pr({
+            "number": 17, "headRefOid": "8" * 40, "isDraft": False,
+            "labels": [{"name": "human-review-required"}],
+        }))
 
     @mock.patch("maintainer.controller.agent.review")
     def test_low_risk_merge_needs_two_fresh_approvals_on_same_sha(self, review: mock.Mock) -> None:
@@ -105,6 +113,100 @@ class ControllerTests(unittest.TestCase):
         self.assertIn('"base_sha"', review.call_args_list[0].args[1])
 
     @mock.patch("maintainer.controller.agent.review")
+    def test_routine_code_needs_three_fresh_approvals(self, review: mock.Mock) -> None:
+        controller, _ = self.make_controller()
+        controller.dry_run = True
+        sha = "1" * 40
+        controller.changed_files = mock.Mock(return_value=[{"filename": "app/project.go", "changes": 3}])
+        controller.add_tree_modes = mock.Mock(side_effect=lambda _sha, files: files)
+        controller.required_check_passed = mock.Mock(return_value=True)
+        controller.checkout_sha = mock.Mock()
+        controller.auth_preflight = mock.Mock()
+        controller.agent_slot = mock.Mock()
+        controller.gh_json = mock.Mock(return_value={
+            "headRefOid": sha, "baseRefOid": "2" * 40, "mergeStateStatus": "CLEAN"
+        })
+        review.return_value = {"verdict": "approve", "summary": "ok", "findings": []}
+        handled = controller.review_pr({
+            "number": 12, "headRefOid": sha, "isDraft": False, "labels": [], "title": "routine", "body": ""
+        })
+        self.assertTrue(handled)
+        self.assertEqual(review.call_count, 3)
+        self.assertIn("test integrity", review.call_args_list[2].args[2])
+
+    def test_agent_pull_behind_main_is_updated_without_review(self) -> None:
+        controller, _ = self.make_controller()
+        controller.dry_run = True
+        sha = "3" * 40
+        controller.changed_files = mock.Mock(return_value=[{"filename": "README.md", "changes": 1}])
+        controller.add_tree_modes = mock.Mock(side_effect=lambda _sha, files: files)
+        controller.required_check_passed = mock.Mock(return_value=True)
+        controller.gh_json = mock.Mock(return_value={
+            "headRefOid": sha, "baseRefOid": "4" * 40, "mergeStateStatus": "BEHIND"
+        })
+        self.assertTrue(controller.review_pr({
+            "number": 13, "headRefOid": sha, "isDraft": False,
+            "labels": [{"name": "agent:auto-merge"}], "headRefName": "agent/issue-13"
+        }))
+
+    @mock.patch("maintainer.controller.agent.review")
+    def test_rejected_agent_pull_is_sent_to_confined_repair(self, review: mock.Mock) -> None:
+        controller, _ = self.make_controller()
+        sha = "5" * 40
+        pull = {
+            "number": 15, "headRefOid": sha, "headRefName": "agent/issue-15", "isDraft": False,
+            "labels": [{"name": "agent:auto-merge"}], "title": "agent change", "body": ""
+        }
+        controller.changed_files = mock.Mock(return_value=[{"filename": "README.md", "changes": 1}])
+        controller.add_tree_modes = mock.Mock(side_effect=lambda _sha, files: files)
+        controller.required_check_passed = mock.Mock(return_value=True)
+        controller.checkout_sha = mock.Mock()
+        controller.auth_preflight = mock.Mock()
+        controller.agent_slot = mock.Mock()
+        controller.labels = mock.Mock()
+        controller.comment_once = mock.Mock()
+        controller.repair_agent_pull = mock.Mock(return_value=True)
+        controller.gh_json = mock.Mock(return_value={
+            "headRefOid": sha, "baseRefOid": "6" * 40, "mergeStateStatus": "CLEAN"
+        })
+        review.side_effect = [
+            {"verdict": "request_changes", "summary": "fix it", "findings": []},
+            {"verdict": "approve", "summary": "secure", "findings": []},
+        ]
+        self.assertTrue(controller.review_pr(pull))
+        controller.repair_agent_pull.assert_called_once()
+
+    def test_pending_repair_runs_before_repeat_review(self) -> None:
+        controller, _ = self.make_controller()
+        sha = "7" * 40
+        reviews = [{"verdict": "request_changes", "summary": "fix", "findings": []}]
+        controller.state.setdefault("pending_repairs", {})["16"] = {"sha": sha, "reviews": reviews}
+        controller.repair_agent_pull = mock.Mock(return_value=True)
+        pull = {
+            "number": 16, "headRefOid": sha, "headRefName": "agent/issue-16", "isDraft": False,
+            "labels": [{"name": "agent:auto-merge"}],
+        }
+        self.assertTrue(controller.review_pr(pull))
+        controller.repair_agent_pull.assert_called_once_with(pull, sha, reviews)
+
+    @mock.patch("maintainer.controller.agent.triage")
+    def test_clear_public_issue_is_queued_by_confined_triage(self, triage: mock.Mock) -> None:
+        controller, _ = self.make_controller()
+        controller.agent_slots_available = mock.Mock(return_value=True)
+        controller.agent_slot = mock.Mock()
+        controller.auth_preflight = mock.Mock()
+        controller.labels = mock.Mock()
+        controller.comment_once = mock.Mock()
+        triage.return_value = {
+            "eligible": True, "summary": "clear bug", "routine_scope": "product-code", "missing_evidence": []
+        }
+        handled = controller.triage_issue({
+            "number": 14, "title": "bug", "body": "steps", "labels": [{"name": "bug"}]
+        })
+        self.assertTrue(handled)
+        controller.labels.assert_called_once_with(14, "agent:ready")
+
+    @mock.patch("maintainer.controller.agent.review")
     def test_behind_pr_is_not_reviewed(self, review: mock.Mock) -> None:
         controller, _ = self.make_controller()
         sha = "d" * 40
@@ -128,6 +230,18 @@ class ControllerTests(unittest.TestCase):
             (checkout / ".git/logs/HEAD").write_text("private reflog")
             controller.remove_git_metadata(checkout, keep_repository=False)
             self.assertFalse((checkout / ".git").exists())
+
+    def test_editing_worker_cannot_see_git_metadata(self) -> None:
+        controller, _ = self.make_controller()
+        with tempfile.TemporaryDirectory() as directory:
+            checkout = Path(directory) / "repo"
+            metadata = Path(directory) / "metadata"
+            (checkout / ".git/logs").mkdir(parents=True)
+            (checkout / ".git/config").write_text("private")
+            controller.detach_git_metadata(checkout, metadata)
+            self.assertFalse((checkout / ".git").exists())
+            controller.restore_git_metadata(checkout, metadata)
+            self.assertEqual((checkout / ".git/config").read_text(), "private")
 
 
 if __name__ == "__main__":

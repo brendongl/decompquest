@@ -7,7 +7,16 @@ from maintainer.policy import classify
 
 class PolicyTests(unittest.TestCase):
     def test_normal_source_is_low_risk(self) -> None:
-        self.assertTrue(classify(["README.md", "BUGS.md", "mockups/dash.html"]).autonomous)
+        decision = classify(["README.md", "BUGS.md", "mockups/dash.html"])
+        self.assertTrue(decision.autonomous)
+        self.assertEqual(decision.risk, "documentation")
+        self.assertEqual(decision.review_count, 2)
+
+    def test_routine_product_code_gets_three_reviews(self) -> None:
+        decision = classify(["app/project.go", "webui/static/app.js", "scanner/main.go"])
+        self.assertTrue(decision.autonomous)
+        self.assertEqual(decision.risk, "routine-code")
+        self.assertEqual(decision.review_count, 3)
 
     def test_protected_paths_require_human(self) -> None:
         decision = classify([".github/workflows/ci.yml", "app/remote.go", "maintainer/controller.py"])
@@ -24,6 +33,22 @@ class PolicyTests(unittest.TestCase):
         ])
         self.assertFalse(decision.autonomous)
         self.assertGreaterEqual(len(decision.reasons), 5)
+
+    def test_test_removal_or_net_deletion_requires_human(self) -> None:
+        decision = classify([
+            {"filename": "app/project_test.go", "status": "modified", "additions": 1, "deletions": 8},
+            {"filename": "scanner/main_test.go", "status": "removed", "additions": 0, "deletions": 50},
+        ])
+        self.assertFalse(decision.autonomous)
+        self.assertTrue(any("test weakening" in reason for reason in decision.reasons))
+
+    def test_new_network_or_credential_capability_requires_human(self) -> None:
+        decision = classify([
+            {"filename": "webui/static/app.js", "status": "modified", "patch": "+fetch('https://example.invalid')"},
+            {"filename": "app/project.go", "status": "modified", "patch": "+const apiKey = input"},
+        ])
+        self.assertFalse(decision.autonomous)
+        self.assertEqual(sum("new sensitive capability" in reason for reason in decision.reasons), 2)
 
 
 if __name__ == "__main__":

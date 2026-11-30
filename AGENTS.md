@@ -26,8 +26,11 @@ resource limits, project policy checks and independent verification model.
 - Never access credentials, user configuration, browser profiles, home directories or mounted game data.
 - Never upload or commit ROMs, disc images, extracted game code, secrets, private addresses or personal paths.
 - Never weaken, skip, delete or rewrite a check just to make the change pass.
-- Never change `.github/`, `Dockerfile`, `go.mod`, `go.sum`, `SECURITY.md`, `AGENTS.md`, `app/handin.go`,
-  `app/remote.go`, `relay/` or `maintainer/` unless the issue explicitly requires it and a human has approved it.
+- Never change `.github/`, `Dockerfile`, `go.mod`, `go.sum`, `SECURITY.md`, `AGENTS.md`, `maintainer/`,
+  `internal/`, `relay/`, `tools/`, `app/config.go`, `app/handin.go`, `app/main.go`, `app/providers.go`,
+  `app/remote.go`, `app/system.go`, `app/tools.go`, `app/trees.go` or `app/worker.go` unless a person takes over.
+- Routine files under `app/`, `webui/`, `scanner/` and `registry/` may be changed autonomously. Never remove a
+  test or delete more test coverage than you add; the independent test-integrity reviewer will reject it.
 - Never push, merge, publish, release or contact upstream projects. The controller owns those actions.
 
 ## Repository map
@@ -38,4 +41,5 @@ resource limits, project policy checks and independent verification model.
 - `registry/projects.json` and `app/projects.json`: identical generated catalogues
 - `relay/`: future hosted link/bot server; excluded from the preview
 - `maintainer/`: public automation policy and controller; high-risk and never auto-merged
+- Routine product code is autonomous; the protected list above is the owner-only constitutional boundary
 - `mockups/`: approved UI references
