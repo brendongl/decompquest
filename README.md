@@ -139,4 +139,7 @@ follow [AGENTS.md](AGENTS.md) when using a coding agent, and use the structured 
 the complete fork-safe test suite on GitHub-hosted runners. Please report security problems privately as
 described in [SECURITY.md](SECURITY.md).
 
+Low-risk pull requests can be reviewed and squash-merged by the bounded maintainer after hosted CI and two
+fresh file-confined reviews pass on the exact commit. Security-sensitive changes always wait for a person.
+
 MIT licensed. Fonts: Space Grotesk and JetBrains Mono (SIL OFL).
