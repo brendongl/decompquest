@@ -12,8 +12,9 @@ is intentionally not a general GitHub agent.
   review rounds and before a push or merge.
 - A low-risk PR needs the exact head SHA to pass `Required PR checks`, then two fresh structured reviews. The
   head SHA and required check are re-read before a squash merge.
-- Workflow, dependency, permission, auth, hand-in, remote, relay, release, maintainer, binary, archive, symlink,
-  submodule, rename and unusually large changes stop with `human-review-required`.
+- Application, web UI, scanner/catalogue, tools, workflow, dependency, permission, auth, hand-in, remote, relay,
+  release, maintainer, binary, archive, symlink, submodule, rename and unusually large changes stop with
+  `human-review-required`. Autonomous merge is initially limited to documentation and mockup changes.
 
 The system handles at most two items per timer run, three attempts per item/revision and six Claude jobs per
 UTC day. A lock prevents overlapping runs. State is atomically replaced; audit records are append-only JSONL.

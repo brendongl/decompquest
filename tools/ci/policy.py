@@ -10,9 +10,14 @@ from pathlib import PurePosixPath
 
 HIGH_RISK_PREFIXES = (
     ".github/",
+    "app/",
+    "internal/",
     "maintainer/",
+    "registry/",
     "relay/",
-    "tools/ci/",
+    "scanner/",
+    "tools/",
+    "webui/",
 )
 HIGH_RISK_FILES = {
     "AGENTS.md",
@@ -21,11 +26,11 @@ HIGH_RISK_FILES = {
     ".gitmodules",
     "CONTRIBUTING.md",
     "SECURITY.md",
+    "SPEC.md",
+    "TASKS.md",
     "Dockerfile",
     "go.mod",
     "go.sum",
-    "app/handin.go",
-    "app/remote.go",
 }
 BINARY_SUFFIXES = {
     ".7z", ".bin", ".dll", ".dol", ".dylib", ".exe", ".gcm", ".iso", ".jar", ".rar", ".so", ".zip"

@@ -7,7 +7,7 @@ from maintainer.policy import classify
 
 class PolicyTests(unittest.TestCase):
     def test_normal_source_is_low_risk(self) -> None:
-        self.assertTrue(classify(["app/project.go", "app/project_test.go"]).autonomous)
+        self.assertTrue(classify(["README.md", "BUGS.md", "mockups/dash.html"]).autonomous)
 
     def test_protected_paths_require_human(self) -> None:
         decision = classify([".github/workflows/ci.yml", "app/remote.go", "maintainer/controller.py"])
