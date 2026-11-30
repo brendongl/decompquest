@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Spare Cycles turns leftover AI usage into verified progress for classic-game decompilation projects.">
+  <meta name="theme-color" content="#101225">
+  <meta property="og:title" content="Spare Cycles — put leftover AI time to work">
+  <meta property="og:description" content="A free, open-source app that helps rebuild classic games, one verified piece at a time.">
+  <meta property="og:type" content="website">
+  <meta property="og:image" content="assets/dashboard.png">
+  <title>Spare Cycles — leftover AI time for game preservation</title>
+  <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="assets/icon-192.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <a class="brand" href="#top" aria-label="Spare Cycles home">
+      <img src="assets/icon.svg" width="24" height="24" alt="">
+      <span>Spare Cycles</span>
+    </a>
+    <nav aria-label="Main navigation">
+      <a href="#how">How it works</a>
+      <a href="#roadmap">Roadmap</a>
+      <a href="#questions">Questions</a>
+    </nav>
+    <a class="header-link" href="https://github.com/brendongl/spare-cycles">GitHub</a>
+  </header>
+
+  <main id="main">
+    <section class="hero" id="top">
+      <div class="hero-copy">
+        <p class="eyebrow"><span class="pulse" aria-hidden="true"></span> Docker + Linux preview</p>
+        <h1>Put your leftover AI time to work.</h1>
+        <p class="hero-lede">Spare Cycles helps rebuild the code of classic games, one carefully checked piece at a time. You choose the games, the limits and when it runs.</p>
+        <div class="actions">
+          <a class="button button-primary" href="https://github.com/brendongl/spare-cycles/releases/tag/v0.1.0-preview.1">Get the preview</a>
+          <a class="button button-secondary" href="https://github.com/brendongl/spare-cycles">View the source</a>
+        </div>
+        <p class="hero-note">Free and open source. Your game files stay on your computer.</p>
+      </div>
+
+      <div class="cycle-bench" aria-label="How one Spare Cycles job moves from spare AI time to verified work">
+        <div class="bench-head">
+          <span>One spare cycle</span>
+          <span class="bench-status">checking now</span>
+        </div>
+        <div class="bench-stage">
+          <span class="stage-label">Your limit</span>
+          <strong>25% kept for you</strong>
+        </div>
+        <div class="bench-line" aria-hidden="true"><span></span></div>
+        <div class="bench-stage">
+          <span class="stage-label">AI task</span>
+          <strong>One function</strong>
+        </div>
+        <div class="bench-line bench-line-mid" aria-hidden="true"><span></span></div>
+        <div class="bench-stage">
+          <span class="stage-label">Clean rebuild</span>
+          <strong>Byte-for-byte check</strong>
+        </div>
+        <div class="proof-stamp"><span>100%</span> exact match</div>
+      </div>
+    </section>
+
+    <section class="trust-strip" aria-label="Current Spare Cycles facts">
+      <div><strong>118</strong><span>AI-welcoming projects found</span></div>
+      <div><strong>30</strong><span>work with today’s verifier</span></div>
+      <div><strong>0</strong><span>game files uploaded</span></div>
+    </section>
+
+    <section class="section how" id="how">
+      <div class="section-intro">
+        <p class="eyebrow">How it works</p>
+        <h2>Your spare capacity. A strict proof loop.</h2>
+        <p>Matching decompilation means writing readable code that compiles to exactly the same bytes as the original game. “Looks right” is not enough.</p>
+      </div>
+
+      <ol class="steps">
+        <li>
+          <span class="step-number">1</span>
+          <div><h3>Set the guardrails</h3><p>Choose your AI, games, work hours, CPU, memory, disk and weekly reserve.</p></div>
+        </li>
+        <li>
+          <span class="step-number">2</span>
+          <div><h3>Leave it a small job</h3><p>After you are idle, the AI works on one unclaimed piece in its own copy of the project.</p></div>
+        </li>
+        <li>
+          <span class="step-number">3</span>
+          <div><h3>Rebuild from clean</h3><p>Spare Cycles independently rebuilds the game and checks that nothing else got worse.</p></div>
+        </li>
+        <li>
+          <span class="step-number">4</span>
+          <div><h3>Keep only proof</h3><p>A piece counts only at a 100% byte match. The preview saves verified work locally for you to inspect.</p></div>
+        </li>
+      </ol>
+    </section>
+
+    <section class="product-showcase" aria-labelledby="dashboard-heading">
+      <div class="showcase-copy">
+        <p class="eyebrow">Nothing hidden</p>
+        <h2 id="dashboard-heading">See what it is doing — and stop it whenever you want.</h2>
+        <p>The same installable dashboard runs in Docker and on Linux. It shows the current task, time left, computer use, your reserve and every finished piece in plain language.</p>
+        <ul class="check-list">
+          <li>Starts only after your chosen idle time</li>
+          <li>Pauses when you use your AI yourself</li>
+          <li>Never works outside the folder you choose</li>
+          <li>Notifications are off until you enable them</li>
+        </ul>
+      </div>
+      <figure class="dashboard-frame">
+        <div class="window-bar" aria-hidden="true"><span></span><span></span><span></span><em>localhost · Spare Cycles</em></div>
+        <img src="assets/dashboard.png" width="1440" height="1095" alt="Spare Cycles dashboard showing an active shift, AI reserve, computer limits, games and verified tasks">
+        <figcaption>Product mockup. Names and progress values are illustrative.</figcaption>
+      </figure>
+    </section>
+
+    <section class="section preview" id="preview">
+      <div class="section-intro">
+        <p class="eyebrow">Preview means preview</p>
+        <h2>Useful now, with honest limits.</h2>
+      </div>
+      <div class="preview-grid">
+        <article class="status-card available">
+          <span class="status-label">Available now</span>
+          <h3>Docker and Linux</h3>
+          <p>Installable local dashboard, computer limits, game checks and the verified work loop.</p>
+        </article>
+        <article class="status-card local-only">
+          <span class="status-label">Local only</span>
+          <h3>Verified results</h3>
+          <p>The preview saves matched work on your machine. It does not open pull requests yet.</p>
+        </article>
+        <article class="status-card planned">
+          <span class="status-label">Still being tested</span>
+          <h3>Windows, macOS and hosted phone access</h3>
+          <p>These are visible in the project but are not included in the public preview release.</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="section roadmap" id="roadmap">
+      <div class="section-intro">
+        <p class="eyebrow">Roadmap</p>
+        <h2>Proof first. Reach second.</h2>
+        <p>No invented dates. Each stage moves forward when its safety and real-device checks pass.</p>
+      </div>
+      <div class="roadmap-track">
+        <article class="roadmap-stage now">
+          <span class="roadmap-label">Now · preview</span>
+          <h3>Make local work trustworthy</h3>
+          <ul>
+            <li>Docker and Linux downloads</li>
+            <li>Exact-match clean rebuilds</li>
+            <li>118-project AI-safe catalogue</li>
+            <li>Installable local dashboard</li>
+          </ul>
+        </article>
+        <article class="roadmap-stage next">
+          <span class="roadmap-label">Next</span>
+          <h3>Hand verified work back safely</h3>
+          <ul>
+            <li>End-to-end contribution submission</li>
+            <li>Hosted private phone links</li>
+            <li>Windows release testing</li>
+            <li>Physical ARM64 verification</li>
+          </ul>
+        </article>
+        <article class="roadmap-stage later">
+          <span class="roadmap-label">Later</span>
+          <h3>Support more people and projects</h3>
+          <ul>
+            <li>Signed macOS release</li>
+            <li>More console toolchains</li>
+            <li>Opt-in community totals</li>
+            <li>Maintainer-requested project adapters</li>
+          </ul>
+        </article>
+      </div>
+    </section>
+
+    <section class="section questions" id="questions">
+      <div class="section-intro">
+        <p class="eyebrow">Common questions</p>
+        <h2>The short answers.</h2>
+      </div>
+      <div class="faq-list">
+        <details>
+          <summary>Does it upload my game?</summary>
+          <p>No. Your game file stays on your computer and is used only for the local byte-for-byte check.</p>
+        </details>
+        <details>
+          <summary>Can it burn through all my AI usage?</summary>
+          <p>You choose a reserve to keep for yourself. Spare Cycles pauses at that limit and when it notices you using your AI.</p>
+        </details>
+        <details>
+          <summary>Does it automatically submit AI code?</summary>
+          <p>Not in the preview. Verified work stays local. Automatic hand-in remains disabled until that path passes its own end-to-end safety checks.</p>
+        </details>
+        <details>
+          <summary>Can coding agents contribute to Spare Cycles itself?</summary>
+          <p>Yes. The repository includes agent instructions, structured issues, hosted checks and independent review gates. Security, releases and policy changes still require the owner.</p>
+        </details>
+      </div>
+    </section>
+
+    <section class="closing">
+      <div>
+        <p class="eyebrow">The next useful cycle can start here</p>
+        <h2>Help preserve a game while your AI would otherwise sit idle.</h2>
+      </div>
+      <div class="actions">
+        <a class="button button-primary" href="https://github.com/brendongl/spare-cycles/releases/tag/v0.1.0-preview.1">Try the preview</a>
+        <a class="button button-secondary" href="https://github.com/brendongl/spare-cycles/issues">Open an issue</a>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="brand footer-brand"><img src="assets/icon.svg" width="20" height="20" alt=""><span>Spare Cycles</span></div>
+    <p>Free, open source and MIT licensed.</p>
+    <div class="footer-links"><a href="https://github.com/brendongl/spare-cycles">Source</a><a href="https://github.com/brendongl/spare-cycles/blob/main/SECURITY.md">Security</a><a href="https://github.com/brendongl/spare-cycles/blob/main/CONTRIBUTING.md">Contribute</a></div>
+  </footer>
+</body>
+</html>

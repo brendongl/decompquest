@@ -29,3 +29,10 @@
 - [x] T20 (MD-9) Repair rejected AI-created revisions and update their behind branches without mutating external PRs.
 - [ ] T21 (all) Test every new healthy/failure/cap/auth/risk path, publish through protected CI, reinstall the exact
   public controller and queue one routine-code issue for a live unattended proof after the UTC budget reset.
+
+## Public explainer website
+
+- [x] T22 (MD-16) Add the one-page site with real product copy, app imagery and responsive approved styling.
+- [x] T23 (MD-16) Add an honest Now / Next / Later roadmap and links to the preview, source and contribution paths.
+- [ ] T24 (MD-16) Add automated source checks and a pinned GitHub Pages deployment from reviewed `main`.
+- [ ] T25 (MD-16) Verify desktop/mobile rendering, keyboard access, links, deployed content and privacy boundaries.

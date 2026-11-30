@@ -36,6 +36,7 @@ jobs:
         run: |
           go vet ./...
           node --check webui/static/app.js
+          python3 site/test_site.py
           python3 -m py_compile tools/*.py tools/ci/*.py maintainer/*.py 2>/dev/null || \
             python3 -m py_compile tools/*.py tools/ci/*.py
           cmp registry/projects.json app/projects.json
