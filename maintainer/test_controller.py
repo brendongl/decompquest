@@ -1,0 +1,74 @@
+from __future__ import annotations
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from maintainer.controller import AuthError, Controller
+
+
+class ControllerTests(unittest.TestCase):
+    def make_controller(self) -> tuple[Controller, Path]:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        state = Path(temporary.name)
+        return Controller({"repo": "example/spare-cycles", "state_dir": str(state), "github_login": "bot"}), state
+
+    def test_daily_agent_cap_is_persistent(self) -> None:
+        controller, state = self.make_controller()
+        controller.config["max_agent_jobs_per_day"] = 2
+        controller.agent_slot()
+        controller.agent_slot()
+        with self.assertRaisesRegex(Exception, "daily confined-agent cap"):
+            controller.agent_slot()
+        saved = json.loads((state / "state.json").read_text())
+        self.assertEqual(saved["agent_jobs"], 2)
+
+    def test_auth_preflight_rejects_wrong_identity(self) -> None:
+        controller, _ = self.make_controller()
+        controller.run = mock.Mock(side_effect=["", '{"login":"someone-else"}'])
+        with self.assertRaises(AuthError):
+            controller.auth_preflight()
+
+    def test_high_risk_pr_never_reaches_ci_or_agent(self) -> None:
+        controller, _ = self.make_controller()
+        controller.changed_files = mock.Mock(return_value=[{"filename": ".github/workflows/ci.yml"}])
+        controller.add_tree_modes = mock.Mock(side_effect=lambda _sha, files: files)
+        controller.labels = mock.Mock()
+        controller.comment_once = mock.Mock()
+        controller.required_check_passed = mock.Mock(side_effect=AssertionError("must not query CI"))
+        handled = controller.review_pr({
+            "number": 7, "headRefOid": "a" * 40, "isDraft": False, "labels": [], "title": "unsafe"
+        })
+        self.assertTrue(handled)
+        controller.labels.assert_called_once_with(7, "human-review-required")
+
+    @mock.patch("maintainer.controller.agent.review")
+    def test_low_risk_merge_needs_two_fresh_approvals_on_same_sha(self, review: mock.Mock) -> None:
+        controller, _ = self.make_controller()
+        controller.dry_run = True
+        sha = "b" * 40
+        controller.changed_files = mock.Mock(return_value=[{"filename": "app/project.go", "changes": 3}])
+        controller.add_tree_modes = mock.Mock(side_effect=lambda _sha, files: files)
+        controller.required_check_passed = mock.Mock(return_value=True)
+        controller.checkout_sha = mock.Mock()
+        controller.auth_preflight = mock.Mock()
+        controller.agent_slot = mock.Mock()
+        controller.gh_json = mock.Mock(return_value={"headRefOid": sha})
+        review.side_effect = [
+            {"verdict": "approve", "summary": "correctness ok", "findings": []},
+            {"verdict": "approve", "summary": "security ok", "findings": []},
+        ]
+        handled = controller.review_pr({
+            "number": 8, "headRefOid": sha, "isDraft": False, "labels": [], "title": "safe", "body": "",
+            "author": {"login": "contributor"}, "url": "https://example.invalid/pr/8",
+        })
+        self.assertTrue(handled)
+        self.assertEqual(review.call_count, 2)
+        self.assertEqual(controller.required_check_passed.call_count, 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

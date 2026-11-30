@@ -132,4 +132,11 @@ go build ./relay        # the self-hostable link/stats/bot server
 go run ./scanner        # rebuild the project list (needs GITHUB_TOKEN)
 ```
 
+## Contributing
+
+Human-written and AI-assisted contributions are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md),
+follow [AGENTS.md](AGENTS.md) when using a coding agent, and use the structured issue forms. Pull requests run
+the complete fork-safe test suite on GitHub-hosted runners. Please report security problems privately as
+described in [SECURITY.md](SECURITY.md).
+
 MIT licensed. Fonts: Space Grotesk and JetBrains Mono (SIL OFL).

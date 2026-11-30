@@ -1,0 +1,121 @@
+name: PR checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  merge_group:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-checks-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  source:
+    name: Source and privacy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Formatting
+        run: test -z "$(gofmt -l app scanner relay internal webui)"
+      - name: Unit tests
+        run: go test ./...
+      - name: Race tests
+        run: go test -race ./...
+      - name: Static checks
+        run: |
+          go vet ./...
+          node --check webui/static/app.js
+          python3 -m py_compile tools/*.py tools/ci/*.py maintainer/*.py 2>/dev/null || \
+            python3 -m py_compile tools/*.py tools/ci/*.py
+          cmp registry/projects.json app/projects.json
+          python3 -m unittest discover -s maintainer -p 'test_*.py'
+      - name: Public privacy scan
+        run: python3 tools/ci/privacy_scan.py
+      - name: Secret scan
+        run: >-
+          docker run --rm -v "$PWD:/repo" zricethezav/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+          detect --source=/repo --no-banner --redact
+
+  browser:
+    name: PWA browser test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install pinned browser harness
+        run: |
+          python -m pip install --require-hashes -r tools/ci/requirements.txt
+          python -m playwright install --with-deps chromium
+      - name: Test installable PWA, notifications and offline mode
+        run: python tools/pwa_test.py
+
+  docker:
+    name: Docker build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Build the exact pull request
+        run: docker build --pull -t sparecycles:pr-check .
+      - name: Smoke test image
+        run: |
+          docker run -d --name sparecycles-pr -p 127.0.0.1:16421:6420 sparecycles:pr-check
+          for attempt in $(seq 1 30); do
+            echo "health attempt $attempt"
+            if curl -fsS http://127.0.0.1:16421/api/ping; then exit 0; fi
+            sleep 1
+          done
+          docker logs sparecycles-pr
+          exit 1
+
+  workflow-security:
+    name: Workflow security
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Reject unsafe workflow patterns
+        run: |
+          if grep -R "pull_request_target" .github/workflows; then exit 1; fi
+          if grep -R "runs-on:.*self-hosted" .github/workflows; then exit 1; fi
+          if grep -RE "uses: [^ ]+@(main|master|v[0-9]+)$" .github/workflows; then exit 1; fi
+      - name: Validate workflows
+        run: >-
+          docker run --rm -v "$PWD:/repo" -w /repo
+          rhysd/actionlint@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
+
+  required:
+    name: Required PR checks
+    if: always()
+    needs: [source, browser, docker, workflow-security]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require every check
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: test "$RESULTS" = "success success success success"

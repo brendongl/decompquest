@@ -84,6 +84,47 @@ watches simple progress on a web dashboard from their PC or phone. No technical 
 - The community website (later; the relay's stats feed it).
 - Answering maintainer review comments automatically.
 
+## Autonomous public maintenance
+
+The public repository should be welcoming to both people and coding agents, while treating every issue, pull
+request and patch as untrusted input. The maintainer runs continuously on the operator's machine and uses the
+public GitHub repository as its live queue.
+
+### Must do
+
+1. **Contributor-ready repository:** issue forms, a pull-request template, contributor instructions, agent
+   instructions, security policy and code ownership are visible in the public repository.
+2. **Prove every proposed change:** pull requests run formatting, unit/race/vet, frontend syntax, privacy,
+   secret, workflow and Docker build checks without receiving repository secrets.
+3. **Protect the release branch:** `main` requires a pull request and the required checks, blocks force pushes
+   and deletion, and cannot be changed by a contributor or worker agent directly.
+4. **Durable autonomous intake:** a bounded systemd timer notices eligible issues and pull requests, records
+   each head revision it handled, distinguishes authentication failures from code failures, and never spins.
+5. **Isolated AI work and review:** builders/reviewers have access only to a disposable checkout, have no shell,
+   browser, GitHub token or host-file access, and emit structured results. The controller alone talks to GitHub.
+6. **Evidence-gated merge:** low-risk changes merge only after required CI and two fresh independent approvals
+   of the exact head SHA. High-risk changes stop with a clear `human-review-required` label.
+7. **Auditable and recoverable:** every action is written to an append-only local log and GitHub comment; failed
+   work is capped and labelled rather than retried forever. Preview deployment remains separately verifiable.
+
+### Must never
+
+- Never run contributor-controlled code on a self-hosted runner or on the maintainer host.
+- Never expose AI, GitHub or application credentials to a contributor checkout or model tool.
+- Never use `pull_request_target` to check out and execute a contributor branch.
+- Never auto-merge changes to workflows, permissions, authentication, hand-in, remote access, releases,
+  dependencies, maintainer automation, binary assets or security boundaries.
+- Never weaken, delete or bypass a test, rule or review to make a pull request pass.
+- Never process more than two items per timer run, three attempts per revision or six AI jobs per day.
+
+### Assumptions
+
+- The initial controller may authenticate as the repository owner, but worker models never receive that
+  credential. A dedicated GitHub App can replace the controller identity later without changing policy.
+- Contributors disclose AI assistance. Both human-written and agent-written contributions use the same gates.
+- Automatic merges are squash merges. The operator remains the policy and legal owner, but routine engineering
+  should not require their attention.
+
 ## Assumptions
 - Name Spare Cycles; MIT license; Go single binary with the web UI built in.
 - Wizard and dashboard are web pages; on launch the app opens them in Edge/Chrome "app mode" (window
@@ -104,6 +145,8 @@ watches simple progress on a web dashboard from their PC or phone. No technical 
   GitHub OAuth app for sign-in). Until then I test on this box only.
 
 ## Changelog
+- 2026-11-30: agreed the autonomous public-maintenance control plane: contributor contract, required hosted CI,
+  protected main, file-confined AI workers, two-review merge gate and explicit high-risk human exceptions.
 - 2026-11-30: prepared the public Docker/Linux preview: hand-in always disabled, hosted relay off by default,
   preview-only release tags, and a fresh public history with personal paths, addresses and metadata removed.
 - 2026-11-30: user-facing errors changed to persistent, phone-safe ELI5 cards: what happened, what was

@@ -1,0 +1,13 @@
+# Protect governance, automation and security boundaries.
+/.github/ @brendongl
+/AGENTS.md @brendongl
+/CONTRIBUTING.md @brendongl
+/SECURITY.md @brendongl
+/Dockerfile @brendongl
+/go.mod @brendongl
+/go.sum @brendongl
+/maintainer/ @brendongl
+/tools/ci/ @brendongl
+/app/handin.go @brendongl
+/app/remote.go @brendongl
+/relay/ @brendongl
