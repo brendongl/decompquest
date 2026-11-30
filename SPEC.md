@@ -103,7 +103,8 @@ public GitHub repository as its live queue.
 5. **Isolated AI work and review:** builders/reviewers have access only to a disposable checkout, have no shell,
    browser, GitHub token or host-file access, and emit structured results. The controller alone talks to GitHub.
 6. **Evidence-gated merge:** low-risk changes merge only after required CI and two fresh independent approvals
-   of the exact head SHA. High-risk changes stop with a clear `human-review-required` label.
+   of the exact head SHA, public base SHA and sanitized patch. High-risk changes stop with a clear
+   `human-review-required` label. The initial automatic-merge scope is documentation and mockups only.
 7. **Auditable and recoverable:** every action is written to an append-only local log and GitHub comment; failed
    work is capped and labelled rather than retried forever. Preview deployment remains separately verifiable.
 
@@ -147,6 +148,10 @@ public GitHub repository as its live queue.
 ## Changelog
 - 2026-11-30: agreed the autonomous public-maintenance control plane: contributor contract, required hosted CI,
   protected main, file-confined AI workers, two-review merge gate and explicit high-risk human exceptions.
+- 2026-11-30: verified the public control plane end to end: GitHub rejected a direct push, hosted CI passed,
+  two fresh confined reviewers approved one exact revision, and the durable timer squash-merged it without a
+  person. Application/code changes remain deliberately human-reviewed; issue-to-PR intake still needs one live
+  public smoke test after the daily worker budget resets.
 - 2026-11-30: prepared the public Docker/Linux preview: hand-in always disabled, hosted relay off by default,
   preview-only release tags, and a fresh public history with personal paths, addresses and metadata removed.
 - 2026-11-30: user-facing errors changed to persistent, phone-safe ELI5 cards: what happened, what was
