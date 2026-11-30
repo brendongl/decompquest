@@ -140,6 +140,7 @@ the complete fork-safe test suite on GitHub-hosted runners. Please report securi
 described in [SECURITY.md](SECURITY.md).
 
 Low-risk pull requests can be reviewed and squash-merged by the bounded maintainer after hosted CI and two
-fresh file-confined reviews pass on the exact commit. Security-sensitive changes always wait for a person.
+fresh file-confined reviews pass on the exact commit. Changes classified as high-risk in
+[maintainer/README.md](maintainer/README.md) always wait for a person.
 
 MIT licensed. Fonts: Space Grotesk and JetBrains Mono (SIL OFL).
