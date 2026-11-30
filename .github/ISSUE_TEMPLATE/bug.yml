@@ -1,0 +1,58 @@
+name: Bug report
+description: Report reproducible broken behavior without private data or game files.
+title: "[Bug]: "
+labels: ["triage", "bug"]
+body:
+  - type: markdown
+    attributes:
+      value: Never attach game files, API keys, login files, personal paths or private addresses.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      placeholder: v0.1.0-preview.1, Docker image digest, or commit
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options: [Docker, Linux x64, Linux arm64, Source build]
+    validations:
+      required: true
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened?
+      description: Use plain language and redact logs.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Minimal reproduction
+      description: Numbered steps using synthetic or legally shareable data only.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Redacted evidence
+      description: Paste the smallest useful log excerpt. Do not attach game data.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Safety check
+      options:
+        - label: I removed credentials, game data, personal paths and private network details.
+          required: true
+        - label: I searched existing issues and pull requests.
+          required: true
+        - label: I disclosed any AI assistance in this report.
+          required: true

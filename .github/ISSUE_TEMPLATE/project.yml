@@ -1,0 +1,38 @@
+name: Add or remove a decompilation project
+description: Request a catalogue policy change with upstream evidence.
+title: "[Project]: "
+labels: ["triage", "project-policy"]
+body:
+  - type: input
+    id: repository
+    attributes:
+      label: Upstream repository
+      placeholder: https://github.com/owner/project
+    validations:
+      required: true
+  - type: dropdown
+    id: request
+    attributes:
+      label: Request
+      options: [Add support, Correct metadata, Remove or opt out]
+    validations:
+      required: true
+  - type: textarea
+    id: policy
+    attributes:
+      label: Contribution and AI policy evidence
+      description: Link the exact current upstream policy or maintainer statement.
+    validations:
+      required: true
+  - type: textarea
+    id: build
+    attributes:
+      label: Build and verification evidence
+      description: Describe the supported build report and exact retail input metadata without sharing game data.
+  - type: checkboxes
+    id: authority
+    attributes:
+      label: Authority
+      options:
+        - label: I am an upstream maintainer or have linked public maintainer evidence for this request.
+          required: true

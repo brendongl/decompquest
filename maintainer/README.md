@@ -1,0 +1,41 @@
+# Bounded autonomous maintainer
+
+This controller can review low-risk pull requests and turn explicitly approved issues into pull requests. It
+is intentionally not a general GitHub agent.
+
+## Trust split
+
+- Untrusted contribution code runs only on GitHub-hosted Actions runners with a read-only token and no secrets.
+- Claude workers get a disposable checkout plus `Read`, `Glob` and `Grep`; issue builders additionally get
+  `Edit` and `Write`. Restricted and safe modes remove shell, browser, MCP, hooks, plugins and GitHub tools.
+- The controller alone owns GitHub authentication. It checks the expected login before work and again between
+  review rounds and before a push or merge.
+- A low-risk PR needs the exact head SHA to pass `Required PR checks`, then two fresh structured reviews. The
+  head SHA and required check are re-read before a squash merge.
+- Workflow, dependency, permission, auth, hand-in, remote, relay, release, maintainer, binary, archive, symlink,
+  submodule, rename and unusually large changes stop with `human-review-required`.
+
+The system handles at most two items per timer run, three attempts per item/revision and six Claude jobs per
+UTC day. A lock prevents overlapping runs. State is atomically replaced; audit records are append-only JSONL.
+An issue is a build instruction only after a maintainer applies `agent:ready`. Any contributor may still open a
+normal pull request, which is automatically eligible for review after hosted CI passes.
+
+## Install
+
+First authenticate both `gh` and Claude interactively as the intended maintainer account. Then, from a trusted
+checkout of `main`:
+
+```sh
+python3 maintainer/install.py --repo OWNER/spare-cycles
+systemctl --user status spare-cycles-maintainer.timer
+```
+
+The installer stores no GitHub token. It uses the existing `gh` credential and Claude subscription login. The
+user timer starts five minutes after boot and then runs about every ten minutes. To stop it:
+
+```sh
+systemctl --user disable --now spare-cycles-maintainer.timer
+```
+
+State and `audit.jsonl` live under `~/.local/state/spare-cycles-maintainer/`. Exit code 20 means authentication
+is blocked; other nonzero exits are operational failures. The controller never retries inside one invocation.

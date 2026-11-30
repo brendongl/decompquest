@@ -1,0 +1,84 @@
+#!/usr/bin/env python3
+"""Install the bounded controller as a user timer without storing a GitHub token."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import shutil
+import subprocess
+from pathlib import Path
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--repo", required=True, help="GitHub repository as owner/name")
+    parser.add_argument("--github-login", help="expected gh login; defaults to the current authenticated login")
+    parser.add_argument("--interval", default="10m")
+    parser.add_argument("--no-start", action="store_true")
+    args = parser.parse_args()
+    source = Path(__file__).resolve().parent
+    home = Path.home()
+    install_dir = home / ".local/lib/spare-cycles-maintainer"
+    config_dir = home / ".config/spare-cycles-maintainer"
+    state_dir = home / ".local/state/spare-cycles-maintainer"
+    unit_dir = home / ".config/systemd/user"
+    for directory in (install_dir, config_dir, state_dir, unit_dir):
+        directory.mkdir(parents=True, exist_ok=True)
+    for name in ("__init__.py", "agent.py", "controller.py", "policy.py"):
+        shutil.copy2(source / name, install_dir / name)
+    github_login = args.github_login
+    if not github_login:
+        github_login = json.loads(subprocess.check_output(["gh", "api", "user"], text=True))["login"]
+    config = {
+        "repo": args.repo,
+        "github_login": github_login,
+        "state_dir": str(state_dir),
+        "max_items_per_run": 2,
+        "max_attempts_per_item": 3,
+        "max_agent_jobs_per_day": 6,
+    }
+    config_path = config_dir / "config.json"
+    config_path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
+    config_path.chmod(0o600)
+    service = f"""[Unit]
+Description=Spare Cycles bounded public maintainer
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 {install_dir / 'controller.py'} --config {config_path}
+Environment=PYTHONDONTWRITEBYTECODE=1
+Nice=10
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ReadWritePaths={state_dir} {home / '.claude'}
+ProtectHome=read-only
+LockPersonality=yes
+RestrictSUIDSGID=yes
+TimeoutStartSec=45min
+"""
+    timer = f"""[Unit]
+Description=Run the Spare Cycles maintainer on a bounded interval
+
+[Timer]
+OnBootSec=5m
+OnUnitActiveSec={args.interval}
+RandomizedDelaySec=90
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+"""
+    (unit_dir / "spare-cycles-maintainer.service").write_text(service, encoding="utf-8")
+    (unit_dir / "spare-cycles-maintainer.timer").write_text(timer, encoding="utf-8")
+    subprocess.run(["systemctl", "--user", "daemon-reload"], check=True)
+    if not args.no_start:
+        subprocess.run(["systemctl", "--user", "enable", "--now", "spare-cycles-maintainer.timer"], check=True)
+    print(f"Installed controller for {args.repo}; state is in {state_dir}")
+
+
+if __name__ == "__main__":
+    main()
