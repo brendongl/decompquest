@@ -124,11 +124,14 @@ class Controller:
         self.save()
 
     def changed_files(self, number: int) -> list[dict[str, Any]]:
-        files = json.loads(self.run([
+        pages = json.loads(self.run([
             "gh", "api", "--paginate", "--slurp", f"repos/{self.repo}/pulls/{number}/files",
-            "--jq", "[.[][] | {filename, status, changes}]",
         ]))
-        return files
+        return [
+            {key: entry.get(key) for key in ("filename", "status", "changes")}
+            for page in pages
+            for entry in page
+        ]
 
     def add_tree_modes(self, sha: str, files: list[dict[str, Any]]) -> list[dict[str, Any]]:
         tree = json.loads(self.run(["gh", "api", f"repos/{self.repo}/git/trees/{sha}?recursive=1"]))

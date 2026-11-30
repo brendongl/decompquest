@@ -32,6 +32,17 @@ class ControllerTests(unittest.TestCase):
         with self.assertRaises(AuthError):
             controller.auth_preflight()
 
+    def test_paginated_changed_files_are_flattened(self) -> None:
+        controller, _ = self.make_controller()
+        controller.run = mock.Mock(return_value=json.dumps([
+            [{"filename": "app/a.go", "status": "modified", "changes": 2, "patch": "ignored"}],
+            [{"filename": "app/b.go", "status": "added", "changes": 4}],
+        ]))
+        self.assertEqual(controller.changed_files(4), [
+            {"filename": "app/a.go", "status": "modified", "changes": 2},
+            {"filename": "app/b.go", "status": "added", "changes": 4},
+        ])
+
     def test_high_risk_pr_never_reaches_ci_or_agent(self) -> None:
         controller, _ = self.make_controller()
         controller.changed_files = mock.Mock(return_value=[{"filename": ".github/workflows/ci.yml"}])

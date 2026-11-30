@@ -52,12 +52,10 @@ Environment=PYTHONDONTWRITEBYTECODE=1
 Nice=10
 NoNewPrivileges=yes
 PrivateTmp=yes
-PrivateDevices=yes
 ProtectSystem=strict
 ReadWritePaths={state_dir} {home / '.claude'}
 ProtectHome=read-only
 LockPersonality=yes
-RestrictSUIDSGID=yes
 TimeoutStartSec=45min
 """
     timer = f"""[Unit]
