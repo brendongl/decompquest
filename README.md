@@ -1,0 +1,135 @@
+# 🌙 Spare Cycles
+
+> **Preview beta:** Docker and Linux only. It verifies work and saves it locally, but cannot submit anything
+> to game projects yet. The hosted phone link, Windows and macOS releases are not part of this preview.
+
+**You're a gamer. You pay for an AI. You probably have usage left at the end of the week.**
+Spare Cycles turns that leftover into progress on open-source projects that are rebuilding the code of
+classic games, so they can be preserved and run anywhere, forever.
+
+No coding. No terminal. Download, sign in, pick your games, done.
+
+![Dashboard](mockups/dash2.png)
+
+## How it works
+
+1. **Download** the file for your computer (see [Releases](../../releases)) and double-click it.
+2. **Connect your AI.** Sign in to Claude (Pro/Max) or ChatGPT (Plus/Pro) in your browser, or paste an API key
+   (OpenRouter, Anthropic, OpenAI, Google, DeepSeek or any OpenAI-compatible service) with a weekly money cap.
+3. **Set your limits.** How much CPU, memory and disk it may use, which folder, and how long each shift runs
+   (1 h, 3 h, 5 h, custom, or until you stop it).
+4. **Pick games.** Only projects that openly welcome AI help, or are already AI-assisted, are listed.
+5. **Add your copy of the game.** Projects can't share game files, so the AI checks its work against yours.
+   Your file never leaves your computer.
+6. **Watch it move.** A dashboard on your PC and phone shows what your AI is doing, in plain words, and how
+   many % of each game you've helped rebuild. In this preview, verified work stays on your computer.
+
+## What does "helping" mean?
+
+These projects are *matching decompilations*: people write C code that compiles to **exactly the same bytes**
+as the original game. Every function that matches is a small, permanent piece of gaming history.
+
+Your AI takes one function at a time. Spare Cycles then **rebuilds the whole game itself** and only counts the
+piece if it's a 100% byte-for-byte match, nothing else got worse, and no tricks were used (no hand-written
+assembly, no edits to the project's tools). The preview saves verified pieces locally and never opens a pull
+request. Submission will be enabled only after that path has been tested end to end.
+
+## Your AI comes first
+
+- Starts only after you've been away from the computer for a while (default 30 min).
+- Pauses when you use Claude Code or Codex yourself.
+- Keeps a share of your week untouched (default 25%) and stops there.
+- With an API key: hard weekly money cap.
+
+## Your computer, your limits
+
+CPU and memory limits are enforced by the operating system where possible (Linux: systemd, Windows: job
+objects; macOS: fewer parallel jobs and low priority). Disk use is capped and it pauses when the drive is
+nearly full. Everything lives in the folder you choose.
+
+## Check in from your phone
+
+The Docker preview can be opened from a phone on the same trusted network. Anyone with the full keyed link can
+pause and start your shift, so keep it to yourself; without the key the page is view-only. A hosted internet
+link is planned but is not enabled in this preview.
+
+## Install the dashboard as an app
+
+Every build serves the same dashboard at `http://localhost:6420` (or the port you choose). In Chrome or Edge,
+open that address and use **Install Spare Cycles** in Settings or the browser's install button. The installed
+PWA has its own window and keeps an offline status screen available if the local service stops.
+
+Notifications are off by default. Press **Enable notifications** in Settings to get local alerts when a shift
+starts or stops, a piece finishes, or something needs attention. These are local browser notifications while
+Spare Cycles is running, not remote push messages.
+
+## Privacy
+
+- Your AI login is handled by the official Claude Code / Codex tools. Spare Cycles never reads or stores it.
+- Game files stay on your computer, always.
+- Stats are opt-in and are only counts (pieces finished, % added per project) for the community totals.
+
+## Downloads
+
+| System | File |
+|---|---|
+| Linux | `SpareCycles-linux-x64` (`chmod +x`, then run) |
+| Docker / NAS | See the one-command setup below |
+
+Windows and macOS builds are still being tested and are not included in the preview.
+
+### Docker / NAS
+
+The safe local-only default is:
+
+```sh
+docker run -d --name sparecycles --init --restart unless-stopped \
+  --cpus 4 --memory 8g \
+  -p 127.0.0.1:6420:6420 \
+  -v sparecycles:/data \
+  ghcr.io/OWNER/spare-cycles:preview
+```
+
+Open `http://localhost:6420`. The `/data` volume keeps setup, downloaded tools and work across upgrades.
+Change the CPU and memory values to the hard maximums you want Docker to enforce. Do not remove `127.0.0.1`
+unless you intentionally want the dashboard reachable from your network; use Spare Cycles' private phone link
+for remote access.
+
+For direct access from a phone on the same trusted LAN, publish `-p 16420:6420` (without the `127.0.0.1:`
+prefix) and open the keyed LAN URL printed in the container log. Without the key the page is view-only. Plain
+LAN HTTP is fine for viewing and control, but phone PWA installation and notifications require an HTTPS link.
+
+Replace `OWNER` with the GitHub account that published the image. Connect Claude or Codex from the setup screen. Their official login runs inside the container and is saved in
+the `/data` volume. Never bake a login file into an image. For a temporary migration, mount the tool's login
+directory at runtime only; a read-only mount cannot refresh an expired login.
+
+### Linux
+
+```sh
+chmod +x SpareCycles-linux-x64
+./SpareCycles-linux-x64
+```
+
+The native app opens the same `http://localhost:6420` dashboard. Servers without a desktop can use
+`./SpareCycles-linux-x64 --no-window`; choose another port with `--port 16420`.
+
+Today, unfinished GameCube and Wii projects built on the decomp-toolkit template and using an exact retail
+`main.dol` checksum are supported. Other projects stay visible with the specific build/check support they need.
+
+## For project maintainers
+
+Spare Cycles checks decomp.fun, the broader unbaked.games catalogue and GitHub, then only lists projects whose
+own docs welcome AI contributions or that are already AI-assisted (see `registry/projects.json` and the
+`scanner/` that builds it every week). It never works on files someone
+has claimed in an open issue, sends at most one open pull request per contributor per project, and every
+submission says it was AI-assisted. Want your project added or removed? Open an issue.
+
+## Building from source
+
+```sh
+go build ./app          # the app (Go 1.22+)
+go build ./relay        # the self-hostable link/stats/bot server
+go run ./scanner        # rebuild the project list (needs GITHUB_TOKEN)
+```
+
+MIT licensed. Fonts: Space Grotesk and JetBrains Mono (SIL OFL).

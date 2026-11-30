@@ -1,0 +1,6 @@
+dist/
+*.exe
+/sparecycles
+/relay-bin
+data/
+__pycache__/

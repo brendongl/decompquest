@@ -1,0 +1,479 @@
+package main
+
+import (
+	"encoding/json"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/sparecycles/sparecycles/webui"
+)
+
+// isLoopbackHost: the Host header names this computer. Anything else (a LAN IP in Docker, a tunnel
+// domain, or an attacker's DNS-rebinding domain) is treated as remote and needs the link key.
+func isLoopbackHost(host string) bool {
+	h := host
+	if hh, _, err := net.SplitHostPort(host); err == nil {
+		h = hh
+	}
+	h = strings.Trim(strings.ToLower(h), "[]")
+	return h == "127.0.0.1" || h == "localhost" || h == "::1"
+}
+
+func isRemote(r *http.Request) bool {
+	return r.Header.Get("X-SC-Remote") == "1" || r.Header.Get("Cf-Ray") != "" || r.Header.Get("Cf-Connecting-Ip") != "" ||
+		!isLoopbackHost(r.Host)
+}
+
+// viaInternet: came through the relay or a tunnel (as opposed to a direct LAN request to a Docker install).
+func viaInternet(r *http.Request) bool {
+	return r.Header.Get("X-SC-Remote") == "1" || r.Header.Get("Cf-Ray") != "" || r.Header.Get("Cf-Connecting-Ip") != ""
+}
+
+// sameOriginPost blocks cross-site requests from web pages the user visits (CSRF): every POST must carry
+// the X-SC header (a custom header forces a CORS preflight, which we never approve) and, if the browser
+// sends an Origin, it must be this dashboard's own.
+func sameOriginPost(r *http.Request) bool {
+	if r.Header.Get("X-SC") != "1" {
+		return false
+	}
+	if o := r.Header.Get("Origin"); o != "" && o != "null" {
+		u, err := url.Parse(o)
+		if err != nil || !strings.EqualFold(u.Host, r.Host) {
+			return false
+		}
+	}
+	return true
+}
+
+// canControl: local users always; remote viewers only with the link key (cookie set from ?k=).
+func canControl(r *http.Request) bool {
+	if !isRemote(r) {
+		return true
+	}
+	c := getConfig()
+	if ck, err := r.Cookie("sc_key"); err == nil && ck.Value == c.LinkSecret {
+		return true
+	}
+	return r.URL.Query().Get("k") == c.LinkSecret || r.Header.Get("X-SC-Key") == c.LinkSecret
+}
+
+// canConfigure is stricter than canControl. A keyed browser on the same LAN may
+// configure a Docker install, but a request forwarded through the internet may not.
+func canConfigure(r *http.Request) bool {
+	return canControl(r) && (!isRemote(r) || (!viaInternet(r) && listenAll))
+}
+
+func writeJSON(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func httpErr(w http.ResponseWriter, code int, msg string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(map[string]string{"error": msg})
+}
+
+func newMux() http.Handler {
+	mux := http.NewServeMux()
+	static := http.FileServer(http.FS(webui.FS))
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if k := r.URL.Query().Get("k"); k != "" && k == getConfig().LinkSecret {
+			http.SetCookie(w, &http.Cookie{Name: "sc_key", Value: k, Path: "/", MaxAge: 365 * 86400, HttpOnly: true, SameSite: http.SameSiteLaxMode})
+		}
+		static.ServeHTTP(w, r)
+	})
+
+	get := func(path string, h func(w http.ResponseWriter, r *http.Request)) { mux.HandleFunc("GET "+path, h) }
+	post := func(path string, localOnly bool, h func(w http.ResponseWriter, r *http.Request)) {
+		mux.HandleFunc("POST "+path, func(w http.ResponseWriter, r *http.Request) {
+			if !sameOriginPost(r) {
+				httpErr(w, 403, "Spare Cycles blocked this request because it did not come from its own dashboard. Go back to the Spare Cycles page and try the button there.")
+				return
+			}
+			if !canControl(r) {
+				httpErr(w, 403, "This page can only watch Spare Cycles; it cannot change anything. Scan the QR code again or open the full private link from the computer to get the controls.")
+				return
+			}
+			// Docker on a home server: the owner on the LAN (with the key) may run setup; the internet may not.
+			if localOnly && !canConfigure(r) {
+				httpErr(w, 403, "This setting can only be changed from the computer running Spare Cycles, or from a private link on the same home network. Open Spare Cycles there and try again.")
+				return
+			}
+			h(w, r)
+		})
+	}
+
+	get("/api/ping", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, map[string]any{"app": "sparecycles", "version": version})
+	})
+	get("/api/state", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, buildState(r)) })
+	get("/api/hardware", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, map[string]any{"hw": scanHardware(getConfig().WorkDir), "limitMethod": limitMethod()})
+	})
+	get("/api/projects", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, allProjects()) })
+	get("/api/provider", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, map[string]any{
+			"claude": claudeStatus(), "codex": codexStatus(),
+			"opencode": ProviderStatus{Installed: opencodeBin() != ""},
+			"install":  map[string]InstallState{"claude": getInstall("claude"), "codex": getInstall("codex"), "opencode": getInstall("opencode")},
+			"login":    loginState(),
+		})
+	})
+	post("/api/provider/install", true, func(w http.ResponseWriter, r *http.Request) {
+		var in struct{ Provider string }
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		go func() {
+			switch in.Provider {
+			case "claude":
+				_ = installClaude()
+			case "codex":
+				_ = installCodex()
+			case "opencode", "api":
+				_ = installOpencode()
+			}
+		}()
+		writeJSON(w, map[string]bool{"ok": true})
+	})
+	post("/api/provider/login", true, func(w http.ResponseWriter, r *http.Request) {
+		var in struct{ Provider string }
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		if err := startLogin(in.Provider); err != nil {
+			httpErr(w, 400, "Spare Cycles could not start sign-in. Check that the selected AI app is installed, then try Sign in again. More detail: "+tail(err.Error(), 180))
+			return
+		}
+		writeJSON(w, map[string]bool{"ok": true})
+	})
+	post("/api/provider/code", true, func(w http.ResponseWriter, r *http.Request) {
+		var in struct{ Code string }
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		loginSendCode(in.Code)
+		writeJSON(w, map[string]bool{"ok": true})
+	})
+	post("/api/config", true, func(w http.ResponseWriter, r *http.Request) {
+		var patch map[string]json.RawMessage
+		if err := json.NewDecoder(r.Body).Decode(&patch); err != nil {
+			httpErr(w, 400, "Spare Cycles could not understand those settings, so nothing was changed. Reload the page and try saving again.")
+			return
+		}
+		delete(patch, "installId")
+		delete(patch, "linkSecret")
+		var autoStart *bool
+		withConfig(func(c *Config) {
+			b, _ := json.Marshal(c)
+			var cur map[string]json.RawMessage
+			_ = json.Unmarshal(b, &cur)
+			for k, v := range patch {
+				cur[k] = v
+			}
+			nb, _ := json.Marshal(cur)
+			var nc Config
+			if json.Unmarshal(nb, &nc) == nil {
+				nc.CPUPct = clamp(nc.CPUPct, 5, 100)
+				nc.RAMPct = clamp(nc.RAMPct, 5, 90)
+				nc.ReservePct = clamp(nc.ReservePct, 0, 95)
+				if _, ok := patch["autoStart"]; ok {
+					v := nc.AutoStart
+					autoStart = &v
+				}
+				*c = nc
+			}
+		})
+		if autoStart != nil {
+			_ = setAutoStart(*autoStart)
+		}
+		if _, ok := patch["workDir"]; ok {
+			_ = os.MkdirAll(getConfig().WorkDir, 0o755)
+		}
+		writeJSON(w, getConfig().public())
+	})
+	post("/api/folder/pick", true, func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, map[string]string{"path": pickFolder(getConfig().WorkDir)})
+	})
+	post("/api/game/upload", true, func(w http.ResponseWriter, r *http.Request) {
+		id := r.URL.Query().Get("project")
+		name := filepath.Base(r.URL.Query().Get("name"))
+		p, ok := projectByID(id)
+		if !ok {
+			httpErr(w, 404, "Spare Cycles no longer recognises that game project. Reload the page to get the newest game list, then choose the game again.")
+			return
+		}
+		if !projectAvailable(p) {
+			httpErr(w, 400, "Spare Cycles cannot work on that project yet. Reload the page to see whether it is finished or which build support is still needed.")
+			return
+		}
+		dir := projDir(p.ID)
+		_ = os.MkdirAll(dir, 0o755)
+		ext := strings.ToLower(filepath.Ext(name))
+		if !map[string]bool{".iso": true, ".rvz": true, ".ciso": true, ".gcm": true, ".gcz": true, ".wbfs": true, ".wia": true, ".nfs": true, ".dol": true}[ext] {
+			httpErr(w, 400, "Spare Cycles cannot use this file type. If the game is inside a .zip or .7z archive, extract it first. Then choose an .iso, .rvz, .ciso, .gcm, .gcz, .wbfs, .wia, .nfs or .dol file.")
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, 20<<30)
+		dst := filepath.Join(dir, "upload"+ext)
+		f, err := os.Create(dst)
+		if err != nil {
+			httpErr(w, 500, "Spare Cycles could not start saving the uploaded game. Check that the work folder has free space and allows writing, then try again. More detail: "+tail(err.Error(), 180))
+			return
+		}
+		_, err = io.Copy(f, r.Body)
+		f.Close()
+		if err != nil {
+			httpErr(w, 500, "The game upload stopped before it finished. Keep this page open, check the connection to the Spare Cycles computer, and choose the file again. More detail: "+tail(err.Error(), 180))
+			return
+		}
+		res := checkGameFile(p, dst)
+		res.Name = name
+		_ = os.Remove(dst) // the extracted copy now lives in the project folder
+		withConfig(func(c *Config) {
+			found := false
+			for i := range c.Projects {
+				if c.Projects[i].ID == id {
+					c.Projects[i].GameOK, c.Projects[i].GameFile, found = res.OK, name, true
+				}
+			}
+			if !found {
+				c.Projects = append(c.Projects, ProjectChoice{ID: id, Enabled: true, GameOK: res.OK, GameFile: name})
+			}
+		})
+		writeJSON(w, res)
+	})
+	post("/api/projects/select", true, func(w http.ResponseWriter, r *http.Request) {
+		var in struct{ IDs []string }
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		withConfig(func(c *Config) {
+			old := map[string]ProjectChoice{}
+			for _, p := range c.Projects {
+				old[p.ID] = p
+			}
+			c.Projects = nil
+			for _, id := range in.IDs {
+				p, ok := projectByID(id)
+				if !ok || !projectAvailable(p) {
+					continue
+				}
+				pc := old[id]
+				pc.ID, pc.Enabled = id, true
+				c.Projects = append(c.Projects, pc)
+			}
+		})
+		writeJSON(w, map[string]bool{"ok": true})
+	})
+	post("/api/project/toggle", false, func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			ID      string
+			Enabled bool
+		}
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		withConfig(func(c *Config) {
+			for i := range c.Projects {
+				if c.Projects[i].ID == in.ID {
+					c.Projects[i].Enabled = in.Enabled
+				} else if in.Enabled {
+					c.Projects[i].Enabled = false // one game at a time
+				}
+			}
+		})
+		stMu.Lock()
+		if !in.Enabled && live.Project == in.ID && shCancel != nil {
+			shCancel()
+		}
+		stMu.Unlock()
+		writeJSON(w, map[string]bool{"ok": true})
+	})
+	post("/api/shift", false, func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Action string
+			Hours  *float64
+		}
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		switch in.Action {
+		case "start":
+			h := getConfig().ShiftHours
+			if in.Hours != nil {
+				h = *in.Hours
+			}
+			startShift(h)
+		case "stop":
+			stopShift("Paused by you")
+		case "timer":
+			if in.Hours != nil {
+				h := *in.Hours
+				withConfig(func(c *Config) { c.ShiftHours = h })
+				active := getConfig().ShiftActive
+				withState(func() {
+					st.ShiftEnd = time.Time{}
+					if active && h > 0 {
+						st.ShiftEnd = time.Now().Add(time.Duration(h * float64(time.Hour)))
+					}
+				})
+			}
+		}
+		writeJSON(w, map[string]bool{"ok": true})
+	})
+	post("/api/setup/finish", true, func(w http.ResponseWriter, r *http.Request) {
+		withConfig(func(c *Config) { c.SetupDone = true })
+		startShift(getConfig().ShiftHours)
+		go sendStats()
+		writeJSON(w, map[string]bool{"ok": true})
+	})
+	post("/api/github/start", true, func(w http.ResponseWriter, r *http.Request) {
+		if err := startDeviceFlow(); err != nil {
+			httpErr(w, 400, "Spare Cycles could not start GitHub sign-in. Check the internet connection and try again. More detail: "+tail(err.Error(), 180))
+			return
+		}
+		writeJSON(w, deviceState())
+	})
+	get("/api/github", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, map[string]any{"flow": deviceState(), "user": getConfig().GitHubUser, "configured": githubClientID != ""})
+	})
+	post("/api/quit", true, func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, map[string]bool{"ok": true})
+		go func() { time.Sleep(300 * time.Millisecond); stopShift("App closed"); os.Exit(0) }()
+	})
+	return mux
+}
+
+func clamp(v, lo, hi int) int {
+	if v < lo {
+		return lo
+	}
+	if v > hi {
+		return hi
+	}
+	return v
+}
+
+// public strips secrets before sending config to the browser.
+func (c Config) public() Config {
+	c.APIKey = mask(c.APIKey)
+	c.GitHubToken = ""
+	c.LinkSecret = ""
+	return c
+}
+
+func mask(s string) string {
+	if len(s) < 8 {
+		if s == "" {
+			return ""
+		}
+		return "••••"
+	}
+	return s[:4] + "••••" + s[len(s)-4:]
+}
+
+type ProjectView struct {
+	Project
+	Enabled  bool    `json:"enabled"`
+	GameOK   bool    `json:"gameOk"`
+	GameFile string  `json:"gameFile"`
+	Selected bool    `json:"selected"`
+	NowPct   float64 `json:"nowPct"`
+	MyPct    float64 `json:"myPct"`
+	Working  bool    `json:"working"`
+}
+
+func buildState(r *http.Request) map[string]any {
+	c := getConfig()
+	stMu.Lock()
+	pieces := make([]Piece, 0, len(st.Pieces))
+	for i := len(st.Pieces) - 1; i >= 0; i-- {
+		pieces = append(pieces, *st.Pieces[i])
+	}
+	lv := live
+	lv.Log = append([]string(nil), live.Log...)
+	wk, reset, spend, shiftEnd, shiftStart := st.WeeklyPct, st.ResetAt, st.SpendWeek, st.ShiftEnd, st.ShiftStart
+	pp := map[string]float64{}
+	for k, v := range st.ProjectPct {
+		pp[k] = v
+	}
+	stMu.Unlock()
+
+	my := map[string]float64{}
+	var finished, accepted, waiting, thisWeek int
+	for _, p := range pieces {
+		if p.Status == "ready" || p.Status == "sent" || p.Status == "accepted" {
+			my[p.Project] += p.GainPct
+			finished++
+			if time.Since(p.Updated) < 7*24*time.Hour {
+				thisWeek++
+			}
+		}
+		if p.Status == "accepted" {
+			accepted++
+		}
+		if p.Status == "sent" || p.Status == "ready" {
+			waiting++
+		}
+	}
+	var views []ProjectView
+	sel := map[string]ProjectChoice{}
+	for _, ch := range c.Projects {
+		sel[ch.ID] = ch
+	}
+	for _, p := range allProjects() {
+		ch, ok := sel[p.ID]
+		available := projectAvailable(p)
+		v := ProjectView{Project: p, Selected: ok && available, Enabled: ch.Enabled && available, GameOK: ch.GameOK, GameFile: ch.GameFile, NowPct: p.ProgressPct, MyPct: my[p.ID]}
+		if x, ok := pp[p.ID]; ok && x > 0 {
+			v.NowPct = x
+		}
+		v.Working = lv.Project == p.ID && (lv.Mode == "working" || lv.Mode == "verifying" || lv.Mode == "setup")
+		views = append(views, v)
+	}
+	sort.SliceStable(views, func(i, j int) bool { return views[i].Selected && !views[j].Selected })
+
+	cpu, rss := procUsage(activePIDs())
+	lim := currentLimits()
+	remote, _ := remoteState()
+	commMu.Lock()
+	cm := comm
+	commMu.Unlock()
+	var timeLeft string
+	if c.ShiftActive && !shiftEnd.IsZero() {
+		timeLeft = fmtDur(time.Until(shiftEnd))
+	}
+	out := map[string]any{
+		"config":   c.public(),
+		"live":     lv,
+		"pieces":   pieces,
+		"projects": views,
+		"stats": map[string]any{"finished": finished, "accepted": accepted, "waiting": waiting, "thisWeek": thisWeek,
+			"myPct": my},
+		"usage": map[string]any{"weeklyPct": wk, "resetAt": reset, "resetIn": fmtDur(time.Until(reset)), "spendWeek": spend},
+		"shift": map[string]any{"active": c.ShiftActive, "start": shiftStart, "end": shiftEnd, "timeLeft": timeLeft},
+		"machine": map[string]any{"cpuPct": cpu, "cpuLimit": lim.CPUPct, "ramBytes": rss, "ramLimit": lim.RAMBytes,
+			"diskUsedGB": float64(workDirSize()) / (1 << 30), "diskLimitGB": c.DiskGB, "diskFreeGB": freeGBAt(c.WorkDir),
+			"method": limitMethod()},
+		"remote":         map[string]any{"status": remote, "link": publicLink(c)},
+		"community":      cm,
+		"handInDisabled": disableHandIn,
+		"preview":        previewBuild == "true",
+		"canControl":     canControl(r),
+		"canConfigure":   canConfigure(r),
+		"isRemote":       isRemote(r),
+		"version":        version,
+	}
+	if canControl(r) {
+		out["remote"].(map[string]any)["fullLink"] = fullLink(c)
+	} else {
+		// view-only visitors see progress, not the folder, account names or the AI's raw activity
+		pc := out["config"].(Config)
+		pc.WorkDir, pc.GitHubUser, pc.APIKey, pc.APIBase, pc.RelayURL, pc.LinkCode, pc.InstallID = "", "", "", "", "", "", ""
+		pc.Projects = nil
+		out["config"] = pc
+		lv.Log = nil
+		out["live"] = lv
+		delete(out, "machine")
+		out["machine"] = map[string]any{"cpuPct": 0.0, "cpuLimit": 0, "ramBytes": 0, "ramLimit": 0, "diskUsedGB": 0.0, "diskLimitGB": 0, "diskFreeGB": 0, "method": ""}
+	}
+	return out
+}

@@ -1,0 +1,120 @@
+# Spare Cycles — Spec
+_Updated: 2026-11-30 · Status: Docker/Linux preview beta; hand-in and hosted relay disabled_
+
+## What & why
+Gamers who pay for Claude or ChatGPT usually have usage left at the end of the week. Spare Cycles is a free,
+open-source app that spends that leftover usage on community game-decompilation projects (rebuilding classic
+games' code so they can be preserved). The user downloads one file, signs in to their AI, picks games, and
+watches simple progress on a web dashboard from their PC or phone. No technical knowledge needed.
+
+## Must do
+1. **One file, double-click.** Done when: a single download (Windows .exe, Linux file, Mac app) opens the
+   setup wizard in an app-style window with no installer, terminal or extra software to install by hand.
+2. **Connect AI.** Done when: the wizard can sign the user in to Claude (Pro/Max) or ChatGPT (Plus/Pro) by
+   running the official Claude Code / Codex CLI's own sign-in in the browser (the app installs that CLI
+   into its own folder if missing and never reads the login itself), OR the user pastes an API key for
+   OpenRouter or another provider (Anthropic, OpenAI, Google, DeepSeek, any OpenAI-compatible URL),
+   picks a model, and sets a money cap (e.g. $5/week). API keys are run through an open agent tool
+   (opencode) the app installs the same way.
+3. **Your computer, your limits.** Done when: the wizard scans the PC (CPU cores, RAM, free disk per
+   drive), asks which folder to use, and lets the user set how much CPU % / RAM % / disk GB to dedicate
+   (sensible defaults, e.g. half the cores, 25% RAM, 20 GB). The app's builds and AI tools stay inside
+   those limits (OS-level limits where available), pause when the folder's drive gets nearly full, and
+   the dashboard shows live use against the limits.
+4. **Shift timer.** Done when: each shift can be set to 1 h, 3 h, 5 h, a custom time, or "until I pause,
+   turn off the PC or run out of usage", from the wizard and the dashboard, which shows the time left.
+   Optional "start automatically when the PC starts".
+5. **Leftover only.** Done when: work starts only after the user has been idle for N minutes (default 30),
+   pauses when they use their AI, stops at the "keep for myself" reserve (default 25% of the week) and
+   waits for the weekly reset when the limit message appears.
+6. **Pick games.** Done when: the wizard lists projects from a public list (game, console, % rebuilt,
+   "Welcomes AI"/"AI-assisted" badge, GitHub link). The list is built by a scanner that only includes repos
+   whose own docs welcome AI help or that are already AI-assisted, and drops any with a no-AI policy. Discovery
+   uses decomp.fun, the broader unbaked.games catalogue and GitHub search, including zero-star projects.
+   Unavailable projects show the exact missing console/build/check support instead of a generic future label.
+7. **Game file check.** Done when: the user drops their own copy of the game, the app checks it against
+   the project's expected checksum and says "Correct version" or which version is needed.
+8. **Do the work, verify it.** Done when: the AI works on one piece (function/file) at a time in its own
+   copy of the project, and a piece only counts as finished when the app's own clean rebuild shows a
+   100% byte match with no other piece getting worse and no forbidden tricks (new inline assembly, edits
+   to build/check scripts).
+9. **Dashboard (local + phone).** Done when: the dashboard at localhost shows what the AI is doing now,
+   Pause/Start per shift and per game, shift time left, CPU/RAM/disk use, weekly usage used/kept (or $ spent
+   for API keys), the user's % added to each game, and a
+   list of pieces in plain words (ELI5 title, % matching, status: working / sent / accepted / tricky).
+   It matches the approved mockups on desktop and phone.
+10. **Hand in the work.** Done when: the user can choose (a) their own GitHub account (sign-in with a
+   one-time code; PR from their fork) or (b) the shared Spare Cycles bot (PR credited to their nickname).
+   Finished pieces are batched into one PR per project following that project's contribution rules.
+11. **Online link without setup.** Done when: each install gets a link like `<site>/s/owl-7K3Q` plus a QR
+   code that opens the same dashboard from anywhere, by an outbound connection from the app to a shared
+   relay (no router or proxy setup). A Cloudflare quick-tunnel option works without our relay.
+12. **Opt-in stats.** Done when: with the box ticked, the app sends only counts (project, pieces finished,
+    % added) to the relay, which shows community totals; unticked sends nothing.
+13. **Release.** Done when: a GitHub repo (MIT) builds Windows/Linux/Mac downloads and a Docker image
+    (for NAS/home-server users: one `docker run` line, dashboard on a configurable port) automatically,
+    and the README explains it in gamer language.
+14. **Same installable web app everywhere.** Done when: the Windows, macOS, Linux and Docker builds all
+    serve the approved UI at `http://localhost:<port>`; that page passes browser PWA installability checks,
+    can be installed as a standalone app, and offers opt-in browser notifications for shift state changes,
+    completed pieces and action-required errors. Docker and native Linux use the same UI and API behavior.
+15. **Errors explain themselves.** Done when: every user-facing error says in plain gamer language what
+    happened, what Spare Cycles expected, whether anything unsafe was sent or changed, and exactly what the
+    user should do next. Technical details may follow the explanation, but a raw tool error, exit code or
+    vague line such as "failed" or "wrong version" is never the whole message. Errors remain visible until
+    dismissed and fit on both desktop and phone screens.
+
+## Must never
+- Upload, share or commit game files or anything extracted from them.
+- Submit a piece that isn't a verified 100% match, or flood a project (max 1 open PR per project per user,
+  respect each project's claim/contribution rules).
+- Read, copy or send the user's AI login tokens; only the official CLI handles them.
+- Use the AI past the user's reserve, or while they're using it; spend past an API key's money cap.
+- Use more CPU, RAM or disk than the user allowed, or work outside the folder they chose.
+- Send any data when stats are off; never send chats, files, names or IPs as stats.
+- Touch anything outside its own app folder and chosen work folder, or need admin rights.
+- Copy an AI login/token into an image, artifact, repository or app-owned data file; Docker may only use an
+  explicitly mounted host login directory at runtime.
+- Expose the dashboard beyond the operator's explicit port mapping, or allow a browser notification before
+  the user presses an enable button.
+
+## Out of scope (for now)
+- N64/PS1/PS2/DS projects (need old Linux compilers; Windows would need WSL). v1 = GameCube/Wii projects
+  built on the common decomp-toolkit template, with FSA as the first test project.
+- The community website (later; the relay's stats feed it).
+- Answering maintainer review comments automatically.
+
+## Assumptions
+- Name Spare Cycles; MIT license; Go single binary with the web UI built in.
+- Wizard and dashboard are web pages; on launch the app opens them in Edge/Chrome "app mode" (window
+  without browser bars), falling back to the normal browser.
+- Python/ninja that projects need are fetched automatically into the app folder (via uv).
+- Wizard grows to 6 steps (AI → Computer → Games → Game files → Hand-in → Done); new screens use the
+  approved mockup style.
+- Relay = small self-hostable server in the same repo; tested here first.
+- PWA notifications are local browser notifications, not remote push: the installed page receives them while
+  Spare Cycles is running. Notification permission is requested only from an explicit user action.
+- Docker persists `/data`, defaults to port 6420, and receives Claude authentication through a read-only
+  runtime mount for testing; credentials are never baked into the image.
+- The Docker real test uses the existing FSA fixture/project, disables hand-in, and proves a genuine Claude
+  attempt and verification path without creating a commit or pull request upstream.
+
+## Open questions
+- [NEEDS ANSWER] Where the shared relay + bot live long term (domain, server, GitHub bot account and a
+  GitHub OAuth app for sign-in). Until then I test on this box only.
+
+## Changelog
+- 2026-11-30: prepared the public Docker/Linux preview: hand-in always disabled, hosted relay off by default,
+  preview-only release tags, and a fresh public history with personal paths, addresses and metadata removed.
+- 2026-11-30: user-facing errors changed to persistent, phone-safe ELI5 cards: what happened, what was
+  expected, and what to do next. Exact disc ID/revision mismatches are named instead of reporting missing code.
+- 2026-11-29: Docker + native Linux extension built and verified: same localhost PWA, 18/18 browser
+  acceptance checks on both, explicit local notifications, offline shell, cgroup-aware limits, multi-arch
+  release wiring, and a genuine Docker Claude/FSA attempt that independently verified 100% with hand-in off.
+- 2026-11-29: agreed overnight extension: Docker-hosted approved UI, native Linux artifact, installable
+  localhost PWA and opt-in local notifications; safe Docker Claude/FSA test with no submission.
+- 2026-11-29: Windows build first; Docker image added to the release list.
+- 2026-11-29: added hardware scan + limits + work folder, shift timer, API-key providers (OpenRouter etc).
+- 2026-11-29: created from the Discord brief, research and approved mockups.
+- 2026-11-29: Bug hunt (security, correctness, portability reviews) fixed: CSRF/DNS-rebinding on local API, relay origin isolation + rate limits, verification rebuilt in an app-owned copy, agents limited to the check script, pause kills whole process tree, hand-in deletions/branch names. UI gauntlet: wizard, dashboard, modals, phone matched to mockups (6 passes, blind critics). Full scan: 38 projects, 10 supported.
+- 2026-11-30: deep scan moved to decomp.fun, unbaked.games and zero-star GitHub discovery: 118 projects with clear AI permission, including 30 unfinished projects that the current retail-disc/DTK verifier can work on now. Completed games cannot be selected; every other game explains the missing support.

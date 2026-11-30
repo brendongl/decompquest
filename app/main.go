@@ -1,0 +1,153 @@
+package main
+
+import (
+	"encoding/json"
+	"flag"
+	"fmt"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+	"sync"
+	"time"
+)
+
+// Set at build time with -ldflags "-X main.defaultRelay=..." etc.
+var (
+	version        = "0.1.0-preview-dev"
+	previewBuild   = "true"
+	defaultRelay   = ""
+	registryURL    = "https://raw.githubusercontent.com/sparecycles/sparecycles/main/registry/projects.json"
+	projectHome    = "https://github.com/sparecycles/sparecycles"
+	githubClientID = ""
+)
+
+func main() {
+	port := flag.Int("port", 6420, "local dashboard port")
+	listen := flag.String("listen", "127.0.0.1", "address to listen on (Docker uses 0.0.0.0)")
+	data := flag.String("data", "", "data folder (default: your user config folder)")
+	background := flag.Bool("background", false, "start without opening a window")
+	noWindow := flag.Bool("no-window", false, "never open a window (servers, Docker)")
+	demo := flag.Bool("demo", false, "show saved state without doing any work (screenshots)")
+	disableHandInFlag := flag.Bool("disable-hand-in", false, "verify work but never submit it (safe testing)")
+	flag.Parse()
+	disableHandIn = previewBuild == "true" || *disableHandInFlag || os.Getenv("SPARECYCLES_DISABLE_HANDIN") == "1"
+	if v := os.Getenv("SPARECYCLES_DATA"); v != "" && *data == "" {
+		*data = v
+	}
+	if *data == "" {
+		base, _ := os.UserConfigDir()
+		*data = filepath.Join(base, "SpareCycles")
+	}
+	if abs, err := filepath.Abs(*data); err == nil {
+		*data = abs // child processes run in other folders; every tool path must be absolute
+	}
+	dataDir = *data
+	_ = os.MkdirAll(dataDir, 0o755)
+	setupLog()
+
+	url := fmt.Sprintf("http://127.0.0.1:%d/", *port)
+	// already running? just show the window
+	if resp, err := (&http.Client{Timeout: 3 * time.Second}).Get(url + "api/ping"); err == nil {
+		var pi struct {
+			App string `json:"app"`
+		}
+		_ = json.NewDecoder(resp.Body).Decode(&pi)
+		resp.Body.Close()
+		if pi.App == "sparecycles" {
+			if !*noWindow {
+				openAppWindow(url)
+			}
+			return
+		}
+		fatalBox(fmt.Sprintf("Another program is already using port %d. Close it, or start Spare Cycles with --port.", *port))
+		return
+	}
+	loadConfig()
+	if v := os.Getenv("SPARECYCLES_WORKDIR"); v != "" && !getConfig().SetupDone {
+		withConfig(func(c *Config) { c.WorkDir = v })
+	}
+	loadState()
+	loadProjects()
+	ln, err := net.Listen("tcp", net.JoinHostPort(*listen, strconv.Itoa(*port)))
+	if err != nil {
+		logf("listen: %v", err)
+		fatalBox("Spare Cycles could not start: " + err.Error())
+		os.Exit(1)
+	}
+	listenAll = !isLoopbackHost(*listen)
+	_ = os.Chmod(dataDir, 0o700)
+	h := newMux()
+	logf("Spare Cycles %s on %s (data %s)", version, url, dataDir)
+	fmt.Println("Spare Cycles is running. Dashboard:", url)
+	if listenAll {
+		// Docker / home server: other machines need the key to control it.
+		fmt.Printf("Open from another computer: http://<this-machine>:%d/?k=%s\n", *port, getConfig().LinkSecret)
+	}
+	if *demo {
+		startDemo()
+	} else {
+		go scheduler()
+	}
+	go prWatcher()
+	if !*demo {
+		go relayLoop(h)
+	}
+	go tunnelLoop(*port)
+	go communityLoop()
+	go diskSizer()
+	go func() {
+		for {
+			time.Sleep(6 * time.Hour)
+			loadProjects()
+		}
+	}()
+	if !*noWindow && !*background {
+		go func() { time.Sleep(400 * time.Millisecond); openAppWindow(url) }()
+	}
+	if getConfig().AutoStart && getConfig().SetupDone && !getConfig().ShiftActive && *background {
+		startShift(getConfig().ShiftHours)
+	}
+	go func() { _ = http.Serve(ln, h) }()
+	if *noWindow || os.Getenv("SPARECYCLES_NO_TRAY") != "" {
+		select {}
+	}
+	runTray(url)
+}
+
+var listenAll bool
+
+var (
+	diskMu   sync.Mutex
+	diskUsed int64
+)
+
+func diskSizer() {
+	for {
+		n := dirSizeBytes(getConfig().WorkDir)
+		diskMu.Lock()
+		diskUsed = n
+		diskMu.Unlock()
+		time.Sleep(60 * time.Second)
+	}
+}
+
+func workDirSize() int64 {
+	diskMu.Lock()
+	defer diskMu.Unlock()
+	return diskUsed
+}
+
+func startDemo() {
+	stMu.Lock()
+	defer stMu.Unlock()
+	for _, p := range st.Pieces {
+		if p.Status == "tricky" && p.Note == "Interrupted; will retry later" && p.Match < 100 && p.Match > 60 {
+			p.Status, p.Note = "working", ""
+		}
+		if p.Status == "working" {
+			live = Live{Mode: "working", PieceID: p.ID, Project: p.Project, Since: time.Now()}
+		}
+	}
+}

@@ -1,0 +1,147 @@
+package main
+
+import (
+	"crypto/rand"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+)
+
+// Config is everything the user chose in the wizard. Stored as JSON in the app data folder.
+type Config struct {
+	SetupDone bool `json:"setupDone"`
+
+	// AI
+	Provider  string  `json:"provider"`  // "claude" | "codex" | "api"
+	APIVendor string  `json:"apiVendor"` // openrouter | anthropic | openai | google | deepseek | custom
+	APIKey    string  `json:"apiKey,omitempty"`
+	APIBase   string  `json:"apiBase,omitempty"` // custom OpenAI-compatible URL
+	APIModel  string  `json:"apiModel"`
+	MoneyCap  float64 `json:"moneyCap"` // USD per week, API keys only
+
+	// Leftover rules
+	IdleMinutes int `json:"idleMinutes"` // start when user idle this long
+	ReservePct  int `json:"reservePct"`  // keep this % of the week for the user
+
+	// Computer
+	WorkDir string `json:"workDir"`
+	CPUPct  int    `json:"cpuPct"`
+	RAMPct  int    `json:"ramPct"`
+	DiskGB  int    `json:"diskGB"`
+
+	// Shift timer: 0 = until paused / out of usage
+	ShiftHours  float64 `json:"shiftHours"`
+	AutoStart   bool    `json:"autoStart"`
+	ShiftActive bool    `json:"shiftActive"`
+
+	// Games
+	Projects []ProjectChoice `json:"projects"`
+
+	// Hand-in
+	HandIn      string `json:"handIn"` // "github" | "bot"
+	Nickname    string `json:"nickname"`
+	GitHubToken string `json:"githubToken,omitempty"`
+	GitHubUser  string `json:"githubUser,omitempty"`
+
+	// Stats + remote link
+	StatsOptIn bool   `json:"statsOptIn"`
+	InstallID  string `json:"installId"`
+	LinkCode   string `json:"linkCode"`
+	LinkSecret string `json:"linkSecret"`
+	RelayURL   string `json:"relayUrl"`
+	RemoteMode string `json:"remoteMode"` // "relay" | "tunnel" | "off"
+}
+
+type ProjectChoice struct {
+	ID       string `json:"id"`
+	Enabled  bool   `json:"enabled"`
+	GameFile string `json:"gameFile"` // path to the user's verified game file
+	GameOK   bool   `json:"gameOk"`
+}
+
+var (
+	cfgMu   sync.Mutex
+	cfg     Config
+	dataDir string
+)
+
+func defaultConfig() Config {
+	hw := scanHardware("")
+	disk := 20
+	return Config{
+		Provider:    "claude",
+		APIVendor:   "openrouter",
+		APIModel:    "anthropic/claude-sonnet-4.5",
+		MoneyCap:    5,
+		IdleMinutes: 30,
+		ReservePct:  25,
+		WorkDir:     filepath.Join(hw.Home, "SpareCycles"),
+		CPUPct:      50,
+		RAMPct:      25,
+		DiskGB:      disk,
+		ShiftHours:  0,
+		HandIn:      "bot",
+		Nickname:    "NightOwl_" + randCode(4),
+		StatsOptIn:  false,
+		InstallID:   randCode(16),
+		LinkCode:    "owl-" + strings.ToUpper(randCode(8)),
+		LinkSecret:  randCode(32),
+		RelayURL:    defaultRelay,
+		RemoteMode:  "off",
+	}
+}
+
+func loadConfig() {
+	cfgMu.Lock()
+	defer cfgMu.Unlock()
+	cfg = defaultConfig()
+	b, err := os.ReadFile(filepath.Join(dataDir, "config.json"))
+	if err == nil {
+		_ = json.Unmarshal(b, &cfg)
+	}
+	if a, err := filepath.Abs(cfg.WorkDir); err == nil && cfg.WorkDir != "" {
+		cfg.WorkDir = a
+	}
+	// older installs had short, guessable link codes
+	if len(cfg.LinkCode) < 12 || len(cfg.LinkSecret) < 32 {
+		cfg.LinkCode, cfg.LinkSecret = "owl-"+strings.ToUpper(randCode(8)), randCode(32)
+		_ = saveConfigLocked()
+	}
+}
+
+func saveConfigLocked() error {
+	b, _ := json.MarshalIndent(cfg, "", "  ")
+	tmp := filepath.Join(dataDir, "config.json.tmp")
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, filepath.Join(dataDir, "config.json"))
+}
+
+func withConfig(f func(c *Config)) {
+	cfgMu.Lock()
+	defer cfgMu.Unlock()
+	f(&cfg)
+	_ = saveConfigLocked()
+}
+
+func getConfig() Config {
+	cfgMu.Lock()
+	defer cfgMu.Unlock()
+	c := cfg
+	c.Projects = append([]ProjectChoice(nil), cfg.Projects...)
+	return c
+}
+
+const alphabet = "abcdefghjkmnpqrstuvwxyz23456789"
+
+func randCode(n int) string {
+	b := make([]byte, n)
+	_, _ = rand.Read(b)
+	for i := range b {
+		b[i] = alphabet[int(b[i])%len(alphabet)]
+	}
+	return string(b)
+}

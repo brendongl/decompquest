@@ -1,0 +1,442 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"math"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Piece = one function the AI worked on, shown on the dashboard in plain words.
+type Piece struct {
+	ID         string    `json:"id"`
+	Project    string    `json:"project"`
+	Unit       string    `json:"unit"`
+	Source     string    `json:"source"`
+	Function   string    `json:"function"`
+	Pretty     string    `json:"pretty"`
+	Title      string    `json:"title"` // ELI5
+	Emoji      string    `json:"emoji"`
+	Size       int       `json:"size"`
+	StartMatch float64   `json:"startMatch"`
+	Match      float64   `json:"match"`
+	GainPct    float64   `json:"gainPct"` // % of the whole game this piece is worth
+	Status     string    `json:"status"`  // working | ready | sent | accepted | tricky | declined
+	Attempts   int       `json:"attempts"`
+	Note       string    `json:"note"`
+	PRURL      string    `json:"prUrl,omitempty"`
+	Started    time.Time `json:"started"`
+	Updated    time.Time `json:"updated"`
+	CostUSD    float64   `json:"costUsd"`
+}
+
+type State struct {
+	Pieces      []*Piece           `json:"pieces"`
+	WeeklyPct   float64            `json:"weeklyPct"` // last seen, -1 unknown
+	ResetAt     time.Time          `json:"resetAt"`
+	LimitUntil  time.Time          `json:"limitUntil"`
+	SpendWeek   float64            `json:"spendWeek"`
+	SpendSince  time.Time          `json:"spendSince"`
+	ShiftStart  time.Time          `json:"shiftStart"`
+	ShiftEnd    time.Time          `json:"shiftEnd"` // zero = no timer
+	Tried       map[string]int     `json:"tried"`    // project|unit|fn -> attempts
+	ProjectPct  map[string]float64 `json:"projectPct"`
+	ProjectCode map[string]float64 `json:"projectCode"`
+}
+
+type Live struct {
+	Mode     string    `json:"mode"` // off | waiting | setup | working | verifying
+	Reason   string    `json:"reason"`
+	Project  string    `json:"project"`
+	PieceID  string    `json:"pieceId"`
+	Since    time.Time `json:"since"`
+	CPU      float64   `json:"cpu"`
+	RAMBytes int64     `json:"ramBytes"`
+	DiskUsed int64     `json:"diskUsed"`
+	DiskFree int       `json:"diskFree"`
+	Log      []string  `json:"log"`
+}
+
+var (
+	stMu     sync.Mutex
+	st       State
+	live     Live
+	shCtx    context.Context
+	shCancel context.CancelFunc
+)
+
+func loadState() {
+	stMu.Lock()
+	defer stMu.Unlock()
+	st = State{WeeklyPct: -1, Tried: map[string]int{}, ProjectPct: map[string]float64{}, ProjectCode: map[string]float64{}}
+	if b, err := os.ReadFile(filepath.Join(dataDir, "state.json")); err == nil {
+		_ = json.Unmarshal(b, &st)
+	}
+	if st.Tried == nil {
+		st.Tried = map[string]int{}
+	}
+	if st.ProjectPct == nil {
+		st.ProjectPct = map[string]float64{}
+	}
+	if st.ProjectCode == nil {
+		st.ProjectCode = map[string]float64{}
+	}
+	for _, p := range st.Pieces {
+		if p.Status == "working" {
+			p.Status, p.Note = "tricky", "Interrupted; will retry later"
+		}
+	}
+	live = Live{Mode: "off"}
+}
+
+func saveStateLocked() {
+	b, _ := json.MarshalIndent(st, "", " ")
+	tmp := filepath.Join(dataDir, "state.json.tmp")
+	if os.WriteFile(tmp, b, 0o644) == nil {
+		_ = os.Rename(tmp, filepath.Join(dataDir, "state.json"))
+	}
+}
+
+func withState(f func()) {
+	stMu.Lock()
+	defer stMu.Unlock()
+	f()
+	saveStateLocked()
+}
+
+func setLive(mode, reason string) {
+	stMu.Lock()
+	if live.Mode != mode || live.Reason != reason {
+		live.Since = time.Now()
+	}
+	live.Mode, live.Reason = mode, reason
+	stMu.Unlock()
+}
+
+func liveLog(s string) {
+	stMu.Lock()
+	defer stMu.Unlock()
+	for _, ln := range strings.Split(strings.TrimSpace(s), "\n") {
+		if ln = strings.TrimSpace(ln); ln != "" {
+			live.Log = append(live.Log, ln)
+		}
+	}
+	if len(live.Log) > 60 {
+		live.Log = live.Log[len(live.Log)-60:]
+	}
+}
+
+// ---------- shift control ----------
+
+func startShift(hours float64) {
+	withConfig(func(c *Config) { c.ShiftActive = true; c.ShiftHours = hours })
+	withState(func() {
+		st.ShiftStart = time.Now()
+		st.ShiftEnd = time.Time{}
+		if hours > 0 {
+			st.ShiftEnd = time.Now().Add(time.Duration(hours * float64(time.Hour)))
+		}
+	})
+	logf("shift started (%v h)", hours)
+}
+
+func stopShift(reason string) {
+	withConfig(func(c *Config) { c.ShiftActive = false })
+	stMu.Lock()
+	st.ShiftEnd = time.Time{}
+	if shCancel != nil {
+		shCancel()
+	}
+	stMu.Unlock()
+	setLive("off", reason)
+	logf("shift stopped: %s", reason)
+}
+
+// ---------- the main loop ----------
+
+func scheduler() {
+	for {
+		tick()
+		time.Sleep(15 * time.Second)
+	}
+}
+
+// canWork decides whether the AI may run right now. Returns "" when OK, else a plain reason.
+func canWork() string {
+	c := getConfig()
+	if !c.SetupDone {
+		return "Finish setup first"
+	}
+	if !c.ShiftActive {
+		return "Shift is off"
+	}
+	stMu.Lock()
+	end, limit, wk, reset, spend := st.ShiftEnd, st.LimitUntil, st.WeeklyPct, st.ResetAt, st.SpendWeek
+	stMu.Unlock()
+	if !end.IsZero() && time.Now().After(end) {
+		go stopShift("Shift timer finished")
+		return "Shift timer finished"
+	}
+	if time.Now().Before(limit) {
+		return "Out of AI usage until " + limit.Format("Mon 15:04")
+	}
+	if c.Provider != "api" && wk >= 0 && wk >= float64(100-c.ReservePct) && (reset.IsZero() || time.Now().Before(reset)) {
+		return fmt.Sprintf("Keeping your last %d%% for you until the weekly reset", c.ReservePct)
+	}
+	if c.Provider == "api" && c.MoneyCap > 0 && spend >= c.MoneyCap {
+		return fmt.Sprintf("Spent this week's $%.2f cap", c.MoneyCap)
+	}
+	if c.IdleMinutes > 0 {
+		if idle, ok := userIdle(); ok && idle < time.Duration(c.IdleMinutes)*time.Minute {
+			return fmt.Sprintf("Waiting until you've been away for %d min", c.IdleMinutes)
+		}
+		if c.Provider != "api" && userAIActiveWithin(time.Duration(c.IdleMinutes)*time.Minute, c.WorkDir) {
+			return "You're using your AI, so it's paused"
+		}
+	}
+	if free := freeGBAt(c.WorkDir); free >= 0 && free < 5 {
+		return "Drive almost full, paused"
+	}
+	if used := workDirSize() >> 30; c.DiskGB > 0 && int(used) >= c.DiskGB {
+		return fmt.Sprintf("Reached your %d GB disk limit", c.DiskGB)
+	}
+	return ""
+}
+
+// stopReason re-checks, while an attempt is running, the limits that must interrupt it right away.
+// (Mouse/keyboard activity alone does not interrupt a running piece; using your own AI does.)
+func stopReason() string {
+	c := getConfig()
+	if !c.ShiftActive {
+		return "Shift is off"
+	}
+	stMu.Lock()
+	end, spend := st.ShiftEnd, st.SpendWeek
+	stMu.Unlock()
+	if !end.IsZero() && time.Now().After(end) {
+		go stopShift("Shift timer finished")
+		return "Shift timer finished"
+	}
+	if c.Provider == "api" && c.MoneyCap > 0 && spend >= c.MoneyCap {
+		return "Money cap reached"
+	}
+	if c.IdleMinutes > 0 && c.Provider != "api" && userAIActiveWithin(2*time.Minute, c.WorkDir) {
+		return "You're using your AI, so it's paused"
+	}
+	if free := freeGBAt(c.WorkDir); free >= 0 && free < 3 {
+		return "Drive almost full, paused"
+	}
+	return ""
+}
+
+func tick() {
+	for _, p := range allProjects() {
+		maybeHandIn(p)
+	}
+	// spend window resets weekly
+	withState(func() {
+		if time.Since(st.SpendSince) > 7*24*time.Hour {
+			st.SpendWeek, st.SpendSince = 0, time.Now()
+		}
+	})
+	if reason := canWork(); reason != "" {
+		if getConfig().ShiftActive {
+			setLive("waiting", reason)
+		} else {
+			setLive("off", reason)
+		}
+		return
+	}
+	c := getConfig()
+	var p Project
+	found := false
+	for _, ch := range c.Projects {
+		if ch.Enabled && ch.GameOK {
+			if pp, ok := projectByID(ch.ID); ok && projectAvailable(pp) {
+				p, found = pp, true
+				break
+			}
+		}
+	}
+	if !found {
+		setLive("waiting", "Pick a game and add your copy of it")
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	stMu.Lock()
+	shCtx, shCancel = ctx, cancel
+	live.Project = p.ID
+	stMu.Unlock()
+	defer cancel()
+	if !getConfig().ShiftActive { // paused between the check above and now
+		return
+	}
+	go func() { // watchdog: stop mid-attempt when a limit is hit
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(15 * time.Second):
+				if r := stopReason(); r != "" {
+					liveLog("Stopping: " + r)
+					cancel()
+					return
+				}
+			}
+		}
+	}()
+	if err := workOnce(ctx, p); err != nil {
+		liveLog("Problem: " + err.Error())
+		logf("work error: %v", err)
+		setLive("waiting", "Spare Cycles could not finish this piece. Nothing was handed in. It will try again in one minute. You do not need to do anything unless this message keeps returning.")
+		time.Sleep(60 * time.Second)
+	}
+}
+
+func finishPiece(pc *Piece, status string, match float64, note string) {
+	withState(func() {
+		pc.Status, pc.Match, pc.Note, pc.Updated = status, match, note, time.Now()
+		live.PieceID = ""
+	})
+}
+
+// ---------- verification: the app's own check, never the AI's word ----------
+
+func isCSource(rel string) bool {
+	for _, e := range []string{".c", ".cpp", ".cc", ".h", ".hpp", ".inc"} {
+		if strings.HasSuffix(rel, e) {
+			return true
+		}
+	}
+	return false
+}
+
+func countIn(path string, re *regexp.Regexp) int {
+	b, _ := os.ReadFile(path)
+	return len(re.FindAllIndex(b, -1))
+}
+
+// ---------- copies used to undo a failed attempt ----------
+
+// ---------- prompt + helpers for the AI ----------
+
+func readTitle(src string) (string, string) {
+	b, err := os.ReadFile(filepath.Join(src, ".sparecycles", "title.txt"))
+	if err != nil {
+		return "", ""
+	}
+	s := strings.TrimSpace(strings.Split(string(b), "\n")[0])
+	if s == "" {
+		return "", ""
+	}
+	if len(s) > 90 {
+		s = s[:90]
+	}
+	parts := strings.SplitN(s, " ", 2)
+	if len(parts) == 2 && len(parts[0]) <= 8 && !isWordy(parts[0]) {
+		return parts[1], parts[0]
+	}
+	return s, "🧩"
+}
+
+func isWordy(s string) bool {
+	for _, r := range s {
+		if r < 128 && (r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z') {
+			return true
+		}
+	}
+	return false
+}
+
+// friendlyName turns "play__10JASChannelFv" / "JASChannel::play()" into "JASChannel play".
+func friendlyName(pretty string) string {
+	s := pretty
+	if i := strings.Index(s, "("); i > 0 {
+		s = s[:i]
+	}
+	s = strings.ReplaceAll(s, "::", " ")
+	s = strings.ReplaceAll(s, "_", " ")
+	if len(s) > 60 {
+		s = s[:60]
+	}
+	return "Working out " + strings.TrimSpace(s)
+}
+
+// summarizeEvent turns one JSON event line from any provider into a short readable log line.
+func summarizeEvent(ln string) string {
+	var m map[string]any
+	if json.Unmarshal([]byte(ln), &m) != nil {
+		return ""
+	}
+	if msg, ok := m["message"].(map[string]any); ok {
+		if cs, ok := msg["content"].([]any); ok {
+			for _, c := range cs {
+				if cm, ok := c.(map[string]any); ok {
+					if cm["type"] == "tool_use" {
+						in, _ := json.Marshal(cm["input"])
+						return fmt.Sprintf("→ %v %s", cm["name"], tail(string(in), 100))
+					}
+					if cm["type"] == "text" {
+						return tail(fmt.Sprint(cm["text"]), 160)
+					}
+				}
+			}
+		}
+	}
+	if it, ok := m["item"].(map[string]any); ok {
+		if s, ok := it["command"].(string); ok {
+			return "→ " + tail(s, 120)
+		}
+		if s, ok := it["text"].(string); ok {
+			return tail(s, 160)
+		}
+	}
+	return ""
+}
+
+// claimedSources: files someone else has an open issue/PR about (we never take over claimed work).
+func claimedSources(p Project) map[string]bool {
+	out := map[string]bool{}
+	b, err := githubAPI("GET", "repos/"+p.Repo+"/issues?state=open&per_page=100", nil, getConfig().GitHubToken)
+	if err != nil {
+		return out
+	}
+	var is []struct {
+		Title string `json:"title"`
+		User  struct {
+			Login string `json:"login"`
+		} `json:"user"`
+	}
+	_ = json.Unmarshal(b, &is)
+	me := getConfig().GitHubUser
+	for _, i := range is {
+		if me != "" && i.User.Login == me {
+			continue
+		}
+		for _, w := range strings.FieldsFunc(i.Title, func(r rune) bool { return r == ' ' || r == ':' || r == ',' || r == '`' }) {
+			if strings.Contains(w, ".c") || strings.Contains(w, "/") {
+				out[filepath.Base(w)] = true
+				out[strings.TrimSuffix(filepath.Base(w), filepath.Ext(w))+".cpp"] = true
+				out[strings.TrimSuffix(filepath.Base(w), filepath.Ext(w))+".c"] = true
+			}
+		}
+	}
+	return out
+}
+
+// pctText never rounds an unfinished match up to 100%.
+func pctText(m float64) string {
+	if m >= 100 {
+		return "100%"
+	}
+	if m >= 99 {
+		return fmt.Sprintf("%.2f%%", math.Floor(m*100)/100)
+	}
+	return fmt.Sprintf("%.0f%%", math.Floor(m))
+}

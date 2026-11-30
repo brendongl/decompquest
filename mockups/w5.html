@@ -1,0 +1,13 @@
+<link rel="stylesheet" href="style.css"><body><div class="frame"><div class="cap">macOS · Setup complete</div><div class="win">
+<div class="tb mac"><span class="dots"><i class="dot" style="background:#ff5f57"></i><i class="dot" style="background:#febc2e"></i><i class="dot" style="background:#28c840"></i></span><span class="t">Spare Cycles</span></div>
+<div class="body" style="display:flex;gap:34px;align-items:center">
+<div style="flex:1"><div style="font-size:44px">🌙</div><h1>You're on shift!</h1><p class="sub">Your AI will help Paper Mario and Pikmin 2 whenever you're not using it. You can close this window, Spare Cycles keeps running in the corner.</p>
+<div class="card" style="padding:14px"><small>Your dashboard</small><div class="mono" style="font-size:17px;margin:6px 0 10px;color:var(--acc)">sparecycles.app/s/owl-7K3Q</div><div class="row"><span class="btn" style="padding:9px 16px;font-size:14px">Open dashboard</span><span class="btn ghost" style="padding:9px 16px;font-size:14px">Copy link</span></div></div></div>
+<div class="card" style="text-align:center;padding:22px;background:#fff;color:#111;border:none"><div id="qr" style="width:180px;height:180px;margin-bottom:10px"></div><b>Scan with your phone</b><br><small style="color:#666">to check in from anywhere</small></div>
+</div></div></div>
+<script>
+const q=document.getElementById('qr');let s='<svg viewBox="0 0 25 25" width="180" height="180">';let r=7;
+for(let y=0;y<25;y++)for(let x=0;x<25;x++){const f=(a,b)=>x>=a&&x<a+7&&y>=b&&y<b+7;let on;
+ const fin=[[0,0],[18,0],[0,18]].find(([a,b])=>f(a,b));if(fin){const[a,b]=fin,dx=x-a,dy=y-b;on=dx==0||dy==0||dx==6||dy==6||(dx>1&&dx<5&&dy>1&&dy<5)}else{r=(r*1103515245+12345)&0x7fffffff;on=(r>>16)&1}
+ if(on)s+='<rect x="'+x+'" y="'+y+'" width="1" height="1" fill="#111"/>'}q.innerHTML=s+'</svg>';
+</script>

@@ -1,0 +1,36 @@
+# Spare Cycles bugs
+
+## 2026-11-30: Errors were short, technical, and easy to misunderstand
+- **Symptom:** "we need the spare cycle app to be verbose but eli5 about errors"; for example, a wrong disc could say only "No game code found on that disc."
+- **Cause:** Backend errors were passed straight to small pills or browser alerts, often using raw tool/operating-system text with no explanation or next step (`app/trees.go`, `app/api.go`, `webui/static/app.js`). Confirmed by auditing every user-visible error path.
+- **Fix:** Game checks now return a plain title plus a full explanation; the UI uses readable error cards and a persistent action-error banner. Upload, sign-in, setup-tool, work-loop and phone-link failures now say what happened, what remains safe, and what to do next.
+- **Verified:** ✅ The rebuilt live Docker app returned the full Rev 1-required/Rev 0-found explanation after uploading the exact 1.4 GB ISO. Playwright proved the complete error card fits at 720 px and 390 px without clipping, and the general action-error banner stays visible with a next step. Docker E2E passes 24/24, PWA E2E 18/18, and Go race tests/vet plus JavaScript checks pass.
+- **Watch for:** Keep raw technical details only after the plain explanation; never replace the useful next step with a tool exit code.
+
+## 2026-11-30: Valid Gauntlet disc was reported as missing game code
+- **Symptom:** A Gauntlet: Dark Legacy disc image was rejected with the vague message "No game code found on that disc."
+- **Cause:** The scanner preferred the project's generated `build.sha1` over the retail input hash in `config.yml`, and disc validation deleted its extraction before deciding whether `main.dol` existed (`scanner/main.go`, `app/trees.go`). Confirmed against the source project and the supplied image. That image is `GUNE5D Rev 0`; the project requires `GUNE5D Rev 1`.
+- **Fix:** Prefer the retail config hash, retain/disclose required revision metadata, report the actual disc ID/revision before cleanup, and advance the PWA shell cache so installed phones receive the corrected UI.
+- **Verified:** ✅ The rebuilt live Docker container accepted the full 1.4 GB upload and returned `Needs the USA Rev 1 (GUNE5D); this disc is GUNE5D Rev 0`; the live browser labels the project `GameCube · USA Rev 1`. Docker E2E passes 24/24, PWA E2E 18/18, and Go race tests/vet plus JS/Python syntax checks pass.
+- **Watch for:** A Rev 0 image is genuinely the wrong revision and must remain rejected; the corrected message must ask for Rev 1 rather than accepting it.
+
+## 2026-11-30: Paused shift still shows time remaining
+- **Symptom:** The phone dashboard says "Off shift" while also showing "Shift time left 0h 29m."
+- **Cause:** `stopShift` switches `ShiftActive` off without clearing `State.ShiftEnd`, and the timer endpoint starts a deadline even when the shift is inactive (`app/worker.go`, `app/api.go`). Confirmed in the real Docker API and E2E screenshot.
+- **Fix:** Clear the deadline on stop, apply a new deadline only to an active shift, and suppress inactive countdowns in serialized state.
+- **Verified:** ✅ Unit/race tests pass; rebuilt Docker E2E proves Start → Pause leaves `active=false`, an empty `timeLeft`, and no countdown on the phone screenshot.
+- **Watch for:** A chosen duration must remain saved for the next shift even though the inactive countdown is cleared.
+
+## 2026-11-30: Controlled LAN phone hides Settings
+- **Symptom:** A phone opening the Docker dashboard with the correct control key can start and pause shifts, but has no Settings button.
+- **Cause:** The UI hides Settings whenever `isRemote` is true (`webui/static/app.js`), while the backend intentionally permits local-only operations for a keyed direct-LAN request when Docker listens on all interfaces (`app/api.go`). Confirmed by the Docker Playwright E2E: `canControl=true`, but `canConfigure` was absent and no gear rendered.
+- **Fix:** Exposed one backend `canConfigure` decision and use it consistently for local-only routes and Settings/Add-game visibility.
+- **Verified:** ✅ Unit test keeps anonymous LAN and keyed internet requests blocked; rebuilt Docker E2E proves a keyed direct-LAN phone can open Settings while an unkeyed viewer remains view-only.
+- **Watch for:** Relay/tunnel viewers must remain unable to configure the machine even when they have the control key.
+
+## 2026-11-30: Docker dashboard unreachable from phone
+- **Symptom:** the running Docker dashboard works at `127.0.0.1:16420`, but the example LAN address `192.0.2.10:16420` refuses the connection.
+- **Cause:** The container was published as `127.0.0.1:16420:6420`, so Docker listens only on loopback, confirmed by `ss` and a failed LAN-IP curl. This is a deployment binding issue, not an application crash.
+- **Fix:** Recreated the verified container with `0.0.0.0:16420→6420`, restart policy `unless-stopped`, and the same persistent `/data`; the link-key control gate remains enabled.
+- **Verified:** ⚠️ Server-side verified: LAN HTTP 200, keyed phone-sized browser gets control + Settings, anonymous browser is view-only, and restart persistence passes. Actual phone confirmation is still needed.
+- **Watch for:** A direct LAN `http://` URL can display/control the dashboard, but browser PWA installation and notifications require a secure context; those remain available on `http://localhost` or a future HTTPS phone link.
