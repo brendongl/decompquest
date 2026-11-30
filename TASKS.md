@@ -15,9 +15,11 @@
 
 - [x] T10 (MD-1) Add contributor, agent, security and ownership documents plus structured issue/PR templates.
 - [x] T11 (MD-2) Add fork-safe pull-request CI covering source, UI, privacy, secrets, workflows and Docker.
-- [ ] T12 (MD-3) Configure and verify an active `main` ruleset with required checks and no bypass for automation.
+- [x] T12 (MD-3) Configure and verify an active `main` ruleset with required checks and no bypass for automation.
 - [x] T13 (MD-4/5) Build the bounded controller, structured reviewer prompts, state store and isolated checkout flow.
 - [x] T14 (MD-6) Implement exact-SHA two-review gates, deterministic high-risk classification and squash merge.
 - [x] T15 (MD-7) Add audit logs, auth/error separation, retry/day caps, failure labels and status reporting.
-- [ ] T16 (all) Test healthy/failing/auth/high-risk paths, install the systemd timer, publish the safe export and
+- [x] T16 (all) Test healthy/failing/auth/high-risk paths, install the systemd timer, publish the safe export and
   verify the public repository and live timer against the spec.
+- [ ] T17 (MD-4) After the next UTC worker-budget reset, live-test an explicitly labelled `agent:ready` issue
+  through builder-created pull request. This is missing live evidence, not a failed test; unit and policy paths pass.

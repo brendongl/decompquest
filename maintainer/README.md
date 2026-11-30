@@ -32,7 +32,7 @@ systemctl --user status spare-cycles-maintainer.timer
 ```
 
 The installer stores no GitHub token. It uses the existing `gh` credential and Claude subscription login. The
-user timer starts five minutes after boot and then runs about every ten minutes. To stop it:
+user timer starts two minutes after activation and then runs about every ten minutes. To stop it:
 
 ```sh
 systemctl --user disable --now spare-cycles-maintainer.timer
