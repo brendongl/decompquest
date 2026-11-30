@@ -100,10 +100,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Reject unsafe workflow patterns
-        run: |
-          if grep -R "pull_request_target" .github/workflows; then exit 1; fi
-          if grep -R "runs-on:.*self-hosted" .github/workflows; then exit 1; fi
-          if grep -RE "uses: [^ ]+@(main|master|v[0-9]+)$" .github/workflows; then exit 1; fi
+        run: python3 tools/ci/workflow_scan.py
       - name: Validate workflows
         run: >-
           docker run --rm -v "$PWD:/repo" -w /repo
