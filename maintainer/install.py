@@ -52,7 +52,6 @@ Environment=PYTHONDONTWRITEBYTECODE=1
 Nice=10
 NoNewPrivileges=yes
 PrivateTmp=yes
-PrivateDevices=yes
 ProtectSystem=strict
 ReadWritePaths={state_dir} {home / '.claude'}
 ProtectHome=read-only
