@@ -10,14 +10,10 @@ from pathlib import PurePosixPath
 
 HIGH_RISK_PREFIXES = (
     ".github/",
-    "app/",
     "internal/",
     "maintainer/",
-    "registry/",
     "relay/",
-    "scanner/",
     "tools/",
-    "webui/",
 )
 HIGH_RISK_FILES = {
     "AGENTS.md",
@@ -31,7 +27,17 @@ HIGH_RISK_FILES = {
     "Dockerfile",
     "go.mod",
     "go.sum",
+    "app/config.go",
+    "app/handin.go",
+    "app/main.go",
+    "app/providers.go",
+    "app/remote.go",
+    "app/system.go",
+    "app/tools.go",
+    "app/trees.go",
+    "app/worker.go",
 }
+ROUTINE_CODE_PREFIXES = ("app/", "registry/", "scanner/", "webui/")
 BINARY_SUFFIXES = {
     ".7z", ".bin", ".dll", ".dol", ".dylib", ".exe", ".gcm", ".iso", ".jar", ".rar", ".so", ".zip"
 }
@@ -39,14 +45,17 @@ BINARY_SUFFIXES = {
 
 def classify(files: list[str]) -> dict[str, object]:
     reasons: list[str] = []
+    routine_code = False
     for name in files:
         path = PurePosixPath(name)
         if name in HIGH_RISK_FILES or name.startswith(HIGH_RISK_PREFIXES):
             reasons.append(f"protected path: {name}")
+        if name.startswith(ROUTINE_CODE_PREFIXES):
+            routine_code = True
         if path.suffix.lower() in BINARY_SUFFIXES:
             reasons.append(f"binary or archive: {name}")
     return {
-        "risk": "human-review-required" if reasons else "low",
+        "risk": "human-review-required" if reasons else ("routine-code" if routine_code else "documentation"),
         "reasons": sorted(set(reasons)),
         "files": files,
     }

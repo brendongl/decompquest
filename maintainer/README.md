@@ -1,7 +1,7 @@
 # Bounded autonomous maintainer
 
-This controller can review low-risk pull requests and turn explicitly approved issues into pull requests. It
-is intentionally not a general GitHub agent.
+This controller can triage routine issues, turn them into pull requests, repair its own rejected revisions and
+merge documentation or routine product code. It is intentionally unable to rewrite its own authority.
 
 ## Trust split
 
@@ -10,16 +10,18 @@ is intentionally not a general GitHub agent.
   `Edit` and `Write`. Restricted and safe modes remove shell, browser, MCP, hooks, plugins and GitHub tools.
 - The controller alone owns GitHub authentication. It checks the expected login before work and again between
   review rounds and before a push or merge.
-- A low-risk PR needs the exact head SHA to pass `Required PR checks`, then two fresh structured reviews. The
-  head SHA and required check are re-read before a squash merge.
-- Application, web UI, scanner/catalogue, tools, workflow, dependency, permission, auth, hand-in, remote, relay,
-  release, maintainer, binary, archive, symlink, submodule, rename and unusually large changes stop with
-  `human-review-required`. Autonomous merge is initially limited to documentation and mockup changes.
+- Documentation needs the exact head SHA to pass `Required PR checks`, then two fresh structured reviews.
+  Routine application, UI, scanner and catalogue code needs a third reviewer dedicated to test integrity. The
+  head/base SHA, merge state and required check are re-read before a squash merge.
+- Workflow, dependency, permission, auth/provider, hand-in, remote, relay, release, tools, internal GitHub,
+  maintainer-policy, binary, archive, symlink, submodule, rename, test-removal and unusually large changes stop
+  with `human-review-required`. This boundary prevents the automation from granting itself more authority.
 
 The system handles at most two items per timer run, three attempts per item/revision and six Claude jobs per
 UTC day. A lock prevents overlapping runs. State is atomically replaced; audit records are append-only JSONL.
-An issue is a build instruction only after a maintainer applies `agent:ready`. Any contributor may still open a
-normal pull request, which is automatically eligible for review after hosted CI passes.
+A structured bug, enhancement or documentation issue may be confined-triaged into `agent:ready`; protected,
+ambiguous and external-policy requests stop for a person. AI-created PRs are updated when behind and receive
+one bounded confined repair pass after review findings. Any contributor may still open a normal pull request.
 
 ## Install
 

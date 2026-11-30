@@ -37,15 +37,16 @@ one in the same pull request.
 - Disclose AI assistance and name the harness/model when known.
 - Do not claim upstream project work as your own.
 - Do not add generated binaries or vendored credentials.
-- Maintainer automation may reproduce the issue, request changes, add tests and squash-merge a low-risk change.
+- Maintainer automation may triage routine issues, implement them, request or repair changes, add tests and
+  squash-merge documentation or routine product code after its independent gates pass.
 - Add `no-auto-merge` if you want a maintainer to merge your pull request manually.
 
 Changes to workflows, permissions, authentication, hand-in, remote access, releases, dependencies, maintainer
 automation, binary assets or security boundaries always require explicit maintainer review.
 
-The automation's exact trust boundaries and limits are documented in `maintainer/README.md`. Issues are only
-eligible for autonomous implementation after a maintainer applies `agent:ready`; opening an issue alone never
-authorizes code changes.
+The automation's exact trust boundaries and limits are documented in `maintainer/README.md`. A clear issue
+created with the bug, feature or documentation form may be confined-triaged into `agent:ready` automatically.
+Ambiguous, external-policy and protected-scope requests stop for a person.
 
 ## Issues
 

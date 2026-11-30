@@ -139,8 +139,8 @@ follow [AGENTS.md](AGENTS.md) when using a coding agent, and use the structured 
 the complete fork-safe test suite on GitHub-hosted runners. Please report security problems privately as
 described in [SECURITY.md](SECURITY.md).
 
-Low-risk pull requests can be reviewed and squash-merged by the bounded maintainer after hosted CI and two
-fresh file-confined reviews pass on the exact commit. Changes classified as high-risk in
-[maintainer/README.md](maintainer/README.md) always wait for a person.
+Clear routine issues may be triaged, implemented, tested, repaired and merged by the bounded maintainer.
+Documentation needs two fresh file-confined approvals; routine product code needs a third test-integrity
+review. The owner-only controls in [maintainer/README.md](maintainer/README.md) always wait for a person.
 
 MIT licensed. Fonts: Space Grotesk and JetBrains Mono (SIL OFL).

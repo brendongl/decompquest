@@ -23,3 +23,8 @@
   verify the public repository and live timer against the spec.
 - [ ] T17 (MD-4) After the next UTC worker-budget reset, live-test an explicitly labelled `agent:ready` issue
   through builder-created pull request. This is missing live evidence, not a failed test; unit and policy paths pass.
+- [x] T18 (MD-6/8) Add routine-code policy lanes and require three fresh reviews for application/UI/catalogue changes.
+- [x] T19 (MD-8) Add bounded automatic triage for structured public bugs, enhancements and documentation issues.
+- [x] T20 (MD-9) Repair rejected AI-created revisions and update their behind branches without mutating external PRs.
+- [ ] T21 (all) Test every new healthy/failure/cap/auth/risk path, publish through protected CI, reinstall the exact
+  public controller and queue one routine-code issue for a live unattended proof after the UTC budget reset.

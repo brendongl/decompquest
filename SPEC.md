@@ -103,18 +103,23 @@ public GitHub repository as its live queue.
 5. **Isolated AI work and review:** builders/reviewers have access only to a disposable checkout, have no shell,
    browser, GitHub token or host-file access, and emit structured results. The controller alone talks to GitHub.
 6. **Evidence-gated merge:** low-risk changes merge only after required CI and two fresh independent approvals
-   of the exact head SHA, public base SHA and sanitized patch. High-risk changes stop with a clear
-   `human-review-required` label. The initial automatic-merge scope is documentation and mockups only.
+   of the exact head SHA, public base SHA and sanitized patch. Routine application, UI, catalogue and test
+   changes require a third fresh reviewer focused on test integrity. Constitutional changes stop with a clear
+   `human-review-required` label.
 7. **Auditable and recoverable:** every action is written to an append-only local log and GitHub comment; failed
    work is capped and labelled rather than retried forever. Preview deployment remains separately verifiable.
+8. **Autonomous issue-to-code loop:** structured public bugs, enhancements and documentation issues may be
+   triaged, implemented, tested, reviewed, repaired and squash-merged without a person applying a label.
+9. **Autonomous recovery:** AI-created pull requests that are behind `main` are updated automatically; review
+   findings on AI-created revisions go back to a confined editor for a bounded repair attempt and fresh CI.
 
 ### Must never
 
 - Never run contributor-controlled code on a self-hosted runner or on the maintainer host.
 - Never expose AI, GitHub or application credentials to a contributor checkout or model tool.
 - Never use `pull_request_target` to check out and execute a contributor branch.
-- Never auto-merge changes to workflows, permissions, authentication, hand-in, remote access, releases,
-  dependencies, maintainer automation, binary assets or security boundaries.
+- Never auto-merge changes to workflows, permissions, authentication/provider credentials, hand-in, remote
+  access, releases, dependencies, maintainer automation, binary assets or the policy/security boundary itself.
 - Never weaken, delete or bypass a test, rule or review to make a pull request pass.
 - Never process more than two items per timer run, three attempts per revision or six AI jobs per day.
 
@@ -125,6 +130,8 @@ public GitHub repository as its live queue.
 - Contributors disclose AI assistance. Both human-written and agent-written contributions use the same gates.
 - Automatic merges are squash merges. The operator remains the policy and legal owner, but routine engineering
   should not require their attention.
+- “Fully autonomous” means routine product engineering is unattended. The owner-only constitutional boundary
+  remains intentional so the automation cannot grant itself more access or disable its own judge.
 
 ## Assumptions
 - Name Spare Cycles; MIT license; Go single binary with the web UI built in.
@@ -152,6 +159,9 @@ public GitHub repository as its live queue.
   two fresh confined reviewers approved one exact revision, and the durable timer squash-merged it without a
   person. Application/code changes remain deliberately human-reviewed; issue-to-PR intake still needs one live
   public smoke test after the daily worker budget resets.
+- 2026-11-30: expanded the agreed target from documentation-only merging to fully autonomous routine product
+  engineering, with automatic issue triage, code repair and a third test-integrity review. Credentials,
+  governance, releases and security/submission controls remain owner-only.
 - 2026-11-30: prepared the public Docker/Linux preview: hand-in always disabled, hosted relay off by default,
   preview-only release tags, and a fresh public history with personal paths, addresses and metadata removed.
 - 2026-11-30: user-facing errors changed to persistent, phone-safe ELI5 cards: what happened, what was
