@@ -128,7 +128,7 @@ class Controller:
             "gh", "api", "--paginate", "--slurp", f"repos/{self.repo}/pulls/{number}/files",
         ]))
         return [
-            {key: entry.get(key) for key in ("filename", "status", "changes")}
+            {key: entry.get(key) for key in ("filename", "status", "changes", "patch")}
             for page in pages
             for entry in page
         ]
@@ -154,6 +154,14 @@ class Controller:
         if actual != sha:
             raise ControllerError(f"checkout mismatch: expected {sha}, got {actual}")
 
+    @staticmethod
+    def remove_git_metadata(checkout: Path, *, keep_repository: bool) -> None:
+        git_dir = checkout / ".git"
+        if keep_repository:
+            shutil.rmtree(git_dir / "logs", ignore_errors=True)
+        else:
+            shutil.rmtree(git_dir, ignore_errors=True)
+
     def review_pr(self, pull: dict[str, Any]) -> bool:
         number = int(pull["number"])
         sha = str(pull["headRefOid"])
@@ -162,7 +170,8 @@ class Controller:
         if self.state.setdefault("rejected_revisions", {}).get(str(number)) == sha:
             self.log("pr_waiting_revision", number=number, sha=sha)
             return False
-        decision = classify(self.add_tree_modes(sha, self.changed_files(number)))
+        files = self.changed_files(number)
+        decision = classify(self.add_tree_modes(sha, files))
         if not decision.autonomous:
             self.labels(number, "human-review-required")
             self.comment_once(number, f"risk-{sha}", "Autonomous merge is disabled for this exact revision:\n\n- " + "\n- ".join(decision.reasons))
@@ -170,6 +179,12 @@ class Controller:
             return True
         if not self.required_check_passed(sha):
             self.log("pr_waiting_ci", number=number, sha=sha)
+            return False
+        merge_meta = self.gh_json([
+            "pr", "view", str(number), "--json", "headRefOid,baseRefOid,mergeStateStatus"
+        ])
+        if merge_meta.get("headRefOid") != sha or merge_meta.get("mergeStateStatus") != "CLEAN":
+            self.log("pr_waiting_current_base", number=number, sha=sha, merge_state=merge_meta.get("mergeStateStatus"))
             return False
 
         attempt_key = f"pr:{number}:{sha}"
@@ -182,18 +197,27 @@ class Controller:
         attempts[attempt_key] = int(attempts.get(attempt_key, 0)) + 1
         self.save()
 
-        context = json.dumps({key: pull.get(key) for key in ("number", "title", "body", "author", "url")}, indent=2)
+        context = json.dumps({
+            **{key: pull.get(key) for key in ("number", "title", "body", "author", "url")},
+            "base_sha": merge_meta.get("baseRefOid"),
+            "head_sha": sha,
+            "changed_files": files,
+        }, indent=2)
         reviews: list[dict[str, Any]] = []
         with tempfile.TemporaryDirectory(prefix=f"sparecycles-pr-{number}-") as temporary:
             checkout = Path(temporary) / "repo"
             self.checkout_sha(sha, checkout)
+            self.remove_git_metadata(checkout, keep_repository=False)
             for focus in ("correctness, regression tests, and specification", "security, privacy, abuse resistance, and maintainability"):
                 self.auth_preflight()
                 self.agent_slot()
                 reviews.append(agent.review(checkout, context, focus))
 
-        latest = self.gh_json(["pr", "view", str(number), "--json", "headRefOid"])["headRefOid"]
-        if latest != sha or not self.required_check_passed(sha):
+        latest_meta = self.gh_json([
+            "pr", "view", str(number), "--json", "headRefOid,baseRefOid,mergeStateStatus"
+        ])
+        latest = latest_meta["headRefOid"]
+        if latest != sha or latest_meta.get("baseRefOid") != merge_meta.get("baseRefOid") or latest_meta.get("mergeStateStatus") != "CLEAN" or not self.required_check_passed(sha):
             self.log("pr_changed_during_review", number=number, old_sha=sha, new_sha=latest)
             return True
         if not all(review.get("verdict") == "approve" for review in reviews):
@@ -229,6 +253,7 @@ class Controller:
             checkout = Path(temporary) / "repo"
             self.run(["git", "clone", "--quiet", "--filter=blob:none", f"https://github.com/{self.repo}.git", str(checkout)])
             self.run(["git", "checkout", "-b", branch, "origin/main"], cwd=checkout)
+            self.remove_git_metadata(checkout, keep_repository=True)
             self.agent_slot()
             result = agent.build(checkout, context)
             modified = self.run(["git", "diff", "--name-only", "--no-renames"], cwd=checkout).splitlines()
@@ -273,7 +298,7 @@ class Controller:
         handled = 0
         maximum = int(self.config.get("max_items_per_run", 2))
         pulls = self.gh_json(["pr", "list", "--state", "open", "--limit", "30", "--json",
-                              "number,title,body,url,headRefOid,isDraft,labels,author"])
+                              "number,title,body,url,headRefOid,baseRefOid,isDraft,labels,author"])
         for pull in pulls:
             if handled >= maximum:
                 break

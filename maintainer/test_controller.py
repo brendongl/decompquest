@@ -39,8 +39,8 @@ class ControllerTests(unittest.TestCase):
             [{"filename": "app/b.go", "status": "added", "changes": 4}],
         ]))
         self.assertEqual(controller.changed_files(4), [
-            {"filename": "app/a.go", "status": "modified", "changes": 2},
-            {"filename": "app/b.go", "status": "added", "changes": 4},
+            {"filename": "app/a.go", "status": "modified", "changes": 2, "patch": "ignored"},
+            {"filename": "app/b.go", "status": "added", "changes": 4, "patch": None},
         ])
 
     def test_high_risk_pr_never_reaches_ci_or_agent(self) -> None:
@@ -67,7 +67,9 @@ class ControllerTests(unittest.TestCase):
         controller.checkout_sha = mock.Mock()
         controller.auth_preflight = mock.Mock()
         controller.agent_slot = mock.Mock()
-        controller.gh_json = mock.Mock(return_value={"headRefOid": sha})
+        controller.gh_json = mock.Mock(return_value={
+            "headRefOid": sha, "baseRefOid": "c" * 40, "mergeStateStatus": "CLEAN"
+        })
         review.side_effect = [
             {"verdict": "approve", "summary": "correctness ok", "findings": []},
             {"verdict": "approve", "summary": "security ok", "findings": []},
@@ -79,6 +81,33 @@ class ControllerTests(unittest.TestCase):
         self.assertTrue(handled)
         self.assertEqual(review.call_count, 2)
         self.assertEqual(controller.required_check_passed.call_count, 2)
+        self.assertIn('"changed_files"', review.call_args_list[0].args[1])
+        self.assertIn('"base_sha"', review.call_args_list[0].args[1])
+
+    @mock.patch("maintainer.controller.agent.review")
+    def test_behind_pr_is_not_reviewed(self, review: mock.Mock) -> None:
+        controller, _ = self.make_controller()
+        sha = "d" * 40
+        controller.changed_files = mock.Mock(return_value=[{"filename": "README.md", "changes": 1}])
+        controller.add_tree_modes = mock.Mock(side_effect=lambda _sha, files: files)
+        controller.required_check_passed = mock.Mock(return_value=True)
+        controller.gh_json = mock.Mock(return_value={
+            "headRefOid": sha, "baseRefOid": "e" * 40, "mergeStateStatus": "BEHIND"
+        })
+        handled = controller.review_pr({
+            "number": 9, "headRefOid": sha, "isDraft": False, "labels": [], "title": "behind"
+        })
+        self.assertFalse(handled)
+        review.assert_not_called()
+
+    def test_review_checkout_removes_all_git_metadata(self) -> None:
+        controller, _ = self.make_controller()
+        with tempfile.TemporaryDirectory() as directory:
+            checkout = Path(directory)
+            (checkout / ".git/logs").mkdir(parents=True)
+            (checkout / ".git/logs/HEAD").write_text("private reflog")
+            controller.remove_git_metadata(checkout, keep_repository=False)
+            self.assertFalse((checkout / ".git").exists())
 
 
 if __name__ == "__main__":
