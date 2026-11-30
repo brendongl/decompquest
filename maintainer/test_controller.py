@@ -61,7 +61,7 @@ class ControllerTests(unittest.TestCase):
         controller, _ = self.make_controller()
         controller.dry_run = True
         sha = "b" * 40
-        controller.changed_files = mock.Mock(return_value=[{"filename": "app/project.go", "changes": 3}])
+        controller.changed_files = mock.Mock(return_value=[{"filename": "README.md", "changes": 3}])
         controller.add_tree_modes = mock.Mock(side_effect=lambda _sha, files: files)
         controller.required_check_passed = mock.Mock(return_value=True)
         controller.checkout_sha = mock.Mock()

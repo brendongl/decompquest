@@ -8,9 +8,14 @@ from pathlib import PurePosixPath
 
 PROTECTED_PREFIXES = (
     ".github/",
+    "app/",
+    "internal/",
     "maintainer/",
+    "registry/",
     "relay/",
-    "tools/ci/",
+    "scanner/",
+    "tools/",
+    "webui/",
 )
 PROTECTED_FILES = {
     ".gitignore",
@@ -22,10 +27,10 @@ PROTECTED_FILES = {
     "Dockerfile",
     "LICENSE",
     "SECURITY.md",
+    "SPEC.md",
+    "TASKS.md",
     "go.mod",
     "go.sum",
-    "app/handin.go",
-    "app/remote.go",
 }
 BINARY_SUFFIXES = {
     ".7z", ".bin", ".dll", ".dol", ".dylib", ".exe", ".gcm", ".iso", ".jar", ".rar", ".so", ".zip"

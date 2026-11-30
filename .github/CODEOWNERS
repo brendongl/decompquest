@@ -4,6 +4,12 @@
 /CONTRIBUTING.md @brendongl
 /SECURITY.md @brendongl
 /Dockerfile @brendongl
+/app/ @brendongl
+/internal/ @brendongl
+/registry/ @brendongl
+/scanner/ @brendongl
+/tools/ @brendongl
+/webui/ @brendongl
 /go.mod @brendongl
 /go.sum @brendongl
 /maintainer/ @brendongl
