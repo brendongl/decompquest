@@ -107,6 +107,11 @@ class Controller:
         self.state["agent_jobs"] = int(self.state.get("agent_jobs", 0)) + 1
         self.save()
 
+    def agent_slots_available(self, required: int) -> bool:
+        self.reset_daily_cap()
+        maximum = int(self.config.get("max_agent_jobs_per_day", 6))
+        return int(self.state.get("agent_jobs", 0)) + required <= maximum
+
     def labels(self, number: int, *labels: str) -> None:
         if self.dry_run:
             self.log("dry_run_labels", number=number, labels=labels)
@@ -186,6 +191,9 @@ class Controller:
         if merge_meta.get("headRefOid") != sha or merge_meta.get("mergeStateStatus") != "CLEAN":
             self.log("pr_waiting_current_base", number=number, sha=sha, merge_state=merge_meta.get("mergeStateStatus"))
             return False
+        if not self.agent_slots_available(2):
+            self.log("pr_waiting_agent_budget", number=number, sha=sha, required=2)
+            return False
 
         attempt_key = f"pr:{number}:{sha}"
         attempts = self.state.setdefault("attempts", {})
@@ -241,6 +249,9 @@ class Controller:
         attempts = self.state.setdefault("attempts", {})
         key = f"issue:{number}"
         maximum = int(self.config.get("max_attempts_per_item", 3))
+        if not self.agent_slots_available(1):
+            self.log("issue_waiting_agent_budget", number=number, required=1)
+            return False
         if int(attempts.get(key, 0)) >= maximum:
             self.labels(number, "human-review-required", "agent:failed")
             self.comment_once(number, "attempt-cap", f"The autonomous attempt cap ({maximum}) was reached. A human must decide the next step.")

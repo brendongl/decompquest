@@ -26,6 +26,26 @@ class ControllerTests(unittest.TestCase):
         saved = json.loads((state / "state.json").read_text())
         self.assertEqual(saved["agent_jobs"], 2)
 
+    @mock.patch("maintainer.controller.agent.review")
+    def test_review_pair_never_starts_with_one_slot_left(self, review: mock.Mock) -> None:
+        controller, _ = self.make_controller()
+        controller.config["max_agent_jobs_per_day"] = 6
+        controller.reset_daily_cap()
+        controller.state["agent_jobs"] = 5
+        controller.save()
+        sha = "f" * 40
+        controller.changed_files = mock.Mock(return_value=[{"filename": "README.md", "changes": 1}])
+        controller.add_tree_modes = mock.Mock(side_effect=lambda _sha, files: files)
+        controller.required_check_passed = mock.Mock(return_value=True)
+        controller.gh_json = mock.Mock(return_value={
+            "headRefOid": sha, "baseRefOid": "e" * 40, "mergeStateStatus": "CLEAN"
+        })
+        self.assertFalse(controller.review_pr({
+            "number": 10, "headRefOid": sha, "isDraft": False, "labels": [], "title": "budget"
+        }))
+        review.assert_not_called()
+        self.assertEqual(controller.state["agent_jobs"], 5)
+
     def test_auth_preflight_rejects_wrong_identity(self) -> None:
         controller, _ = self.make_controller()
         controller.run = mock.Mock(side_effect=["", '{"login":"someone-else"}'])
