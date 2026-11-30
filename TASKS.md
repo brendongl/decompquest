@@ -21,8 +21,9 @@
 - [x] T15 (MD-7) Add audit logs, auth/error separation, retry/day caps, failure labels and status reporting.
 - [x] T16 (all) Test healthy/failing/auth/high-risk paths, install the systemd timer, publish the safe export and
   verify the public repository and live timer against the spec.
-- [ ] T17 (MD-4) After the next UTC worker-budget reset, live-test an explicitly labelled `agent:ready` issue
-  through builder-created pull request. This is missing live evidence, not a failed test; unit and policy paths pass.
+- [ ] T17 (MD-4/8/9) After the next UTC worker-budget reset, live-test automatically triaged routine-code issue
+  #11 through builder-created PR, hosted CI, three fresh reviews and exact-SHA merge. This is missing evidence,
+  not a failed test; documentation-only issue #9 was deliberately closed before spending the reset budget.
 - [x] T18 (MD-6/8) Add routine-code policy lanes and require three fresh reviews for application/UI/catalogue changes.
 - [x] T19 (MD-8) Add bounded automatic triage for structured public bugs, enhancements and documentation issues.
 - [x] T20 (MD-9) Repair rejected AI-created revisions and update their behind branches without mutating external PRs.
