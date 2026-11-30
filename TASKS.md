@@ -34,5 +34,5 @@
 
 - [x] T22 (MD-16) Add the one-page site with real product copy, app imagery and responsive approved styling.
 - [x] T23 (MD-16) Add an honest Now / Next / Later roadmap and links to the preview, source and contribution paths.
-- [ ] T24 (MD-16) Add automated source checks and a pinned GitHub Pages deployment from reviewed `main`.
-- [ ] T25 (MD-16) Verify desktop/mobile rendering, keyboard access, links, deployed content and privacy boundaries.
+- [x] T24 (MD-16) Add automated source checks and a pinned GitHub Pages deployment from reviewed `main`.
+- [x] T25 (MD-16) Verify desktop/mobile rendering, keyboard access, links, deployed content and privacy boundaries.
