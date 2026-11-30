@@ -58,7 +58,7 @@ def run_agent(checkout: Path, prompt: str, schema: dict[str, object], *, editing
     tools = "Read,Edit,Write,Glob,Grep" if editing else "Read,Glob,Grep"
     mode = "acceptEdits" if editing else "plan"
     command = [
-        "claude", "-p", "--restricted", "--safe-mode", "--strict-mcp-config",
+        os.environ.get("SPARE_CYCLES_CLAUDE", "claude"), "-p", "--restricted", "--safe-mode", "--strict-mcp-config",
         "--no-session-persistence", "--permission-mode", mode, "--permission-prompts", "none",
         "--allowedTools", tools, "--output-format", "json", "--json-schema", json.dumps(schema), prompt,
     ]

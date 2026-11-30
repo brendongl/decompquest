@@ -18,6 +18,10 @@ def main() -> None:
     parser.add_argument("--no-start", action="store_true")
     args = parser.parse_args()
     source = Path(__file__).resolve().parent
+    claude = shutil.which("claude")
+    if not claude:
+        raise SystemExit("Claude Code is not on PATH; install and sign in before enabling the maintainer")
+    claude = str(Path(claude).resolve())
     home = Path.home()
     install_dir = home / ".local/lib/spare-cycles-maintainer"
     config_dir = home / ".config/spare-cycles-maintainer"
@@ -49,6 +53,7 @@ After=network-online.target
 Type=oneshot
 ExecStart=/usr/bin/python3 {install_dir / 'controller.py'} --config {config_path}
 Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=SPARE_CYCLES_CLAUDE={claude}
 Nice=10
 NoNewPrivileges=yes
 PrivateTmp=yes
