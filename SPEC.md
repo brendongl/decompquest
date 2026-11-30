@@ -1,5 +1,5 @@
 # Spare Cycles — Spec
-_Updated: 2026-11-30 · Status: Docker/Linux preview beta; hand-in and hosted relay disabled_
+_Updated: 2026-11-30 · Status: public website live; Docker/Linux preview beta; hand-in and hosted relay disabled_
 
 ## What & why
 Gamers who pay for Claude or ChatGPT usually have usage left at the end of the week. Spare Cycles is a free,
