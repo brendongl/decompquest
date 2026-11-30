@@ -6,8 +6,8 @@
 > to game projects yet. The hosted phone link, Windows and macOS releases are not part of this preview.
 
 **You're a gamer. You pay for an AI. You probably have usage left at the end of the week.**
-Spare Cycles turns that leftover into progress on open-source projects that are rebuilding the code of
-classic games, so they can be preserved and run anywhere, forever.
+Spare Cycles turns that leftover into verified game decompilation ("decomp") work for open-source projects
+that are rebuilding classic games, so they can be preserved and run anywhere, forever.
 
 No coding. No terminal. Download, sign in, pick your games, done.
 

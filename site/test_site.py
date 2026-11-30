@@ -54,6 +54,7 @@ def main() -> None:
 
     for phrase in (
         "Docker + Linux preview",
+        "game decompilation (“decomp”)",
         "100% byte match",
         "does not open pull requests yet",
         "No invented dates",
