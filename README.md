@@ -8,7 +8,8 @@
 **Website:** [brendongl.github.io/spare-cycles](https://brendongl.github.io/spare-cycles/)
 
 > **Preview beta:** Docker and Linux only. It verifies work and saves it locally, but cannot submit anything
-> to game projects yet. The hosted phone link, Windows and macOS releases are not part of this preview.
+> to game projects yet. Windows test downloads are experimental, not supported releases. The hosted phone
+> link and macOS releases are not part of this preview.
 
 **You're a gamer. You pay for an AI. You probably have usage left at the end of the week.**
 Spare Cycles turns that leftover into verified game decompilation ("decomp") work for open-source projects
@@ -83,7 +84,10 @@ Spare Cycles is running, not remote push messages.
 | Linux | `SpareCycles-linux-x64` (`chmod +x`, then run) |
 | Docker / NAS | See the one-command setup below |
 
-Windows and macOS builds are still being tested and are not included in the preview.
+An unsigned `SpareCycles-windows-x64-experimental.exe` test download is provided separately in the release
+assets. It cross-compiles and its embedded icon is checked, but opening the window, signing in and completing
+a build on real Windows are **not yet verified**. macOS downloads are not included. Use Docker or Linux for
+the supported preview.
 
 ### Docker / NAS
 
