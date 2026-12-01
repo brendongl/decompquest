@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="220 32 900 960" role="img" aria-labelledby="title">
+  <title id="title">Spare Cycles small SC icon</title>
+  <path fill="#0649cc" d="M294 330 627 490V610L388 489V546L627 664V944L294 770V649L505 754V698L294 589Z"/>
+  <path fill="#7022e8" d="M627 490 942 345V462L748 560V744L962 629V766L627 944Z"/>
+  <path fill="#ff8000" d="M294 330 627 162 809 253 767 282 835 316 876 292 942 345 627 490Z"/>
+  <path fill="#0649cc" d="M876 132 946 167V223L876 188Z"/>
+  <path fill="#7022e8" d="M946 167 1016 132V188L946 223Z"/>
+  <path fill="#ff8000" d="M876 132 946 97 1016 132 946 167Z"/>
+</svg>

@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE = 'spare-cycles-shell-v5';
+const CACHE = 'spare-cycles-shell-v6';
 const SHELL = [
   './',
   'index.html',
@@ -10,6 +10,10 @@ const SHELL = [
   'qrcode.min.js',
   'manifest.json',
   'icon.svg',
+  'logo.svg',
+  'favicon.ico',
+  'apple-touch-icon.png',
+  'icon-maskable-512.png',
   'icon-192.png',
   'icon-512.png',
   'fonts/space-grotesk.woff2',
