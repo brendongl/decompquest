@@ -84,6 +84,7 @@ img { max-width: 100%; }
 }
 
 .brand img { flex: 0 0 auto; }
+.hero-logo { display: block; margin-bottom: 1.25rem; object-fit: contain; }
 
 nav { display: flex; gap: 1.75rem; }
 nav a, .header-link, .footer-links a {

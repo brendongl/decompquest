@@ -1,0 +1,25 @@
+{
+  "brand": "Spare Cycles",
+  "tagline": "Leftover AI. Verified game decomp.",
+  "brief": "The approved geometric SC cube with a data-fragment motif, prepared for the website, GitHub and native/PWA apps.",
+  "adjectives": ["geometric", "playful", "precise"],
+  "industry": "software",
+  "nav": ["How it works", "Roadmap", "Download"],
+  "brand_color": "#0649cc",
+  "tile_color": "#faf7f0",
+  "greyscale": false,
+  "final": true,
+  "concepts": [{
+    "name": "SC Data Fragments",
+    "symbol": "spare-cycles-symbol.svg",
+    "lockup": "spare-cycles-horizontal-color.svg",
+    "stacked": "spare-cycles-stacked-color.svg",
+    "symbol_on_tile": "spare-cycles-symbol.svg",
+    "symbol_on_dark": "spare-cycles-symbol-white.svg",
+    "lockup_on_dark": "spare-cycles-horizontal-dark.svg",
+    "idea": "An S and C form a cube whose departing blocks evoke code being reconstructed piece by piece.",
+    "rationale": ["Preserves the selected blue, violet and orange geometry", "Three fragments for large uses; one clear block at favicon sizes", "Outlined wordmarks and single-colour versions for portable use"]
+  }],
+  "recommendation": "Use the full mark in the website hero and the small cut below 48 px. Launcher tiles protect the mark from circular crops.",
+  "next_steps": ["Use the supplied masters", "Keep the prescribed clear space", "Use single-colour artwork for single-ink production"]
+}

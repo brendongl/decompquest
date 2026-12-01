@@ -6,7 +6,7 @@ const col = c => /^#[0-9a-fA-F]{3,8}$/.test(String(c || '')) ? c : '#2980b9';
 const num = v => (Number.isFinite(+v) ? +v : 0);
 const safeUrl = u => /^https:\/\/github\.com\//.test(String(u || '')) ? u : '';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const LOGO = (s = 22) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24"><path d="M15 3a9 9 0 1 0 6 15.5A8 8 0 0 1 15 3z" fill="#ffb547"/><rect x="15" y="8" width="3" height="3" fill="#7cf2c4"/><rect x="19" y="4" width="2" height="2" fill="#ff6fa8"/></svg>`;
+const LOGO = (s = 22) => `<img src="${s <= 32 ? 'icon.svg' : 'logo.svg'}" width="${s}" height="${s}" alt="" style="object-fit:contain;flex-shrink:0">`;
 
 async function api(path, body) {
   const opt = body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-SC': '1' }, body: JSON.stringify(body) };
@@ -37,7 +37,7 @@ const typed = {};
 document.addEventListener('input', e => { const t = e.target; if (t.id && t.type !== 'range' && t.type !== 'file') typed[t.id] = t.value; });
 function html() {
   let page = '';
-  if (!S && offline) page = `<div class="wiz"><div style="font-size:44px;margin-bottom:6px">🌙</div><h1>Spare Cycles is offline</h1><p class="sub">This page is saved on your device, but it cannot reach Spare Cycles on the computer. Make sure the computer is on and Spare Cycles is running. This page will reconnect by itself.</p></div>`;
+  if (!S && offline) page = `<div class="wiz"><div style="margin-bottom:6px">${LOGO(56)}</div><h1>Spare Cycles is offline</h1><p class="sub">This page is saved on your device, but it cannot reach Spare Cycles on the computer. Make sure the computer is on and Spare Cycles is running. This page will reconnect by itself.</p></div>`;
   else if (S && ((!S.config.setupDone && !S.isRemote) || W.showDone || W.forceWizard)) page = wizard();
   else if (S) page = `${offline ? '<div class="offline">Connection lost · trying again automatically…</div>' : ''}${dashboard()}${modal ? modal() : ''}`;
   const problem = W.err ? `<div class="app-error" role="alert"><div><b>Spare Cycles could not finish that action</b><p>${esc(W.err)}</p></div><button class="btn ghost sm" data-act="dismiss-error">Dismiss</button></div>` : '';
@@ -70,7 +70,7 @@ function wizard() {
 
 function wWelcome() {
   return `${stepsBar(1)}
-  <div style="font-size:44px;margin-bottom:6px">🌙</div>
+  <div style="margin-bottom:6px">${LOGO(56)}</div>
   <h1>Hey gamer 👋</h1>
   <p class="sub">You pay for an AI and probably have usage left at the end of the week. Spare Cycles spends that leftover on
   open-source projects that are rebuilding the code of classic games, so they can be preserved and run anywhere.</p>
@@ -261,7 +261,7 @@ function wHandIn() {
     <div class="card click ${c.handIn === 'github' ? 'sel' : ''}" style="flex:1" data-act="handin" data-v="github"><div style="font-size:28px;margin-bottom:8px">🐙</div><h2>Under my GitHub name</h2>
       <p style="color:var(--mute);font-size:14px;margin:8px 0 14px;line-height:1.45">Your name shows up in the game's project history. Takes 20 seconds: we show a code, you type it on GitHub.</p>${ghExtra}
       ${W.ghErr ? `<div class="err">${esc(W.ghErr)}</div>` : ''}</div>
-    <div class="card click ${c.handIn === 'bot' ? 'sel' : ''}" style="flex:1" data-act="handin" data-v="bot"><div style="font-size:28px;margin-bottom:8px">🌙</div><h2>Let Spare Cycles send it</h2>
+    <div class="card click ${c.handIn === 'bot' ? 'sel' : ''}" style="flex:1" data-act="handin" data-v="bot"><div style="margin-bottom:8px">${LOGO(32)}</div><h2>Let Spare Cycles send it</h2>
       <p style="color:var(--mute);font-size:14px;margin:8px 0 14px;line-height:1.45">No account needed. Our bot submits it and credits you by nickname.</p>
       <div style="background:var(--panel2);border-radius:8px;padding:10px 12px;font-size:14px;display:flex;gap:4px;align-items:center" onclick="event.stopPropagation()">Nickname: <input id="nickname" class="mono" style="background:none;border:none;outline:none;font-weight:700;flex:1;min-width:0" value="${esc(c.nickname)}"></div></div>
   </div>
@@ -282,7 +282,7 @@ function wDone() {
   const link = S.remote.link || location.origin;
   const full = S.remote.fullLink || link;
   return `<div style="display:flex;gap:34px;align-items:center;flex-wrap:wrap">
-    <div style="flex:1;min-width:280px"><div style="font-size:44px">🌙</div><h1>You're on shift!</h1>
+    <div style="flex:1;min-width:280px"><div>${LOGO(56)}</div><h1>You're on shift!</h1>
     <p class="sub">Your AI will help ${esc(games.join(' and ') || 'your games')} whenever you're not using it. You can close this window, Spare Cycles keeps running in the corner.</p>
     <div class="card" style="padding:14px"><small>Your dashboard</small><div class="mono" style="font-size:17px;margin:6px 0 10px;color:var(--acc);word-break:break-all">${esc(link.replace(/^https?:\/\//, ''))}</div>
     <div class="row"><button class="btn sm" style="padding:9px 16px;font-size:14px" data-act="opendash">Open dashboard</button><button class="btn ghost sm" style="padding:9px 16px;font-size:14px" data-act="copy" data-v="${esc(full)}">Copy link</button></div></div></div>

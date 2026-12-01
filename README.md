@@ -1,4 +1,9 @@
-# 🌙 Spare Cycles
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="brand/spare-cycles-horizontal-dark.svg">
+  <img src="brand/spare-cycles-horizontal-color.svg" width="440" alt="Spare Cycles">
+</picture>
+
+# Spare Cycles
 
 **Website:** [brendongl.github.io/spare-cycles](https://brendongl.github.io/spare-cycles/)
 
