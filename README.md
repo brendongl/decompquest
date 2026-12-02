@@ -101,7 +101,10 @@ docker run -d --name sparecycles --init --restart unless-stopped \
   ghcr.io/OWNER/spare-cycles:preview
 ```
 
-Open `http://localhost:6420`. The `/data` volume keeps setup, downloaded tools and work across upgrades.
+Open the private keyed URL printed in the container log, using `localhost:6420`
+when Docker runs on your computer. Without the key, even a published localhost
+port is view-only: a proxy's Host header is not proof of who is connecting.
+The `/data` volume keeps setup, downloaded tools and work across upgrades.
 Change the CPU and memory values to the hard maximums you want Docker to enforce. Do not remove `127.0.0.1`
 unless you intentionally want the dashboard reachable from your network; use DecompQuest' private phone link
 for remote access.

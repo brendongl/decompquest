@@ -27,7 +27,20 @@ func isLoopbackHost(host string) bool {
 
 func isRemote(r *http.Request) bool {
 	return r.Header.Get("X-SC-Remote") == "1" || r.Header.Get("Cf-Ray") != "" || r.Header.Get("Cf-Connecting-Ip") != "" ||
-		!isLoopbackHost(r.Host)
+		!isLoopbackHost(r.Host) || (listenAll && !loopbackPeer(r.RemoteAddr))
+}
+
+// A network client chooses Host freely. A network-bound server must also check
+// the socket peer, never X-Forwarded-For or another client-supplied header.
+// Docker's published-port proxy is not loopback inside the container: those
+// browsers use the same private control link as other LAN owners.
+func loopbackPeer(address string) bool {
+	host, _, err := net.SplitHostPort(address)
+	if err != nil {
+		return false
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 // viaInternet: came through the relay or a tunnel (as opposed to a direct LAN request to a Docker install).
@@ -57,6 +70,9 @@ func canControl(r *http.Request) bool {
 		return true
 	}
 	c := getConfig()
+	if c.LinkSecret == "" {
+		return false
+	}
 	if ck, err := r.Cookie("sc_key"); err == nil && ck.Value == c.LinkSecret {
 		return true
 	}
@@ -168,13 +184,17 @@ func newMux() http.Handler {
 	})
 	post("/api/config", true, func(w http.ResponseWriter, r *http.Request) {
 		var patch map[string]json.RawMessage
-		if err := json.NewDecoder(r.Body).Decode(&patch); err != nil {
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&patch); err != nil {
 			httpErr(w, 400, "DecompQuest could not understand those settings, so nothing was changed. Reload the page and try saving again.")
 			return
 		}
 		delete(patch, "installId")
 		delete(patch, "linkSecret")
 		delete(patch, "shiftActive") // shift changes go through the Start/Pause endpoint
+		if err := validateConfigPatch(patch); err != nil {
+			httpErr(w, 400, err.Error())
+			return
+		}
 		for _, key := range []string{"claudeModel", "codexModel"} {
 			if raw, ok := patch[key]; ok {
 				var value string

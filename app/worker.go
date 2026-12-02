@@ -202,6 +202,9 @@ func canWork() string {
 	if !c.ShiftActive {
 		return "Shift is off"
 	}
+	if c.Provider == "api" && !validSpendingCap(c.MoneyCap) {
+		return "Set a positive weekly spending cap in Settings before starting API work"
+	}
 	stMu.Lock()
 	end, limit, wk, reset, spend := st.ShiftEnd, st.LimitUntil, st.WeeklyPct, st.ResetAt, st.SpendWeek
 	if st.UsageProvider != "" && st.UsageProvider != c.Provider {
@@ -239,6 +242,9 @@ func stopReason() string {
 	c := getConfig()
 	if !c.ShiftActive {
 		return "Shift is off"
+	}
+	if c.Provider == "api" && !validSpendingCap(c.MoneyCap) {
+		return "Set a positive weekly spending cap in Settings before continuing API work"
 	}
 	stMu.Lock()
 	end, spend := st.ShiftEnd, st.SpendWeek

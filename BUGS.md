@@ -1,5 +1,26 @@
 # Spare Cycles bugs
 
+## 2026-12-03: A network client could impersonate localhost
+- **Symptom:** A separate disposable container without the control key received `canControl=true` and `canConfigure=true` by supplying a loopback Host header.
+- **Cause:** Confirmed in the running image: authorization classified requests by a client-controlled Host value without checking the connection peer when listening on the network.
+- **Fix:** Network-bound listeners require an actual loopback socket peer for implicit local trust; other callers require the private key, even through a Docker published localhost port. Forwarded headers never establish local trust. Empty configured keys fail closed. Native loopback-only listeners retain their desktop behavior.
+- **Verified:** Added a regression covering network/IPv6/malformed peers, positive keyed control and empty-key failure; it failed before the fix and passes afterward with the full race suite. A separate container repeating the original request now receives `canControl=false`, `canConfigure=false`. The rebuilt image also passes all 24 desktop/phone browser checks with explicit keyed access.
+- **Watch for:** Docker owners must open the keyed link printed in their container log; a keyless localhost browser is view-only. Do not weaken the boundary to accommodate an untrusted reverse proxy.
+
+## 2026-12-03: Zero settings silently disabled spending/storage caps
+- **Symptom:** Saving `moneyCap: 0` or `diskGB: 0` returned success and disabled the corresponding limit; malformed numeric types also reported success without applying the requested setting.
+- **Cause:** Confirmed via the previous Docker image and failing regression tests: only CPU/RAM/reserve were clamped, while worker/import guards interpreted non-positive caps as unlimited. JSON decode failures during config merge were silently discarded.
+- **Fix:** Validate patch types and positive finite money caps, bound disk limits, cap the settings request size, and fail closed before/during API work when a persisted spending cap is invalid. Reject bad patches without changing settings.
+- **Verified:** Original tests fail on the previous behavior, then pass with the fix; complete Go race suite and vet pass. Rebuilt Docker rejects zero/negative/null caps and malformed types without changing configuration; all 23 negative-path checks pass.
+- **Watch for:** This prevents disabling the spending gate; it does not make third-party billing or delayed usage accounting a guaranteed real-time spending cutoff.
+
+## 2026-12-03: Docker hid update failures and overstated resource limits
+- **Symptom:** Check for updates returned only Docker-manager instructions even when signing was unconfigured or the check failed. An unlimited container claimed a hard CPU/RAM cap was enforced.
+- **Cause:** Confirmed in the running previous image: `updateStatus` overwrote every result in Docker; `limitMethod` assumed the container environment implied configured runtime caps. Inspect showed zero Docker memory/CPU quotas while the UI claimed enforcement.
+- **Fix:** Preserve check outcomes and configuration errors, append Docker-specific installation guidance, and replace desktop restart instructions only when an update exists. Explain that hard caps must be configured in Docker and the in-app setting controls build jobs. Add public key/sequence build arguments for keyed container release builds.
+- **Verified:** Both regression tests failed before the fixes and pass afterward. Rebuilt Docker with a public key and deliberately blocked update network reports the actual connection failure plus Docker guidance. No-cap container no longer claims an enforced cap. Runtime binary hash matches the rebuilt image.
+- **Watch for:** No Docker socket or authority to change host limits is added. OS/manager limits and Windows runtime remain separate evidence.
+
 ## 2026-12-02: Imports, retries and update preparation
 - **Symptom:** Requested multi-game folder import, useful progress after repeated near-matches, measured build times, and in-app updates.
 - **Cause:** Confirmed: imports reused extraction paths, a cancelled/bad replacement could lose an existing copy, partial source was discarded, and no signed updater existed. Review also reproduced stale cached disk usage allowing sequential imports past the configured allowance.

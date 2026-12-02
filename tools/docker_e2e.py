@@ -15,6 +15,8 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
+CONTROL_KEY = ""
+
 
 def fetch_json(url: str) -> dict:
     with urllib.request.urlopen(url, timeout=5) as response:
@@ -27,7 +29,7 @@ def post_json(base: str, path: str, payload: dict) -> dict:
         urllib.parse.urljoin(base.rstrip("/") + "/", path),
         data=body,
         method="POST",
-        headers={"Content-Type": "application/json", "X-SC": "1", "Origin": base.rstrip("/")},
+        headers={"Content-Type": "application/json", "X-SC": "1", "Origin": base.rstrip("/"), "X-SC-Key": CONTROL_KEY},
     )
     with urllib.request.urlopen(request, timeout=10) as response:
         return json.load(response)
@@ -40,6 +42,7 @@ def check(condition: bool, message: str) -> None:
 
 
 def main() -> None:
+    global CONTROL_KEY
     parser = argparse.ArgumentParser()
     parser.add_argument("--local-url", required=True, help="loopback dashboard URL")
     parser.add_argument("--lan-url", required=True, help="LAN dashboard URL")
@@ -52,6 +55,7 @@ def main() -> None:
     artifacts = Path(args.artifacts_dir)
     artifacts.mkdir(parents=True, exist_ok=True)
     secret = json.loads(Path(args.key_file).read_text(encoding="utf-8"))["linkSecret"]
+    CONTROL_KEY = secret
     original = fetch_json(local + "/api/state")["config"]
     changed_cpu = min(100, max(10, int(original["cpuPct"]) + (5 if int(original["cpuPct"]) <= 95 else -5)))
 
@@ -65,7 +69,7 @@ def main() -> None:
             desktop = browser.new_page(viewport={"width": 1440, "height": 1050})
             desktop.on("pageerror", lambda error: page_errors.append(str(error)))
             desktop.on("console", lambda message: console_errors.append(message.text) if message.type == "error" else None)
-            desktop.goto(local, wait_until="networkidle")
+            desktop.goto(local + "/?k=" + urllib.parse.quote(secret, safe=""), wait_until="networkidle")
             check(desktop.locator(".d").is_visible(), "desktop dashboard renders")
             check(desktop.get_by_text("DecompQuest", exact=True).first.is_visible(), "desktop header renders")
 
@@ -100,7 +104,7 @@ def main() -> None:
 
             phone = browser.new_page(viewport={"width": 390, "height": 844})
             phone.on("pageerror", lambda error: page_errors.append(str(error)))
-            phone.goto(local, wait_until="networkidle")
+            phone.goto(local + "/?k=" + urllib.parse.quote(secret, safe=""), wait_until="networkidle")
             check(phone.locator(".m").is_visible() and not phone.locator(".d").is_visible(), "phone layout replaces desktop layout")
             for tab, heading in (("games", "My games"), ("work", "Everything my AI worked on"), ("community", "Community helpers")):
                 phone.locator(f'.m [data-act="tab"][data-t="{tab}"]').click()

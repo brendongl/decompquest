@@ -58,9 +58,12 @@ func updateContainer() bool { _, err := os.Stat("/.dockerenv"); return err == ni
 func updateStatus() desktopUpdateStatus {
 	updateMu.Lock()
 	defer updateMu.Unlock()
-	s := updateState
-	s.Configured = updateConfigured()
-	s.Docker = updateContainer()
+	return formatUpdateStatus(updateState, updateConfigured(), updateContainer())
+}
+
+func formatUpdateStatus(s desktopUpdateStatus, configured, docker bool) desktopUpdateStatus {
+	s.Configured = configured
+	s.Docker = docker
 	if s.Message == "" {
 		if !s.Configured {
 			s.Message = "Automatic updates are not configured in this build. Your app and work are unchanged."
@@ -69,7 +72,10 @@ func updateStatus() desktopUpdateStatus {
 		}
 	}
 	if s.Docker {
-		s.Message = "Container updates are installed through your Docker manager; DecompQuest never controls Docker itself."
+		if s.Available {
+			s.Message = "A signed update is available."
+		}
+		s.Message += " Container updates are installed through your Docker manager; DecompQuest never controls Docker itself."
 	}
 	return s
 }

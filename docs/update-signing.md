@@ -25,8 +25,10 @@ change which bytes the signature describes.
 
 The updater is **fail-closed until a public trust key is compiled into a release**.
 Adding an update button does not provision signing or prove Windows replacement.
-The current release workflow does not produce signed manifests or inject this key.
-This document describes a local signing path; it does not authorize publishing.
+The prepared release workflow injects the reviewed public key and sequence and
+stages desktop files in a draft release. It does not hold the private key or
+produce signed manifests. Sign the exact draft downloads locally before the
+authorized maintainer publishes them. This document does not authorize publishing.
 
 ## Trust boundary
 
