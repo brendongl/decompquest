@@ -318,7 +318,8 @@ const pct = (v, d = 2) => (v >= 0 ? '+' : '') + (+v).toFixed(d) + '%';
 function statusPill(p) {
   if (p.status === 'tricky') {
     const paused = /Paused|Interrupted|usage mid-way/i.test(p.note || '');
-    return `<span class="pill pink">${paused ? 'Attempt interrupted' : p.attempts >= 2 ? 'Set aside after 2 tries' : 'No match yet'}</span>`;
+    const cooling = p.attempts >= 2 && !/session failed/i.test(p.note || '') && Date.now() < new Date(p.updated).getTime() + 6 * 3600000;
+    return `<span class="pill pink">${paused ? 'Attempt interrupted' : cooling ? 'Resting · will revisit' : 'No match yet'}</span>`;
   }
   return {
     working: '<span class="pill warn">AI working now</span>', ready: S.handInDisabled ? '<span class="pill ok">✓ Verified · saved locally</span>' : '<span class="pill ok">✓ Ready to hand in</span>',
@@ -332,7 +333,7 @@ function pieceNote(p, gameName) {
   if (p.status === 'sent') return `Will add +${g}% to ${esc(gameName)} once the team says yes`;
   if (p.status === 'ready') return `Matches 100% · adds +${g}% when the team accepts it`;
   if (p.status === 'working') return `Matches ${mtext(p.match)}% · adds +${g}% when perfect`;
-  return esc(p.note || '') + (p.attempts ? ` · try ${p.attempts} of 2` : '') + (p.status === 'tricky' && !/Paused|Interrupted|usage mid-way/i.test(p.note || '') ? ' · This piece is not finished; the shift can continue with other pieces.' : '');
+  return esc(p.note || '') + (p.attempts ? ` · ${p.attempts} AI sessions` : '') + ` · Started at ${mtext(p.startMatch ?? p.match)}% before our work` + (p.status === 'tricky' && !/Paused|Interrupted|usage mid-way/i.test(p.note || '') ? ' · Not completed. After two sessions, other pieces get a turn; this one becomes eligible again after six hours while a shift is running.' : '');
 }
 function ago(t) {
   const s = (Date.now() - new Date(t)) / 1000;

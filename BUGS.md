@@ -47,3 +47,8 @@
 - **Fix:** Recreated the verified container with `0.0.0.0:16420→6420`, restart policy `unless-stopped`, and the same persistent `/data`; the link-key control gate remains enabled.
 - **Verified:** ⚠️ Server-side verified: LAN HTTP 200, keyed phone-sized browser gets control + Settings, anonymous browser is view-only, and restart persistence passes. Actual phone confirmation is still needed.
 - **Watch for:** A direct LAN `http://` URL can display/control the dashboard, but browser PWA installation and notifications require a secure context; those remain available on `http://localhost` or a future HTTPS phone link.
+## 2026-12-02: Two attempts permanently excluded a function
+- **Cause:** persisted attempt counters permanently filtered targets at two sessions; UI implied inherited match percentages were our progress.
+- **Fix:** six-hour cooldown instead of permanent exclusion, show starting percentage and session count; provider errors pause immediately and three consecutive empty sessions pause to protect quota. Explicit Start resets the empty-session guard.
+- **Verified:** Go race/unit tests cover cooldown expiry, interruption exceptions and the empty-session guard. Desktop/mobile browser tests cover cooldown labels, baseline copy and removal of the fixed two-try text.
+- **Remaining:** partial source recovery and real-provider retry testing are not implemented/proven by this change. A cooldown does not guarantee a solution.

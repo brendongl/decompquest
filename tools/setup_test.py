@@ -143,7 +143,10 @@ def main():
                         page.wait_for_function("S.config.codexModel === 'auto'")
                         rejected = page.evaluate("async () => { try { await api('api/config',{claudeModel:'--help'}); return false; } catch(e) { return true; } }")
                         assert rejected
-                        assert 'Set aside after 2 tries' in page.evaluate("statusPill({status:'tricky', attempts:2, note:'The AI did not change anything'})")
+                        assert 'Resting · will revisit' in page.evaluate("statusPill({status:'tricky', attempts:2, updated:new Date().toISOString(), note:'The AI did not change anything'})")
+                        assert 'No match yet' in page.evaluate("statusPill({status:'tricky', attempts:20, updated:new Date(Date.now()-7*3600000).toISOString(), note:'No match'})")
+                        retry_note = page.evaluate("pieceNote({status:'tricky', attempts:3, startMatch:99.5, match:99.6, gainPct:0.01, note:'Not finished'}, 'Game')")
+                        assert 'Started at 99.50% before our work' in retry_note and 'of 2' not in retry_note and 'six hours' in retry_note
                         assert 'No match yet' in page.evaluate("statusPill({status:'tricky', attempts:1})")
                         assert 'Attempt interrupted' in page.evaluate("statusPill({status:'tricky', note:'Paused before it finished'})")
                         page.evaluate("S.usage.weeklyPct = 16; S.usage.observedAt = new Date().toISOString(); render()")

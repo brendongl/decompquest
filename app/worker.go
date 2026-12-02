@@ -39,6 +39,7 @@ type Piece struct {
 }
 
 type State struct {
+	EmptySessions int                `json:"emptySessions"`
 	Pieces        []*Piece           `json:"pieces"`
 	WeeklyPct     float64            `json:"weeklyPct"` // last seen, -1 unknown
 	UsageAt       time.Time          `json:"usageAt"`
@@ -143,6 +144,7 @@ func liveLog(s string) {
 func startShift(hours float64) {
 	withConfig(func(c *Config) { c.ShiftActive = true; c.ShiftHours = hours })
 	withState(func() {
+		st.EmptySessions = 0
 		st.ShiftStart = time.Now()
 		st.ShiftEnd = time.Time{}
 		if hours > 0 {

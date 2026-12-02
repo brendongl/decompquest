@@ -450,9 +450,9 @@ func workOnce(ctx context.Context, p Project) error {
 
 	stMu.Lock()
 	skip := map[string]bool{}
-	for k, n := range st.Tried {
-		if n >= 2 {
-			skip[strings.TrimPrefix(k, p.ID+"|")] = true
+	for _, pc := range st.Pieces {
+		if pc.Project == p.ID && retryCoolingDown(pc, time.Now()) {
+			skip[pc.Unit+"|"+pc.Function] = true
 		}
 	}
 	stMu.Unlock()
@@ -552,15 +552,26 @@ func attempt(ctx context.Context, p Project, base *Report, t FnInfo) error {
 	}
 	setLive("verifying", "Double-checking the AI's work with a clean rebuild")
 	if res.Err != nil {
+		withState(func() { st.Tried[key]--; piece.Attempts = st.Tried[key] })
 		finishPiece(piece, "tricky", t.Match, "The AI session failed before verification. Check your sign-in and selected model. No work from this attempt was accepted.")
-		return fmt.Errorf("AI session failed; check sign-in and model access in Settings")
+		stopShift("The AI session failed. Paused to protect your usage. Check sign-in and model access in Settings, then press Start.")
+		return nil
 	}
 	ok, match, note, files, dels := verifyCandidate(ctx, p, base, t)
 	if !ok {
+		empty := note == "The AI didn't change anything"
+		pause := recordEmptySession(empty)
+		if pause {
+			note += ". Three sessions in a row returned no code changes. The shift is paused to protect your usage; check the AI sign-in/model and try Start again. This does not prove the functions are unsolvable."
+		}
 		finishPiece(piece, "tricky", match, note)
 		_ = syncTree(p.ID, verifyDir(p.ID), desired(p.ID)) // put our copy back
+		if pause {
+			stopShift(note)
+		}
 		return nil
 	}
+	recordEmptySession(false)
 	saveAccepted(p.ID, files, dels)
 	finishPiece(piece, "ready", 100, "Perfect match, ready to hand in")
 	go sendStats()
