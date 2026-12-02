@@ -1,9 +1,13 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="brand/spare-cycles-horizontal-dark.svg">
-  <img src="brand/spare-cycles-horizontal-color.svg" width="440" alt="Spare Cycles">
+  <img src="brand/spare-cycles-horizontal-color.svg" width="440" alt="DecompQuest">
 </picture>
 
-# Spare Cycles
+# DecompQuest
+
+Formerly **Spare Cycles**. Existing installs keep their settings and work. Repository/image URLs,
+configuration folders and environment variable names remain compatible; the app and new downloads
+now use DecompQuest. Automatic Windows diagnostic reporting is not included in this branding update.
 
 **Website:** [brendongl.github.io/spare-cycles](https://brendongl.github.io/spare-cycles/)
 
@@ -12,7 +16,7 @@
 > link and macOS releases are not part of this preview.
 
 **You're a gamer. You pay for an AI. You probably have usage left at the end of the week.**
-Spare Cycles turns that leftover into verified game decompilation ("decomp") work for open-source projects
+DecompQuest turns that leftover into verified game decompilation ("decomp") work for open-source projects
 that are rebuilding classic games, so they can be preserved and run anywhere, forever.
 
 No coding. No terminal. Download, sign in, pick your games, done.
@@ -37,7 +41,7 @@ No coding. No terminal. Download, sign in, pick your games, done.
 These projects are *matching decompilations*: people write C code that compiles to **exactly the same bytes**
 as the original game. Every function that matches is a small, permanent piece of gaming history.
 
-Your AI takes one function at a time. Spare Cycles then **rebuilds the whole game itself** and only counts the
+Your AI takes one function at a time. DecompQuest then **rebuilds the whole game itself** and only counts the
 piece if it's a 100% byte-for-byte match, nothing else got worse, and no tricks were used (no hand-written
 assembly, no edits to the project's tools). The preview saves verified pieces locally and never opens a pull
 request. Submission will be enabled only after that path has been tested end to end.
@@ -64,16 +68,16 @@ link is planned but is not enabled in this preview.
 ## Install the dashboard as an app
 
 Every build serves the same dashboard at `http://localhost:6420` (or the port you choose). In Chrome or Edge,
-open that address and use **Install Spare Cycles** in Settings or the browser's install button. The installed
+open that address and use **Install DecompQuest** in Settings or the browser's install button. The installed
 PWA has its own window and keeps an offline status screen available if the local service stops.
 
 Notifications are off by default. Press **Enable notifications** in Settings to get local alerts when a shift
 starts or stops, a piece finishes, or something needs attention. These are local browser notifications while
-Spare Cycles is running, not remote push messages.
+DecompQuest is running, not remote push messages.
 
 ## Privacy
 
-- Your AI login is handled by the official Claude Code / Codex tools. Spare Cycles never reads or stores it.
+- Your AI login is handled by the official Claude Code / Codex tools. DecompQuest never reads or stores it.
 - Game files stay on your computer, always.
 - Stats are opt-in and are only counts (pieces finished, % added per project) for the community totals.
 
@@ -81,10 +85,10 @@ Spare Cycles is running, not remote push messages.
 
 | System | File |
 |---|---|
-| Linux | `SpareCycles-linux-x64` (`chmod +x`, then run) |
+| Linux | `DecompQuest-linux-x64` (`chmod +x`, then run) |
 | Docker / NAS | See the one-command setup below |
 
-An unsigned `SpareCycles-windows-x64-experimental.exe` test download is provided separately in the release
+An unsigned `DecompQuest-windows-x64-experimental.exe` test download is provided separately in the release
 assets. It cross-compiles and its embedded icon is checked, but opening the window, signing in and completing
 a build on real Windows are **not yet verified**. macOS downloads are not included. Use Docker or Linux for
 the supported preview.
@@ -103,7 +107,7 @@ docker run -d --name sparecycles --init --restart unless-stopped \
 
 Open `http://localhost:6420`. The `/data` volume keeps setup, downloaded tools and work across upgrades.
 Change the CPU and memory values to the hard maximums you want Docker to enforce. Do not remove `127.0.0.1`
-unless you intentionally want the dashboard reachable from your network; use Spare Cycles' private phone link
+unless you intentionally want the dashboard reachable from your network; use DecompQuest' private phone link
 for remote access.
 
 For direct access from a phone on the same trusted LAN, publish `-p 16420:6420` (without the `127.0.0.1:`
@@ -117,19 +121,19 @@ directory at runtime only; a read-only mount cannot refresh an expired login.
 ### Linux
 
 ```sh
-chmod +x SpareCycles-linux-x64
-./SpareCycles-linux-x64
+chmod +x DecompQuest-linux-x64
+./DecompQuest-linux-x64
 ```
 
 The native app opens the same `http://localhost:6420` dashboard. Servers without a desktop can use
-`./SpareCycles-linux-x64 --no-window`; choose another port with `--port 16420`.
+`./DecompQuest-linux-x64 --no-window`; choose another port with `--port 16420`.
 
 Today, unfinished GameCube and Wii projects built on the decomp-toolkit template and using an exact retail
 `main.dol` checksum are supported. Other projects stay visible with the specific build/check support they need.
 
 ## For project maintainers
 
-Spare Cycles checks decomp.fun, the broader unbaked.games catalogue and GitHub, then only lists projects whose
+DecompQuest checks decomp.fun, the broader unbaked.games catalogue and GitHub, then only lists projects whose
 own docs welcome AI contributions or that are already AI-assisted (see `registry/projects.json` and the
 `scanner/` that builds it every week). It never works on files someone
 has claimed in an open issue, sends at most one open pull request per contributor per project, and every

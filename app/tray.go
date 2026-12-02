@@ -31,11 +31,11 @@ func runTray(url string) {
 			systray.SetIcon(trayPNG)
 		}
 		systray.SetTitle("")
-		systray.SetTooltip("Spare Cycles")
+		systray.SetTooltip("DecompQuest")
 		open := systray.AddMenuItem("Open dashboard", "")
 		toggle := systray.AddMenuItem("Pause shift", "")
 		systray.AddSeparator()
-		quit := systray.AddMenuItem("Quit Spare Cycles", "")
+		quit := systray.AddMenuItem("Quit DecompQuest", "")
 		go func() {
 			for {
 				if getConfig().ShiftActive {

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Browser acceptance test for the embedded Spare Cycles PWA.
+"""Browser acceptance test for the embedded DecompQuest PWA.
 
 The test starts the real Go app with an isolated data directory and port, then
 uses a fresh Chromium context.  It intentionally mocks only the browser's
@@ -45,7 +45,7 @@ def wait_for_app(base: str, proc: subprocess.Popen[str], timeout: float = 90) ->
     while time.monotonic() < deadline:
         if proc.poll() is not None:
             output = proc.stdout.read() if proc.stdout else ""
-            raise RuntimeError(f"Spare Cycles exited with {proc.returncode}:\n{output}")
+            raise RuntimeError(f"DecompQuest exited with {proc.returncode}:\n{output}")
         try:
             with urllib.request.urlopen(base + "api/ping", timeout=1) as response:
                 payload = json.load(response)
@@ -54,7 +54,7 @@ def wait_for_app(base: str, proc: subprocess.Popen[str], timeout: float = 90) ->
         except Exception as error:  # startup includes a first Go compile
             last_error = error
         time.sleep(0.2)
-    raise RuntimeError(f"Spare Cycles did not start within {timeout}s: {last_error}")
+    raise RuntimeError(f"DecompQuest did not start within {timeout}s: {last_error}")
 
 
 def fetch_json(url: str) -> tuple[dict, str]:
@@ -191,7 +191,7 @@ async def browser_checks(base: str) -> None:
         # live data or a blank page.
         await context.set_offline(True)
         await page.reload(wait_until="domcontentloaded")
-        await page.wait_for_selector("text=Spare Cycles is offline", timeout=10_000)
+        await page.wait_for_selector("text=DecompQuest is offline", timeout=10_000)
         check(True, "offline navigation renders the cached shell and offline state")
 
         await context.close()
@@ -262,7 +262,7 @@ async def main(base_override: str | None = None, app_bin: str | None = None) -> 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--base-url", help="test an already running Spare Cycles instance")
+    parser.add_argument("--base-url", help="test an already running DecompQuest instance")
     parser.add_argument("--app-bin", help="start and test this built app binary instead of go run")
     args = parser.parse_args()
     try:

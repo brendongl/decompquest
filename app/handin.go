@@ -92,7 +92,7 @@ func handIn(p Project, ready []*Piece) error {
 	if c.HandIn == "github" && c.GitHubUser != "" {
 		who = "@" + c.GitHubUser
 	}
-	body := fmt.Sprintf(`Matched %d function(s), contributed via [Spare Cycles](%s) by **%s** (AI-assisted, %s).
+	body := fmt.Sprintf(`Matched %d function(s), contributed via [DecompQuest](%s) by **%s** (AI-assisted, %s).
 
 %s
 
@@ -102,9 +102,9 @@ gate/CI as usual. Happy to have this closed if it doesn't fit the project.`, len
 	sub := ghpr.Submission{
 		Upstream: p.Repo, BaseBranch: p.Branch, BaseCommit: m["__commit"],
 		Branch: "sparecycles/" + branchSafe(c.Nickname) + "-" + strings.ToLower(strings.TrimPrefix(c.LinkCode, "owl-")), Files: files,
-		Title:   fmt.Sprintf("Match %d function(s) via Spare Cycles", len(ready)),
+		Title:   fmt.Sprintf("Match %d function(s) via DecompQuest", len(ready)),
 		Body:    body,
-		Message: fmt.Sprintf("Match %d function(s)\n\n%s\n\nContributed via Spare Cycles (AI-assisted).", len(ready), strings.Join(lines, "\n")),
+		Message: fmt.Sprintf("Match %d function(s)\n\n%s\n\nContributed via DecompQuest (AI-assisted).", len(ready), strings.Join(lines, "\n")),
 	}
 	var res ghpr.Result
 	if c.HandIn == "github" {

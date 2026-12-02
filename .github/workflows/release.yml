@@ -25,8 +25,8 @@ jobs:
           R=${{ github.repository }}
           L="-s -w -X main.version=$V -X main.previewBuild=true -X main.registryURL=https://raw.githubusercontent.com/$R/main/registry/projects.json -X main.projectHome=https://github.com/$R"
           mkdir dist
-          GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "$L" -o dist/SpareCycles-linux-x64 ./app
-          GOOS=linux GOARCH=arm64 go build -trimpath -ldflags "$L" -o dist/SpareCycles-linux-arm64 ./app
+          GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "$L" -o dist/DecompQuest-linux-x64 ./app
+          GOOS=linux GOARCH=arm64 go build -trimpath -ldflags "$L" -o dist/DecompQuest-linux-arm64 ./app
       - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           files: "dist/*"

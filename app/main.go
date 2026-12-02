@@ -61,7 +61,7 @@ func main() {
 			}
 			return
 		}
-		fatalBox(fmt.Sprintf("Another program is already using port %d. Close it, or start Spare Cycles with --port.", *port))
+		fatalBox(fmt.Sprintf("Another program is already using port %d. Close it, or start DecompQuest with --port.", *port))
 		return
 	}
 	loadConfig()
@@ -73,14 +73,14 @@ func main() {
 	ln, err := net.Listen("tcp", net.JoinHostPort(*listen, strconv.Itoa(*port)))
 	if err != nil {
 		logf("listen: %v", err)
-		fatalBox("Spare Cycles could not start: " + err.Error())
+		fatalBox("DecompQuest could not start: " + err.Error())
 		os.Exit(1)
 	}
 	listenAll = !isLoopbackHost(*listen)
 	_ = os.Chmod(dataDir, 0o700)
 	h := newMux()
-	logf("Spare Cycles %s on %s (data %s)", version, url, dataDir)
-	fmt.Println("Spare Cycles is running. Dashboard:", url)
+	logf("DecompQuest %s on %s (data %s)", version, url, dataDir)
+	fmt.Println("DecompQuest is running. Dashboard:", url)
 	if listenAll {
 		// Docker / home server: other machines need the key to control it.
 		fmt.Printf("Open from another computer: http://<this-machine>:%d/?k=%s\n", *port, getConfig().LinkSecret)

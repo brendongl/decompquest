@@ -1,4 +1,4 @@
-"""Screenshot every wizard step + dashboard (desktop & phone) of a running Spare Cycles instance.
+"""Screenshot every wizard step + dashboard (desktop & phone) of a running DecompQuest instance.
 usage: python tools/shots.py http://127.0.0.1:6421/ outdir [wizard|dash|all]"""
 import asyncio, sys, os
 from playwright.async_api import async_playwright

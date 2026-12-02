@@ -89,7 +89,7 @@ func setInstall(key, step string, err error, done bool) {
 		if name == "" {
 			name = "this tool"
 		}
-		s.Error = "Spare Cycles could not finish setting up " + name + ". Check the internet connection and free disk space, then press the setup button again. More detail: " + tail(err.Error(), 180)
+		s.Error = "DecompQuest could not finish setting up " + name + ". Check the internet connection and free disk space, then press the setup button again. More detail: " + tail(err.Error(), 180)
 	}
 	inst[key] = s
 	logf("install %s: %s %v", key, step, err)

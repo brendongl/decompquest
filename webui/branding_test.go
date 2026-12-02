@@ -22,8 +22,8 @@ func TestBrandAssetsAndOfflineCache(t *testing.T) {
 			t.Errorf("brand asset %s unavailable offline", name)
 		}
 	}
-	if strings.Contains(string(sw), "spare-cycles-shell-v5") {
-		t.Fatal("old shell version would leave the moon artwork cached")
+	if strings.Contains(string(sw), "spare-cycles-shell-v5") || strings.Contains(string(sw), "spare-cycles-shell-v6") {
+		t.Fatal("old shell version would leave previous artwork cached")
 	}
 	for name, size := range map[string]int{"icon-192.png": 192, "icon-512.png": 512, "apple-touch-icon.png": 180, "icon-maskable-512.png": 512} {
 		data, err := fs.ReadFile(FS, name)
@@ -60,10 +60,15 @@ func TestBrandAssetsAndOfflineCache(t *testing.T) {
 		t.Fatal(err)
 	}
 	var manifest struct {
-		Icons []struct{ Src, Purpose string }
+		Name      string
+		ShortName string `json:"short_name"`
+		Icons     []struct{ Src, Purpose string }
 	}
 	if err := json.Unmarshal(data, &manifest); err != nil {
 		t.Fatal(err)
+	}
+	if manifest.Name != "DecompQuest" || manifest.ShortName != "DecompQuest" {
+		t.Fatal("installed app must use the DecompQuest name")
 	}
 	for _, icon := range manifest.Icons {
 		if icon.Src == "icon-maskable-512.png" && icon.Purpose == "maskable" {

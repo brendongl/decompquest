@@ -16,7 +16,7 @@
       registration = await navigator.serviceWorker.register('sw.js', { scope: './', updateViaCache: 'none' });
       return registration;
     } catch (err) {
-      console.warn('Spare Cycles service worker:', err);
+      console.warn('DecompQuest service worker:', err);
       return null;
     }
   }
@@ -48,7 +48,7 @@
       return;
     }
     if (next.active !== previous.active) {
-      notify(next.active ? 'Shift started' : 'Shift paused', next.active ? 'Spare Cycles is using your leftover AI time.' : 'No more work will start until the next shift.', 'shift');
+      notify(next.active ? 'Shift started' : 'Shift paused', next.active ? 'DecompQuest is using your leftover AI time.' : 'No more work will start until the next shift.', 'shift');
     }
     for (const piece of state.pieces || []) {
       const before = previous.pieces.get(piece.id);
@@ -56,7 +56,7 @@
       if (['ready', 'sent', 'accepted'].includes(piece.status)) {
         notify('Piece finished', piece.title || 'A game-preservation piece passed verification.', `piece-${piece.id}`);
       } else if (['tricky', 'declined'].includes(piece.status)) {
-        notify('Spare Cycles needs attention', piece.note || piece.title || 'A piece could not be completed.', `attention-${piece.id}`);
+        notify('DecompQuest needs attention', piece.note || piece.title || 'A piece could not be completed.', `attention-${piece.id}`);
       }
     }
     previous = next;
@@ -70,7 +70,7 @@
       return { ok: false, message: permission === 'denied' ? 'Notifications are blocked in this browser.' : 'Notification permission was not granted.' };
     }
     localStorage.setItem(PREF, 'on');
-    await notify('Notifications are on', 'Spare Cycles will tell you when shifts change or work needs attention.', 'enabled');
+    await notify('Notifications are on', 'DecompQuest will tell you when shifts change or work needs attention.', 'enabled');
     return { ok: true, message: 'Notifications are on.' };
   }
 
@@ -80,11 +80,11 @@
   }
 
   async function install() {
-    if (!installPrompt) return { ok: false, message: 'Use your browser menu and choose “Install Spare Cycles” or “Add to Home Screen”.' };
+    if (!installPrompt) return { ok: false, message: 'Use your browser menu and choose “Install DecompQuest” or “Add to Home Screen”.' };
     installPrompt.prompt();
     const result = await installPrompt.userChoice;
     installPrompt = null;
-    return { ok: result.outcome === 'accepted', message: result.outcome === 'accepted' ? 'Spare Cycles installed.' : 'Install cancelled.' };
+    return { ok: result.outcome === 'accepted', message: result.outcome === 'accepted' ? 'DecompQuest installed.' : 'Install cancelled.' };
   }
 
   function status() {

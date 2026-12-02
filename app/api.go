@@ -96,16 +96,16 @@ func newMux() http.Handler {
 	post := func(path string, localOnly bool, h func(w http.ResponseWriter, r *http.Request)) {
 		mux.HandleFunc("POST "+path, func(w http.ResponseWriter, r *http.Request) {
 			if !sameOriginPost(r) {
-				httpErr(w, 403, "Spare Cycles blocked this request because it did not come from its own dashboard. Go back to the Spare Cycles page and try the button there.")
+				httpErr(w, 403, "DecompQuest blocked this request because it did not come from its own dashboard. Go back to the DecompQuest page and try the button there.")
 				return
 			}
 			if !canControl(r) {
-				httpErr(w, 403, "This page can only watch Spare Cycles; it cannot change anything. Scan the QR code again or open the full private link from the computer to get the controls.")
+				httpErr(w, 403, "This page can only watch DecompQuest; it cannot change anything. Scan the QR code again or open the full private link from the computer to get the controls.")
 				return
 			}
 			// Docker on a home server: the owner on the LAN (with the key) may run setup; the internet may not.
 			if localOnly && !canConfigure(r) {
-				httpErr(w, 403, "This setting can only be changed from the computer running Spare Cycles, or from a private link on the same home network. Open Spare Cycles there and try again.")
+				httpErr(w, 403, "This setting can only be changed from the computer running DecompQuest, or from a private link on the same home network. Open DecompQuest there and try again.")
 				return
 			}
 			h(w, r)
@@ -147,7 +147,7 @@ func newMux() http.Handler {
 		var in struct{ Provider string }
 		_ = json.NewDecoder(r.Body).Decode(&in)
 		if err := startLogin(in.Provider); err != nil {
-			httpErr(w, 400, "Spare Cycles could not start sign-in. Check that the selected AI app is installed, then try Sign in again. More detail: "+tail(err.Error(), 180))
+			httpErr(w, 400, "DecompQuest could not start sign-in. Check that the selected AI app is installed, then try Sign in again. More detail: "+tail(err.Error(), 180))
 			return
 		}
 		writeJSON(w, map[string]bool{"ok": true})
@@ -161,7 +161,7 @@ func newMux() http.Handler {
 	post("/api/config", true, func(w http.ResponseWriter, r *http.Request) {
 		var patch map[string]json.RawMessage
 		if err := json.NewDecoder(r.Body).Decode(&patch); err != nil {
-			httpErr(w, 400, "Spare Cycles could not understand those settings, so nothing was changed. Reload the page and try saving again.")
+			httpErr(w, 400, "DecompQuest could not understand those settings, so nothing was changed. Reload the page and try saving again.")
 			return
 		}
 		delete(patch, "installId")
@@ -203,31 +203,31 @@ func newMux() http.Handler {
 		name := filepath.Base(r.URL.Query().Get("name"))
 		p, ok := projectByID(id)
 		if !ok {
-			httpErr(w, 404, "Spare Cycles no longer recognises that game project. Reload the page to get the newest game list, then choose the game again.")
+			httpErr(w, 404, "DecompQuest no longer recognises that game project. Reload the page to get the newest game list, then choose the game again.")
 			return
 		}
 		if !projectAvailable(p) {
-			httpErr(w, 400, "Spare Cycles cannot work on that project yet. Reload the page to see whether it is finished or which build support is still needed.")
+			httpErr(w, 400, "DecompQuest cannot work on that project yet. Reload the page to see whether it is finished or which build support is still needed.")
 			return
 		}
 		dir := projDir(p.ID)
 		_ = os.MkdirAll(dir, 0o755)
 		ext := strings.ToLower(filepath.Ext(name))
 		if !map[string]bool{".iso": true, ".rvz": true, ".ciso": true, ".gcm": true, ".gcz": true, ".wbfs": true, ".wia": true, ".nfs": true, ".dol": true}[ext] {
-			httpErr(w, 400, "Spare Cycles cannot use this file type. If the game is inside a .zip or .7z archive, extract it first. Then choose an .iso, .rvz, .ciso, .gcm, .gcz, .wbfs, .wia, .nfs or .dol file.")
+			httpErr(w, 400, "DecompQuest cannot use this file type. If the game is inside a .zip or .7z archive, extract it first. Then choose an .iso, .rvz, .ciso, .gcm, .gcz, .wbfs, .wia, .nfs or .dol file.")
 			return
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, 20<<30)
 		dst := filepath.Join(dir, "upload"+ext)
 		f, err := os.Create(dst)
 		if err != nil {
-			httpErr(w, 500, "Spare Cycles could not start saving the uploaded game. Check that the work folder has free space and allows writing, then try again. More detail: "+tail(err.Error(), 180))
+			httpErr(w, 500, "DecompQuest could not start saving the uploaded game. Check that the work folder has free space and allows writing, then try again. More detail: "+tail(err.Error(), 180))
 			return
 		}
 		_, err = io.Copy(f, r.Body)
 		f.Close()
 		if err != nil {
-			httpErr(w, 500, "The game upload stopped before it finished. Keep this page open, check the connection to the Spare Cycles computer, and choose the file again. More detail: "+tail(err.Error(), 180))
+			httpErr(w, 500, "The game upload stopped before it finished. Keep this page open, check the connection to the DecompQuest computer, and choose the file again. More detail: "+tail(err.Error(), 180))
 			return
 		}
 		res := checkGameFile(p, dst)
@@ -327,7 +327,7 @@ func newMux() http.Handler {
 	})
 	post("/api/github/start", true, func(w http.ResponseWriter, r *http.Request) {
 		if err := startDeviceFlow(); err != nil {
-			httpErr(w, 400, "Spare Cycles could not start GitHub sign-in. Check the internet connection and try again. More detail: "+tail(err.Error(), 180))
+			httpErr(w, 400, "DecompQuest could not start GitHub sign-in. Check the internet connection and try again. More detail: "+tail(err.Error(), 180))
 			return
 		}
 		writeJSON(w, deviceState())
