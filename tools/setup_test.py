@@ -101,6 +101,7 @@ def main():
                         # Exercise the actual upload/check endpoint with a synthetic, invalid DOL.
                         page.locator("#file").set_input_files({"name": "invalid.dol", "mimeType": "application/octet-stream", "buffer": b"not a real game"})
                         page.wait_for_function("Object.values(W.games).every(g => !g.busy) && Object.values(W.games).some(g => g.name === 'invalid.dol')")
+                        page.locator(".game-error").wait_for(state="visible")
                         assert page.locator(".game-error").is_visible()
                         assert "Correct version" not in page.locator("#app").inner_text()
                         assert "100%" not in page.locator("#app").inner_text()
@@ -108,6 +109,24 @@ def main():
                         page.evaluate("W.forceWizard = false; modal = settingsModal; render()")
                         assert page.locator("#s_idleMinutes").count() == 0
                         assert "Only when you press Start" in page.locator(".modal").inner_text()
+                        page.locator("#s_timeFormat").select_option("12h")
+                        page.wait_for_timeout(3300)
+                        assert page.locator("#s_timeFormat").input_value() == "12h"
+                        page.locator('[data-act="savesettings"]').click()
+                        page.wait_for_function("S.config.timeFormat === '12h'")
+                        page.reload(wait_until="networkidle")
+                        assert page.evaluate("S.config.timeFormat") == "12h"
+                        assert page.evaluate("formatClock(new Date(2026, 0, 1, 23, 10))") == "11:10 PM"
+                        page.evaluate("async () => { await setCfg({timeFormat:'24h'}); }")
+                        assert page.evaluate("formatClock(new Date(2026, 0, 1, 23, 10))") == "23:10"
+                        assert page.evaluate("formatClock(new Date(2026, 0, 1, 0, 0))") == "00:00"
+                        page.evaluate("async () => { await setCfg({timeFormat:'bad'}); }")
+                        assert page.evaluate("S.config.timeFormat") == "24h"
+                        assert page.evaluate("sortedProjects([{id:'a',game:'A'},{id:'b',game:'B',lastActivity:'2026-01-01T00:00:00Z'},{id:'c',game:'C',lastActivity:'2026-02-01T00:00:00Z'}]).map(p=>p.id)") == ['c','b','a']
+                        assert page.evaluate("activityLabel({lastActivity:'invalid'})") == 'Last code push: not known'
+                        assert page.evaluate("copyETA({etaSeconds:20,progressAt:Date.now()})") == 'About 20s remaining'
+                        assert page.evaluate("copyETA({etaSeconds:20,progressAt:Date.now()-11000})") == 'Estimating time remaining…'
+                        print(f"PASS {width}px: time format survives refresh/save, midnight, activity ordering and ETA expiry")
                         assert not errors, errors
                         page.close()
                 finally:

@@ -179,6 +179,7 @@ func newMux() http.Handler {
 			var nc Config
 			if json.Unmarshal(nb, &nc) == nil {
 				nc.IdleMinutes = 0 // legacy clients cannot re-enable idle gating
+				nc.TimeFormat = normalizeTimeFormat(nc.TimeFormat)
 				nc.CPUPct = clamp(nc.CPUPct, 5, 100)
 				nc.RAMPct = clamp(nc.RAMPct, 5, 90)
 				nc.ReservePct = clamp(nc.ReservePct, 0, 95)

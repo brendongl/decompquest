@@ -21,29 +21,30 @@ import (
 
 // Project is one entry of the public project list (built by the scanner).
 type Project struct {
-	ID          string  `json:"id"`
-	Game        string  `json:"game"`
-	Console     string  `json:"console"`
-	Region      string  `json:"region"`
-	Repo        string  `json:"repo"`   // owner/name
-	Branch      string  `json:"branch"` // default branch to work from
-	Version     string  `json:"version"`
-	Revision    string  `json:"revision,omitempty"` // required retail disc revision, when known
-	Emoji       string  `json:"emoji"`
-	Color       string  `json:"color"`
-	AIPolicy    string  `json:"aiPolicy"` // "welcomes" | "assisted"
-	AIEvidence  string  `json:"aiEvidence"`
-	ProgressPct float64 `json:"progressPct"`
-	Template    string  `json:"template"` // "dtk" (decomp-toolkit template)
-	Supported   bool    `json:"supported"`
-	SupportNote string  `json:"supportNote,omitempty"`
-	Report      string  `json:"report"`  // path of objdiff report.json after a build
-	OrigDir     string  `json:"origDir"` // where the extracted disc goes
-	DolPath     string  `json:"dolPath"` // main.dol path inside the repo
-	SHA1        string  `json:"sha1"`    // expected main.dol SHA-1
-	Gate        string  `json:"gate"`    // optional project gate command
-	Rules       string  `json:"rules"`   // contribution rules file
-	Finished    bool    `json:"finished"`
+	ID           string  `json:"id"`
+	Game         string  `json:"game"`
+	Console      string  `json:"console"`
+	Region       string  `json:"region"`
+	Repo         string  `json:"repo"`                   // owner/name
+	Branch       string  `json:"branch"`                 // default branch to work from
+	LastActivity string  `json:"lastActivity,omitempty"` // GitHub last code push, not discussion activity
+	Version      string  `json:"version"`
+	Revision     string  `json:"revision,omitempty"` // required retail disc revision, when known
+	Emoji        string  `json:"emoji"`
+	Color        string  `json:"color"`
+	AIPolicy     string  `json:"aiPolicy"` // "welcomes" | "assisted"
+	AIEvidence   string  `json:"aiEvidence"`
+	ProgressPct  float64 `json:"progressPct"`
+	Template     string  `json:"template"` // "dtk" (decomp-toolkit template)
+	Supported    bool    `json:"supported"`
+	SupportNote  string  `json:"supportNote,omitempty"`
+	Report       string  `json:"report"`  // path of objdiff report.json after a build
+	OrigDir      string  `json:"origDir"` // where the extracted disc goes
+	DolPath      string  `json:"dolPath"` // main.dol path inside the repo
+	SHA1         string  `json:"sha1"`    // expected main.dol SHA-1
+	Gate         string  `json:"gate"`    // optional project gate command
+	Rules        string  `json:"rules"`   // contribution rules file
+	Finished     bool    `json:"finished"`
 }
 
 //go:embed projects.json

@@ -198,11 +198,20 @@ function projRow(p) {
     <div class="chk ${on ? 'on' : ''}">${on ? '✓' : ''}</div><div class="cover" style="background:${col(p.color)}">${esc(p.emoji || '🎮')}</div>
     <div style="flex:1;min-width:0"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><h2 style="font-size:16px">${esc(p.game)}</h2><span class="pill">${esc(consoleOf(p))}</span>${badge}${soon}
     <a class="pill gh" href="https://github.com/${esc(p.repo)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">GitHub ↗</a></div>
-    <div class="bar" style="margin-top:9px"><u style="width:${Math.min(100, pct)}%"></u></div>${note}</div><b class="mono" style="width:52px;text-align:right">${pct >= 99.95 ? 100 : pct.toFixed(0)}%</b></div>`;
+    <div class="bar" style="margin-top:9px"><u style="width:${Math.min(100, pct)}%"></u></div><small>${esc(activityLabel(p))}</small>${note}</div><b class="mono" style="width:52px;text-align:right">${pct >= 99.95 ? 100 : pct.toFixed(0)}%</b></div>`;
+}
+
+function activityTime(p) { const t = Date.parse(p.lastActivity); return Number.isFinite(t) ? t : 0; }
+function activityLabel(p) { return activityTime(p) ? `Last code push: ${new Date(activityTime(p)).toISOString().slice(0, 10)}` : 'Last code push: not known'; }
+function sortedProjects(ps) { return [...ps].sort((a, b) => activityTime(b) - activityTime(a) || a.game.localeCompare(b.game) || a.id.localeCompare(b.id)); }
+function formatClock(value) { return new Date(value).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hourCycle: S.config.timeFormat === '12h' ? 'h12' : 'h23' }); }
+function copyETA(g) {
+  if (!Number.isFinite(g.etaSeconds) || Date.now() - g.progressAt > 10000) return 'Estimating time remaining…';
+  return g.etaSeconds < 60 ? `About ${Math.max(1, Math.ceil(g.etaSeconds))}s remaining` : `About ${Math.ceil(g.etaSeconds / 60)} min remaining`;
 }
 
 function wGames() {
-  const ps = S.projects;
+  const ps = sortedProjects(S.projects);
   if (!W.selected) W.selected = new Set(ps.filter(p => p.selected).map(p => p.id));
   const consoles = ['All', ...new Set(ps.map(consoleOf))];
   const q = W.search.toLowerCase();
@@ -212,6 +221,7 @@ function wGames() {
   <h1>Pick games to help</h1><p class="sub">These teams are rebuilding classic games' code so it can be preserved and run anywhere. Every project here either clearly welcomes AI help or already uses AI. Projects that say no to AI are never listed.</p>
   <div style="display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap;align-items:center">${consoles.map(cn => `<button class="pill ${W.filter === cn ? 'ok' : ''}" data-act="filter" data-c="${esc(cn)}">${esc(cn)}</button>`).join('')}
     <span style="flex:1"></span><input id="search" class="pill" style="border:none;outline:none;width:76px;font-size:12px" placeholder="🔎 Search" value="${esc(W.search)}"></div>
+  <small style="display:block;margin-bottom:10px">Newest code pushes first · unknown dates last. This does not measure discussion or guarantee a team is accepting work.</small>
   <div style="display:grid;gap:10px">${shown.map(projRow).join('') || '<div class="card"><small>No games match.</small></div>'}</div>
   <p style="color:var(--mute);font-size:13px;margin-top:12px">Bar = how much of the game is rebuilt so far. Every unavailable game now says exactly what DecompQuest still needs.</p>
   <div class="game-nav">${foot('savegames', n ? `Continue: ${n} game${n > 1 ? 's' : ''} →` : 'Pick at least one', true, !n)}</div>`;
@@ -228,7 +238,7 @@ function wFiles() {
     else if (g.msg) pill = '';
     else pill = `<button class="btn ghost sm" data-act="choosefile" data-id="${esc(p.id)}">Choose file</button>`;
     const file = g.name || p.gameFile;
-    const checking = g.busy && g.phase === 'checking' ? '<small class="check-explanation">File copied. Now opening the disc and checking its exact version. Large or compressed discs can take a while; keep this page open. No result is known yet.</small>' : '';
+    const checking = g.busy ? (g.phase === 'checking' ? '<small class="check-explanation">File copied. Now opening the disc and checking its exact version. Time remaining is not available from the disc checker yet. Keep this page open. No result is known yet.</small>' : `<small class="check-explanation">${copyETA(g)} for file transfer; disc checking follows.</small>`) : '';
     const problem = g.msg ? `<div class="game-error" role="alert"><b>${esc(g.title || 'This file cannot be used')}</b><span>${esc(g.msg)}</span></div>` : '';
     return `<div class="card" style="padding:14px" data-drop="${esc(p.id)}"><div style="display:flex;gap:14px;align-items:center"><div class="cover" style="background:${col(p.color)}">${esc(p.emoji)}</div>
       <div style="flex:1;min-width:0"><h2 style="font-size:16px">${esc(p.game)} <span class="pill">${esc(p.console)} · ${esc(p.region || '')}${p.revision ? ' Rev ' + esc(p.revision) : ''}</span></h2>
@@ -332,9 +342,9 @@ function liveInfo() {
   else if (L.mode === 'working' || L.mode === 'verifying') {
     dot = ''; label = 'On shift'; title = cur ? cur.title : (proj ? 'Working on ' + proj.game : 'Working');
     sub = L.mode === 'verifying' ? 'Double-checking the work with a clean rebuild of the game.' : 'Your AI is writing code and checking it against your copy of the game, piece by piece.';
-  } else if (L.mode === 'setup') { dot = ''; label = 'On shift'; title = L.reason; sub = 'Getting everything ready. The first time takes a few minutes.'; }
+  } else if (L.mode === 'setup') { dot = ''; label = 'On shift'; title = L.reason; sub = 'Preparing this project. Time remaining is not available yet.'; }
   else { dot = 'wait'; label = 'On shift · waiting'; title = L.reason || 'Waiting'; sub = 'It will carry on by itself as soon as it can.'; }
-  const since = sh.start ? new Date(sh.start).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) : '';
+  const since = sh.start ? formatClock(sh.start) : '';
   return { title, sub, dot, label, since, cur };
 }
 
@@ -452,6 +462,7 @@ function settingsModal() {
       <div><label class="lbl">Memory limit (%)</label><input id="s_ramPct" class="field mono" type="number" min="10" max="75" value="${c.ramPct}"></div>
       <div><label class="lbl">Disk limit (GB)</label><input id="s_diskGB" class="field mono" type="number" min="5" value="${c.diskGB}"></div>
       <div><label class="lbl">When it runs</label><p>Only when you press Start. You can keep using your computer.</p></div>
+      <div><label class="lbl" for="s_timeFormat">Time format</label><select id="s_timeFormat" class="field"><option value="24h" ${c.timeFormat !== '12h' ? 'selected' : ''}>24-hour (23:10)</option><option value="12h" ${c.timeFormat === '12h' ? 'selected' : ''}>AM/PM (11:10 PM)</option></select></div>
       ${c.provider === 'api' ? `<div><label class="lbl">Weekly money cap (USD)</label><input id="s_moneyCap" class="field mono" type="number" min="1" value="${c.moneyCap}"></div>`
       : `<div><label class="lbl">Keep for myself (% of week)</label><input id="s_reservePct" class="field mono" type="number" min="0" max="95" value="${c.reservePct}"></div>`}
       <div><label class="lbl" for="s_remoteMode">Online link</label><div class="selwrap"><div class="field">${esc(remoteModes.find(([v]) => v === rm)?.[1] || remoteModes[0][1])} ▾</div><select id="s_remoteMode">
@@ -495,12 +506,18 @@ async function loadStepData() {
 }
 
 function uploadGame(id, file) {
-  W.games[id] = { busy: true, name: file.name, size: (file.size / 2 ** 30 >= 1 ? (file.size / 2 ** 30).toFixed(1) + ' GB' : (file.size / 2 ** 20).toFixed(0) + ' MB') };
+  W.games[id] = { busy: true, copyStarted: Date.now(), name: file.name, size: (file.size / 2 ** 30 >= 1 ? (file.size / 2 ** 30).toFixed(1) + ' GB' : (file.size / 2 ** 20).toFixed(0) + ' MB') };
   render();
   const x = new XMLHttpRequest();
   x.open('POST', `api/game/upload?project=${encodeURIComponent(id)}&name=${encodeURIComponent(file.name)}`);
   x.setRequestHeader('X-SC', '1');
-  x.upload.onprogress = e => { if (e.lengthComputable && e.total > 0) { W.games[id].pct = Math.min(99, Math.floor(e.loaded / e.total * 100)); render(); } };
+  x.upload.onprogress = e => { if (e.lengthComputable && e.total > 0) {
+    const g = W.games[id], elapsed = (Date.now() - g.copyStarted) / 1000;
+    g.pct = Math.min(99, Math.floor(e.loaded / e.total * 100));
+    g.progressAt = Date.now();
+    g.etaSeconds = elapsed >= 1 && e.loaded > 0 && e.loaded < e.total ? (e.total - e.loaded) * elapsed / e.loaded : undefined;
+    render();
+  } };
   x.upload.onload = () => { W.games[id].phase = 'checking'; W.games[id].checkStarted = Date.now(); render(); };
   x.onload = async () => {
     let r = {}; try { r = JSON.parse(x.responseText); } catch (e) { }
@@ -585,6 +602,7 @@ document.addEventListener('click', async e => {
         const p = {};
         for (const k of ['cpuPct', 'ramPct', 'diskGB', 'reservePct', 'moneyCap']) { const el2 = $('#s_' + k); if (el2) p[k] = +el2.value; }
         p.remoteMode = $('#s_remoteMode').value;
+        p.timeFormat = $('#s_timeFormat').value;
         await setCfg(p); modal = null; await refresh(); break;
       }
       case 'addgame': W.forceWizard = true; W.selected = null; step = 4; render(); break;

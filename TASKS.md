@@ -36,3 +36,16 @@
 - [x] T23 (MD-16) Add an honest Now / Next / Later roadmap and links to the preview, source and contribution paths.
 - [x] T24 (MD-16) Add automated source checks and a pinned GitHub Pages deployment from reviewed `main`.
 - [x] T25 (MD-16) Verify desktop/mobile rendering, keyboard access, links, deployed content and privacy boundaries.
+
+## Experience and library milestones — issue #24
+
+- [x] Saved 12/24-hour setting: migration, API, rendering and browser regression.
+- [x] Latest code activity: scanner metadata, refreshed catalogue, deterministic ranking, unknown dates.
+- [ ] ETA: measured file-copy estimate, honest unknown stages, build-stage measurement.
+- [x] Discord game presence: future roadmap only.
+- [ ] Folder libraries: explicit host roots, multiple selected games, cancellation and per-file results.
+- [ ] Archives: bounded extraction, traversal/symlink/encryption/multipart handling and format fixtures.
+- [ ] OTA: authenticated release manifest, paused install/restart, replacement and rollback tests.
+- [ ] Docker update notice without Docker socket access.
+- [ ] Console adapters: inventory missing build/check support, implement and verify each independently.
+- [ ] Full regression, protected review/CI, release and delivery. No unsupported-platform claims.

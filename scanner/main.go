@@ -28,29 +28,30 @@ import (
 
 // Project must match app/project.go exactly.
 type Project struct {
-	ID          string  `json:"id"`
-	Game        string  `json:"game"`
-	Console     string  `json:"console"`
-	Region      string  `json:"region"`
-	Repo        string  `json:"repo"`
-	Branch      string  `json:"branch"`
-	Version     string  `json:"version"`
-	Revision    string  `json:"revision,omitempty"`
-	Emoji       string  `json:"emoji"`
-	Color       string  `json:"color"`
-	AIPolicy    string  `json:"aiPolicy"`
-	AIEvidence  string  `json:"aiEvidence"`
-	ProgressPct float64 `json:"progressPct"`
-	Template    string  `json:"template"`
-	Supported   bool    `json:"supported"`
-	SupportNote string  `json:"supportNote,omitempty"`
-	Report      string  `json:"report"`
-	OrigDir     string  `json:"origDir"`
-	DolPath     string  `json:"dolPath"`
-	SHA1        string  `json:"sha1"`
-	Gate        string  `json:"gate"`
-	Rules       string  `json:"rules"`
-	Finished    bool    `json:"finished"`
+	ID           string  `json:"id"`
+	Game         string  `json:"game"`
+	Console      string  `json:"console"`
+	Region       string  `json:"region"`
+	Repo         string  `json:"repo"`
+	Branch       string  `json:"branch"`
+	LastActivity string  `json:"lastActivity,omitempty"`
+	Version      string  `json:"version"`
+	Revision     string  `json:"revision,omitempty"`
+	Emoji        string  `json:"emoji"`
+	Color        string  `json:"color"`
+	AIPolicy     string  `json:"aiPolicy"`
+	AIEvidence   string  `json:"aiEvidence"`
+	ProgressPct  float64 `json:"progressPct"`
+	Template     string  `json:"template"`
+	Supported    bool    `json:"supported"`
+	SupportNote  string  `json:"supportNote,omitempty"`
+	Report       string  `json:"report"`
+	OrigDir      string  `json:"origDir"`
+	DolPath      string  `json:"dolPath"`
+	SHA1         string  `json:"sha1"`
+	Gate         string  `json:"gate"`
+	Rules        string  `json:"rules"`
+	Finished     bool    `json:"finished"`
 }
 
 // Seed repos are always checked (they still have to pass the AI-policy rules).
@@ -696,7 +697,7 @@ func (g *ghClient) scan(r repoInfo, isSeed bool) scanResult {
 	}
 
 	dd := g.decompDev(repo)
-	p := &Project{Repo: repo, Branch: ref, AIPolicy: pol.Kind, AIEvidence: pol.Evidence}
+	p := &Project{Repo: repo, Branch: ref, AIPolicy: pol.Kind, AIEvidence: pol.Evidence, LastActivity: r.PushedAt}
 	if f, ok := has["contributing.md"]; ok {
 		p.Rules = f.Name
 	} else if _, ok := docs[".github/CONTRIBUTING.md"]; ok {
