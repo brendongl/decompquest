@@ -15,39 +15,44 @@ import (
 
 // Piece = one function the AI worked on, shown on the dashboard in plain words.
 type Piece struct {
-	ID         string    `json:"id"`
-	Project    string    `json:"project"`
-	Unit       string    `json:"unit"`
-	Source     string    `json:"source"`
-	Function   string    `json:"function"`
-	Pretty     string    `json:"pretty"`
-	Title      string    `json:"title"` // ELI5
-	Emoji      string    `json:"emoji"`
-	Size       int       `json:"size"`
-	StartMatch float64   `json:"startMatch"`
-	Match      float64   `json:"match"`
-	GainPct    float64   `json:"gainPct"` // % of the whole game this piece is worth
-	Status     string    `json:"status"`  // working | ready | sent | accepted | tricky | declined
-	Attempts   int       `json:"attempts"`
-	Note       string    `json:"note"`
-	PRURL      string    `json:"prUrl,omitempty"`
-	Started    time.Time `json:"started"`
-	Updated    time.Time `json:"updated"`
-	CostUSD    float64   `json:"costUsd"`
+	ID          string    `json:"id"`
+	Project     string    `json:"project"`
+	Unit        string    `json:"unit"`
+	Source      string    `json:"source"`
+	Function    string    `json:"function"`
+	Pretty      string    `json:"pretty"`
+	Title       string    `json:"title"` // ELI5
+	Emoji       string    `json:"emoji"`
+	Size        int       `json:"size"`
+	StartMatch  float64   `json:"startMatch"`
+	Match       float64   `json:"match"`
+	GainPct     float64   `json:"gainPct"` // % of the whole game this piece is worth
+	Status      string    `json:"status"`  // working | ready | sent | accepted | tricky | declined
+	Attempts    int       `json:"attempts"`
+	Note        string    `json:"note"`
+	PRURL       string    `json:"prUrl,omitempty"`
+	Started     time.Time `json:"started"`
+	Updated     time.Time `json:"updated"`
+	CostUSD     float64   `json:"costUsd"`
+	Model       string    `json:"model,omitempty"`
+	ModelReason string    `json:"modelReason,omitempty"`
 }
 
 type State struct {
-	Pieces      []*Piece           `json:"pieces"`
-	WeeklyPct   float64            `json:"weeklyPct"` // last seen, -1 unknown
-	ResetAt     time.Time          `json:"resetAt"`
-	LimitUntil  time.Time          `json:"limitUntil"`
-	SpendWeek   float64            `json:"spendWeek"`
-	SpendSince  time.Time          `json:"spendSince"`
-	ShiftStart  time.Time          `json:"shiftStart"`
-	ShiftEnd    time.Time          `json:"shiftEnd"` // zero = no timer
-	Tried       map[string]int     `json:"tried"`    // project|unit|fn -> attempts
-	ProjectPct  map[string]float64 `json:"projectPct"`
-	ProjectCode map[string]float64 `json:"projectCode"`
+	Pieces        []*Piece           `json:"pieces"`
+	WeeklyPct     float64            `json:"weeklyPct"` // last seen, -1 unknown
+	UsageAt       time.Time          `json:"usageAt"`
+	UsageProvider string             `json:"usageProvider"`
+	ResetAt       time.Time          `json:"resetAt"`
+	LimitUntil    time.Time          `json:"limitUntil"`
+	LimitProvider string             `json:"limitProvider"`
+	SpendWeek     float64            `json:"spendWeek"`
+	SpendSince    time.Time          `json:"spendSince"`
+	ShiftStart    time.Time          `json:"shiftStart"`
+	ShiftEnd      time.Time          `json:"shiftEnd"` // zero = no timer
+	Tried         map[string]int     `json:"tried"`    // project|unit|fn -> attempts
+	ProjectPct    map[string]float64 `json:"projectPct"`
+	ProjectCode   map[string]float64 `json:"projectCode"`
 }
 
 type Live struct {
@@ -186,6 +191,12 @@ func canWork() string {
 	}
 	stMu.Lock()
 	end, limit, wk, reset, spend := st.ShiftEnd, st.LimitUntil, st.WeeklyPct, st.ResetAt, st.SpendWeek
+	if st.UsageProvider != "" && st.UsageProvider != c.Provider {
+		wk = -1
+	}
+	if st.LimitProvider != "" && st.LimitProvider != c.Provider {
+		limit = time.Time{}
+	}
 	stMu.Unlock()
 	if !end.IsZero() && time.Now().After(end) {
 		go stopShift("Shift timer finished")

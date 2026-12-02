@@ -15,12 +15,14 @@ type Config struct {
 	TimeFormat string `json:"timeFormat"` // "12h" or "24h"
 
 	// AI
-	Provider  string  `json:"provider"`  // "claude" | "codex" | "api"
-	APIVendor string  `json:"apiVendor"` // openrouter | anthropic | openai | google | deepseek | custom
-	APIKey    string  `json:"apiKey,omitempty"`
-	APIBase   string  `json:"apiBase,omitempty"` // custom OpenAI-compatible URL
-	APIModel  string  `json:"apiModel"`
-	MoneyCap  float64 `json:"moneyCap"` // USD per week, API keys only
+	Provider    string  `json:"provider"` // "claude" | "codex" | "api"
+	ClaudeModel string  `json:"claudeModel"`
+	CodexModel  string  `json:"codexModel"`
+	APIVendor   string  `json:"apiVendor"` // openrouter | anthropic | openai | google | deepseek | custom
+	APIKey      string  `json:"apiKey,omitempty"`
+	APIBase     string  `json:"apiBase,omitempty"` // custom OpenAI-compatible URL
+	APIModel    string  `json:"apiModel"`
+	MoneyCap    float64 `json:"moneyCap"` // USD per week, API keys only
 
 	// Leftover rules
 	IdleMinutes int `json:"idleMinutes"` // legacy setting; ignored, shifts are manually controlled
@@ -73,6 +75,8 @@ func defaultConfig() Config {
 	disk := 20
 	return Config{
 		TimeFormat:  "24h",
+		ClaudeModel: "auto",
+		CodexModel:  "auto",
 		Provider:    "claude",
 		APIVendor:   "openrouter",
 		APIModel:    "anthropic/claude-sonnet-4.5",

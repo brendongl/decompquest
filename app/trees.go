@@ -437,7 +437,7 @@ func workOnce(ctx context.Context, p Project) error {
 	if err := syncTree(p.ID, verifyDir(p.ID), desired(p.ID)); err != nil {
 		return err
 	}
-	setLive("setup", "Building "+p.Game+" (the first build can take a while)")
+	setLive("setup", "Preparing a clean build of "+p.Game+" for the next attempt")
 	if err := buildIn(ctx, p, verifyDir(p.ID), false, liveLog); err != nil {
 		return err
 	}
@@ -507,11 +507,22 @@ func attempt(ctx context.Context, p Project, base *Report, t FnInfo) error {
 		return err
 	}
 	check := writeCheckScript(p, t)
+	c := getConfig()
+	stMu.Lock()
+	used := st.WeeklyPct
+	if st.UsageProvider != c.Provider {
+		used = -1
+	}
+	stMu.Unlock()
+	model, why := chooseModel(c, t.Size, piece.Attempts, used)
+	withState(func() { piece.Model, piece.ModelReason = model, why })
 	setLive("working", "AI is working on: "+piece.Title)
-	res := runAI(ctx, src, buildPrompt(p, t, check), check, func(ln string) { liveLog(summarizeEvent(ln)) })
+	res := runAI(ctx, src, buildPrompt(p, t, check), check, model, c.Provider, func(ln string) { liveLog(summarizeEvent(ln)) })
 	withState(func() {
 		if res.WeeklyPct >= 0 {
 			st.WeeklyPct = res.WeeklyPct
+			st.UsageAt, st.UsageProvider = time.Now(), c.Provider
+			st.ResetAt = res.ResetAt
 		}
 		if !res.ResetAt.IsZero() {
 			st.ResetAt = res.ResetAt
@@ -522,6 +533,7 @@ func attempt(ctx context.Context, p Project, base *Report, t FnInfo) error {
 				until = time.Now().Add(time.Hour)
 			}
 			st.LimitUntil = until
+			st.LimitProvider = c.Provider
 		}
 		st.SpendWeek += res.CostUSD
 		piece.CostUSD += res.CostUSD
@@ -539,6 +551,10 @@ func attempt(ctx context.Context, p Project, base *Report, t FnInfo) error {
 		return nil
 	}
 	setLive("verifying", "Double-checking the AI's work with a clean rebuild")
+	if res.Err != nil {
+		finishPiece(piece, "tricky", t.Match, "The AI session failed before verification. Check your sign-in and selected model. No work from this attempt was accepted.")
+		return fmt.Errorf("AI session failed; check sign-in and model access in Settings")
+	}
 	ok, match, note, files, dels := verifyCandidate(ctx, p, base, t)
 	if !ok {
 		finishPiece(piece, "tricky", match, note)

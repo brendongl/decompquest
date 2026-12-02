@@ -111,6 +111,18 @@ function loginBox() {
     ${lg.error ? `<div class="err">${esc(lg.error)}</div>` : ''}</div>`;
 }
 
+function modelPicker(c, settings = false) {
+  if (c.provider === 'api') return '';
+  const key = c.provider === 'codex' ? 'codexModel' : 'claudeModel';
+  const value = c[key] || 'auto';
+  const options = c.provider === 'codex'
+    ? [['gpt-6.2-sol', 'GPT-6.2 Sol'], ['gpt-6.2-astra', 'GPT-6.2 Astra'], ['gpt-6-luna', 'GPT-6 Luna']]
+    : [['sonnet', 'Sonnet'], ['opus', 'Opus'], ['haiku', 'Haiku']];
+  const items = [['auto', 'Auto · balance quality and usage'], ['default', 'Use my CLI default'], ...options];
+  if (!items.some(([id]) => id === value)) items.push([value, value]);
+  return `<div style="margin-top:14px"><label class="lbl" for="${settings ? 's_' : ''}aiModel">AI model</label><select class="field" id="${settings ? 's_' : ''}aiModel" data-key="${key}">${items.map(([id, label]) => `<option value="${esc(id)}" ${id === value ? 'selected' : ''}>${esc(label)}</option>`).join('')}</select><small style="display:block;margin-top:6px">Auto tries to make your quota go further: Sonnet / Sol first, Opus / Astra for retries or larger functions. Near your reserve it stays with the balanced model. This is a rule of thumb, not guaranteed savings. Model access depends on your plan and CLI version. Changes apply to the next attempt.</small></div>`;
+}
+
 function wAI() {
   const c = S.config;
   const api = c.provider === 'api';
@@ -120,6 +132,7 @@ function wAI() {
   <h1>Connect your AI</h1><p class="sub">We use the AI subscription you already pay for. Pick one — your browser opens, you sign in, done.<br>We never see your password.</p>
   <div class="row">${provCard('claude', 'Claude', 'Pro or Max plan', '#d97757', '✳')}${provCard('codex', 'ChatGPT', 'Plus or Pro plan', '#10a37f', '◎')}</div>
   ${loginBox()}
+  ${modelPicker(c)}
   <div class="card click ${api ? 'sel' : ''}" style="margin-top:14px;padding:14px 18px" data-act="pickprov" data-p="api">
     <div style="display:flex;align-items:center;gap:12px"><div style="font-size:20px">🔑</div><div style="flex:1;font-size:13.3333px"><b style="font-size:16px">Use an API key instead</b> <small style="font-size:13.3333px">· OpenRouter, Anthropic, OpenAI, Google, DeepSeek or any OpenAI-compatible service</small></div>${api ? '<span class="pill ok">Selected</span>' : ''}</div>
     ${api ? apiForm(c) : ''}
@@ -303,10 +316,14 @@ function wDone() {
 const mtext = m => m >= 100 ? '100' : m >= 99 ? (Math.floor(m * 100) / 100).toFixed(2) : Math.floor(m).toFixed(0);
 const pct = (v, d = 2) => (v >= 0 ? '+' : '') + (+v).toFixed(d) + '%';
 function statusPill(p) {
+  if (p.status === 'tricky') {
+    const paused = /Paused|Interrupted|usage mid-way/i.test(p.note || '');
+    return `<span class="pill pink">${paused ? 'Attempt interrupted' : p.attempts >= 2 ? 'Set aside after 2 tries' : 'No match yet'}</span>`;
+  }
   return {
     working: '<span class="pill warn">AI working now</span>', ready: S.handInDisabled ? '<span class="pill ok">✓ Verified · saved locally</span>' : '<span class="pill ok">✓ Ready to hand in</span>',
     sent: '<span class="pill">Sent · waiting for review</span>', accepted: '<span class="pill ok">✓ Accepted by team</span>',
-    tricky: '<span class="pill pink">Tricky, paused</span>', declined: '<span class="pill">Closed by team</span>',
+    declined: '<span class="pill">Closed by team</span>',
   }[p.status] || `<span class="pill">${esc(p.status)}</span>`;
 }
 function pieceNote(p, gameName) {
@@ -315,7 +332,7 @@ function pieceNote(p, gameName) {
   if (p.status === 'sent') return `Will add +${g}% to ${esc(gameName)} once the team says yes`;
   if (p.status === 'ready') return `Matches 100% · adds +${g}% when the team accepts it`;
   if (p.status === 'working') return `Matches ${mtext(p.match)}% · adds +${g}% when perfect`;
-  return esc(p.note || '') + (p.attempts ? ` · try ${p.attempts} of 2` : '');
+  return esc(p.note || '') + (p.attempts ? ` · try ${p.attempts} of 2` : '') + (p.status === 'tricky' && !/Paused|Interrupted|usage mid-way/i.test(p.note || '') ? ' · This piece is not finished; the shift can continue with other pieces.' : '');
 }
 function ago(t) {
   const s = (Date.now() - new Date(t)) / 1000;
@@ -330,12 +347,12 @@ function taskCard(p) {
     <div style="flex:1;min-width:0"><div class="t">${esc(p.title)}</div><small>${esc(proj.game)}</small></div>${statusPill(p)}</div>
     <div style="display:flex;gap:10px;align-items:center;margin-top:10px"><div class="bar" style="flex:1"><b style="width:${Math.max(2, Math.min(100, m))}%"></b></div>
     <span class="mono" style="font-size:13px;min-width:40px;text-align:right">${mtext(m)}%</span></div>
-    <div style="font-size:12px;color:var(--mute);margin-top:6px">${pieceNote(p, proj.game)}${safeUrl(p.prUrl) ? ` · <a href="${esc(safeUrl(p.prUrl))}" target="_blank" rel="noopener">view</a>` : ''}</div></div>`;
+    <div style="font-size:12px;color:var(--mute);margin-top:6px">${pieceNote(p, proj.game)}${safeUrl(p.prUrl) ? ` · <a href="${esc(safeUrl(p.prUrl))}" target="_blank" rel="noopener">view</a>` : ''}</div>${p.modelReason ? `<small>Model requested: ${esc(p.model || 'CLI default')} · ${esc(p.modelReason)}</small>` : ''}</div>`;
 }
 
 function liveInfo() {
   const L = S.live, sh = S.shift;
-  const cur = S.pieces.find(p => p.id === L.pieceId);
+  const cur = ['working', 'verifying'].includes(L.mode) ? S.pieces.find(p => p.id === L.pieceId) : null;
   const proj = S.projects.find(p => p.id === L.project);
   let title, sub, dot, label;
   if (!sh.active) { dot = 'off'; label = 'Off shift'; title = 'Taking a break'; sub = 'Press Start shift and your AI will pick up where it left off.'; }
@@ -356,10 +373,13 @@ function usageRows() {
   }
   const wk = u.weeklyPct;
   const allowed = 100 - c.reservePct;
-  const used = wk < 0 ? 0 : Math.min(100, wk / allowed * 100);
+  const used = wk < 0 ? 0 : Math.max(0, Math.min(100, wk));
   return { used, rows: [
-    ['Kept for you', `${c.reservePct}% · ${wk < 0 || wk < allowed ? 'untouched' : 'reached'}`, 'var(--acc2)'],
-    ['Resets in', wk < 0 ? '—' : u.resetIn, ''],
+    ['Weekly allowance remaining', wk < 0 ? 'Not reported by provider yet' : `${Math.max(0, 100 - wk).toFixed(0)}% · last reported`, 'var(--acc2)'],
+    ['Reserve target', `${c.reservePct}%${wk < 0 ? ' · cannot verify yet' : wk >= allowed ? ' · reached' : ''}`, 'var(--acc2)'],
+    ['Usage checked', wk < 0 || !u.observedAt || u.observedAt.startsWith('0001') ? 'No recent reading' : ago(u.observedAt), ''],
+    ['Weekly reset', wk < 0 || !u.resetAt || u.resetAt.startsWith('0001') ? 'Not reported' : new Date(u.resetAt).toLocaleDateString() + ' ' + formatClock(u.resetAt), ''],
+    ['Usage scope', 'Provider account · not just DecompQuest', ''],
     ['Start / Pause', 'Manual', 'var(--acc2)'],
   ] };
 }
@@ -396,7 +416,7 @@ function dashboard() {
       <h1 style="font-size:34px;margin:12px 0 4px">${esc(I.title)}</h1><p class="sub" style="margin-bottom:18px">${esc(I.sub)}</p>
       <div class="row">${shiftBtn}${ctl ? `<button class="btn ghost" data-act="schedule">${S.shift.timeLeft ? '⏱ ' + esc(left) : 'Schedule'}</button>` : ''}</div></div>
     <div class="card" style="padding:22px"><h2 style="margin-bottom:14px">Your AI this week</h2>
-      <div class="kv"><span>${c.provider === 'api' ? 'Money cap used' : 'Leftover used for games'}</span><b class="mono">${U.used.toFixed(0)}%</b></div><div class="bar" style="height:12px;margin-bottom:16px"><b style="width:${U.used}%"></b></div>
+      <div class="kv"><span>${c.provider === 'api' ? 'Money cap used' : 'Account weekly usage · last reported'}</span><b class="mono">${c.provider !== 'api' && S.usage.weeklyPct < 0 ? 'Unknown' : U.used.toFixed(0) + '%'}</b></div><div class="bar" style="height:12px;margin-bottom:16px"><b style="width:${U.used}%"></b></div>
       ${U.rows.map(([k, v, col], i) => `<div class="kv" style="margin-top:${i ? 10 : 0}px;margin-bottom:0"><span>${k}</span><b class="mono" style="${col ? 'color:' + col : ''}">${v}</b></div>`).join('')}
       <div class="kv" style="margin-top:10px;margin-bottom:0"><span>Computer · CPU / RAM</span><b class="mono">${M.cpuPct.toFixed(0)}% of ${M.cpuLimit}% · ${(M.ramBytes / 2 ** 30).toFixed(1)} of ${(M.ramLimit / 2 ** 30).toFixed(1)} GB</b></div></div>
   </div>
@@ -433,7 +453,8 @@ function phone(I, U, myTop, top, pieces, shiftBtn) {
       ${shiftBtn.replace('class="btn"', 'class="btn" style="width:100%;justify-content:center"')}</div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><div class="card"><small>Finished</small><div class="mono" style="font-size:26px;font-weight:700">${st.finished}</div></div>
       <div class="card"><small>${esc(top ? top.game : 'Your games')}</small><div class="mono" style="font-size:26px;font-weight:700;color:var(--acc)">${pct(myTop)}</div></div></div>
-    <div class="card"><div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:8px"><span>${c.provider === 'api' ? 'Money cap used' : 'Leftover AI used this week'}</span><b class="mono">${U.used.toFixed(0)}%</b></div><div class="bar"><b style="width:${U.used}%"></b></div>
+    <div class="card"><div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:8px"><span>${c.provider === 'api' ? 'Money cap used' : 'Account weekly usage · last reported'}</span><b class="mono">${c.provider !== 'api' && S.usage.weeklyPct < 0 ? 'Unknown' : U.used.toFixed(0) + '%'}</b></div><div class="bar"><b style="width:${U.used}%"></b></div>
+      ${U.rows.map(([label, value]) => `<div class="kv"><span>${esc(label)}</span><b>${value}</b></div>`).join('')}
       ${S.shift.timeLeft ? `<div style="display:flex;justify-content:space-between;font-size:13px;margin-top:10px"><span>Shift time left</span><b class="mono">${esc(S.shift.timeLeft)}</b></div>` : ''}</div>
     ${I.dot === 'wait' ? machineCard() : `<h2 style="font-size:16px;margin-top:4px">What my AI worked on</h2>${pieces.slice(0, 4).map(taskCard).join('') || '<div class="card"><small>Nothing yet.</small></div>'}`}`;
   else if (tab === 'games') body = `<h2 style="font-size:16px">My games</h2>${S.projects.filter(p => p.selected).map(gameCard).join('')}`;
@@ -457,6 +478,7 @@ function settingsModal() {
   const ps = window.SpareCyclesPWA?.status() || { notifications: 'Unavailable', enabled: false, canInstall: false };
   return `<div class="modal-bg" data-act="closemodal"><div class="card modal" style="padding:26px">
     <h1 style="font-size:24px">Settings</h1>
+    ${modelPicker(c, true)}
     <div class="grid2" style="margin-top:10px">
       <div><label class="lbl">Processor limit (%)</label><input id="s_cpuPct" class="field mono" type="number" min="10" max="100" value="${c.cpuPct}"></div>
       <div><label class="lbl">Memory limit (%)</label><input id="s_ramPct" class="field mono" type="number" min="10" max="75" value="${c.ramPct}"></div>
@@ -532,6 +554,7 @@ let pendingFileFor = null;
 function pendingGame() { const p = S.projects.find(p => p.selected && !p.gameOk); return p && p.id; }
 
 function bind() {
+  const am = $('#aiModel'); if (am) am.onchange = () => { delete typed.aiModel; setCfg({[am.dataset.key]: am.value}); };
   const r = $('#reserve'); if (r) r.oninput = e => { const games = +e.target.value; S.config.reservePct = 100 - games; softRender(); }, r.onchange = e => setCfg({ reservePct: 100 - +e.target.value });
   ['cpuPct', 'ramPct', 'diskGB'].forEach(id => {
     const el = $('#' + id); if (!el) return;
@@ -603,6 +626,7 @@ document.addEventListener('click', async e => {
         for (const k of ['cpuPct', 'ramPct', 'diskGB', 'reservePct', 'moneyCap']) { const el2 = $('#s_' + k); if (el2) p[k] = +el2.value; }
         p.remoteMode = $('#s_remoteMode').value;
         p.timeFormat = $('#s_timeFormat').value;
+        const model = $('#s_aiModel'); if (model) p[model.dataset.key] = model.value;
         await setCfg(p); modal = null; await refresh(); break;
       }
       case 'addgame': W.forceWizard = true; W.selected = null; step = 4; render(); break;

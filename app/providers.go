@@ -78,7 +78,7 @@ func installClaude() error {
 }
 
 // Claude's stream-json output includes rate_limit_event lines with the weekly utilization.
-func runClaude(ctx context.Context, dir, prompt, check string, onLine func(string)) RunResult {
+func runClaude(ctx context.Context, dir, prompt, check, model string, onLine func(string)) RunResult {
 	r := RunResult{WeeklyPct: -1}
 	// The agent may read and edit, and run exactly one command: the app's check script (outside the
 	// project folder, so it can't be changed). No general shell, no python -c, no network tools.
@@ -90,6 +90,9 @@ func runClaude(ctx context.Context, dir, prompt, check string, onLine func(strin
 	args := []string{"-p", prompt, "--output-format", "stream-json", "--verbose",
 		"--permission-mode", "acceptEdits", "--allowedTools", allowed,
 		"--disallowedTools", "WebFetch,WebSearch,Task"}
+	if model != "" {
+		args = append(args, "--model", model)
+	}
 	cmd := limitedCmd(ctx, dir, nil, claudeBin(), args...)
 	streamJSON(cmd, &r, onLine, func(m map[string]any) {
 		switch m["type"] {
@@ -103,7 +106,7 @@ func runClaude(ctx context.Context, dir, prompt, check string, onLine func(strin
 			}
 			if w, ok := info["unifiedWindows"].(map[string]any); ok {
 				if sd, ok := w["seven_day"].(map[string]any); ok {
-					if u, ok := sd["utilization"].(float64); ok {
+					if u, ok := sd["utilization"].(float64); ok && u >= 0 && u <= 1 {
 						r.WeeklyPct = u * 100
 					}
 					if t, ok := sd["resetsAt"].(float64); ok {
@@ -120,6 +123,9 @@ func runClaude(ctx context.Context, dir, prompt, check string, onLine func(strin
 			}
 			if e, _ := m["is_error"].(bool); e && limitText.MatchString(r.Text) {
 				r.LimitHit = true
+			}
+			if e, _ := m["is_error"].(bool); e {
+				r.Err = fmt.Errorf("Claude reported a session error")
 			}
 		}
 	})
@@ -157,9 +163,15 @@ func installCodex() error {
 	return nil
 }
 
-func runCodex(ctx context.Context, dir, prompt, check string, onLine func(string)) RunResult {
+func runCodex(ctx context.Context, dir, prompt, check, model string, onLine func(string)) RunResult {
 	r := RunResult{WeeklyPct: -1}
-	cmd := limitedCmd(ctx, dir, nil, codexBin(), "exec", "--json", "--skip-git-repo-check", "-s", "workspace-write", "-C", dir, prompt)
+	started := time.Now()
+	args := []string{"exec", "--json", "--skip-git-repo-check", "-s", "workspace-write", "-C", dir}
+	if model != "" {
+		args = append(args, "--model", model)
+	}
+	args = append(args, prompt)
+	cmd := limitedCmd(ctx, dir, nil, codexBin(), args...)
 	streamJSON(cmd, &r, onLine, func(m map[string]any) {
 		findRateLimits(m, &r)
 		if t, _ := m["type"].(string); t == "item.completed" {
@@ -170,6 +182,7 @@ func runCodex(ctx context.Context, dir, prompt, check string, onLine func(string
 			}
 		}
 		if t, _ := m["type"].(string); t == "error" || t == "turn.failed" {
+			r.Err = fmt.Errorf("Codex reported a session error")
 			b, _ := json.Marshal(m)
 			if limitText.Match(b) {
 				r.LimitHit = true
@@ -177,7 +190,7 @@ func runCodex(ctx context.Context, dir, prompt, check string, onLine func(string
 		}
 	})
 	if r.WeeklyPct < 0 {
-		readCodexRollout(dir, &r)
+		readCodexRollout(dir, &r, started)
 	}
 	return r
 }
@@ -186,11 +199,21 @@ func runCodex(ctx context.Context, dir, prompt, check string, onLine func(string
 func findRateLimits(v any, r *RunResult) {
 	switch x := v.(type) {
 	case map[string]any:
+		// App-server uses camelCase; exec rollout events use snake_case.
+		if rl, ok := x["rateLimits"].(map[string]any); ok {
+			converted := map[string]any{}
+			for _, k := range []string{"primary", "secondary"} {
+				if w, ok := rl[k].(map[string]any); ok {
+					converted[k] = map[string]any{"window_minutes": w["windowDurationMins"], "used_percent": w["usedPercent"], "resets_at": w["resetsAt"]}
+				}
+			}
+			findRateLimits(map[string]any{"rate_limits": converted}, r)
+		}
 		if rl, ok := x["rate_limits"].(map[string]any); ok {
 			for _, k := range []string{"primary", "secondary"} {
 				if w, ok := rl[k].(map[string]any); ok {
-					if wm, _ := w["window_minutes"].(float64); wm >= 10000 {
-						if u, ok := w["used_percent"].(float64); ok {
+					if wm, _ := w["window_minutes"].(float64); wm == 10080 {
+						if u, ok := w["used_percent"].(float64); ok && u >= 0 && u <= 100 {
 							r.WeeklyPct = u
 						}
 						if t, ok := w["resets_at"].(float64); ok {
@@ -213,9 +236,9 @@ func findRateLimits(v any, r *RunResult) {
 	}
 }
 
-func readCodexRollout(dir string, r *RunResult) {
+func readCodexRollout(dir string, r *RunResult, since time.Time) {
 	home, _ := os.UserHomeDir()
-	for _, f := range recentFiles(filepath.Join(home, ".codex", "sessions"), time.Now().Add(-6*time.Hour), 5) {
+	for _, f := range recentFiles(filepath.Join(home, ".codex", "sessions"), since, 5) {
 		b, err := os.ReadFile(f)
 		head := string(b[:min(len(b), 8192)])
 		if err != nil || !(strings.Contains(head, filepath.ToSlash(dir)) || strings.Contains(head, strings.ReplaceAll(dir, `\`, `\\`))) {
@@ -398,14 +421,14 @@ func activePIDs() []int {
 }
 
 // runAI dispatches to the user's chosen provider.
-func runAI(ctx context.Context, dir, prompt, check string, onLine func(string)) RunResult {
-	switch getConfig().Provider {
+func runAI(ctx context.Context, dir, prompt, check, model, provider string, onLine func(string)) RunResult {
+	switch provider {
 	case "codex":
-		return runCodex(ctx, dir, prompt, check, onLine)
+		return runCodex(ctx, dir, prompt, check, model, onLine)
 	case "api":
 		return runOpencode(ctx, dir, prompt, check, onLine)
 	default:
-		return runClaude(ctx, dir, prompt, check, onLine)
+		return runClaude(ctx, dir, prompt, check, model, onLine)
 	}
 }
 

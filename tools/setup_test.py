@@ -127,6 +127,30 @@ def main():
                         assert page.evaluate("copyETA({etaSeconds:20,progressAt:Date.now()})") == 'About 20s remaining'
                         assert page.evaluate("copyETA({etaSeconds:20,progressAt:Date.now()-11000})") == 'Estimating time remaining…'
                         print(f"PASS {width}px: time format survives refresh/save, midnight, activity ordering and ETA expiry")
+                        page.evaluate("modal = settingsModal; render()")
+                        page.locator('#s_aiModel').select_option('sonnet')
+                        page.wait_for_timeout(3300)
+                        assert page.locator('#s_aiModel').input_value() == 'sonnet'
+                        page.locator('[data-act="savesettings"]').click()
+                        page.wait_for_function("S.config.claudeModel === 'sonnet'")
+                        page.reload(wait_until='networkidle')
+                        assert page.evaluate('S.config.claudeModel') == 'sonnet'
+                        page.evaluate("async () => { await setCfg({provider:'codex', codexModel:'gpt-6.2-sol'}); }")
+                        page.evaluate("modal = settingsModal; render()")
+                        assert page.locator('#s_aiModel').input_value() == 'gpt-6.2-sol'
+                        page.locator('#s_aiModel').select_option('auto')
+                        page.locator('[data-act="savesettings"]').click()
+                        page.wait_for_function("S.config.codexModel === 'auto'")
+                        rejected = page.evaluate("async () => { try { await api('api/config',{claudeModel:'--help'}); return false; } catch(e) { return true; } }")
+                        assert rejected
+                        assert 'Set aside after 2 tries' in page.evaluate("statusPill({status:'tricky', attempts:2, note:'The AI did not change anything'})")
+                        assert 'No match yet' in page.evaluate("statusPill({status:'tricky', attempts:1})")
+                        assert 'Attempt interrupted' in page.evaluate("statusPill({status:'tricky', note:'Paused before it finished'})")
+                        page.evaluate("S.usage.weeklyPct = 16; S.usage.observedAt = new Date().toISOString(); render()")
+                        assert '84% · last reported' in page.locator('#app').inner_text()
+                        assert 'Leftover used for games' not in page.locator('#app').inner_text()
+                        page.evaluate("async () => { await setCfg({provider:'claude', claudeModel:'auto'}); }")
+                        print(f"PASS {width}px: model settings, invalid-name rejection, clear outcomes and account quota labels")
                         assert not errors, errors
                         page.close()
                 finally:

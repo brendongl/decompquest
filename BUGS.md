@@ -1,5 +1,11 @@
 # Spare Cycles bugs
 
+## 2026-12-02: Ambiguous paused pieces, repeated first-build text and invisible model defaults
+- **Symptom:** "Tricky, paused" while a shift continues, first-build text after completed attempts, unclear models and account usage.
+- **Cause:** Confirmed in code and owner screenshots: one generic `tricky` badge covered all unsuccessful attempts; `workOnce` repeats a hard-coded first-build label; provider commands omitted model flags; account quota was scaled against the reserve and labeled as game-only usage. Provider-process errors were not checked before candidate verification.
+- **Fix:** Distinguish no-match, set-aside and interrupted attempts; name the recurring clean-build stage. Add saved model selectors and an explained Auto heuristic, pass explicit CLI model flags and record the requested model per piece. Stop verification on provider error. Label weekly quota as account-wide, last reported, with observation time and unknown states; do not recycle old rollout files as new readings.
+- **Verified:** Partial until Windows runtime testing. Local Go and browser evidence is recorded in the conversation checkpoint. No guarantee of quota savings or model access; live account polling and additional quota windows remain unfinished.
+
 ## 2026-12-02: Setup navigation, misleading file progress and idle-gated Start
 - **Symptom:** Continue required scrolling through the entire game list; "Checking 100%" looked frozen; Start waited for 30 idle minutes.
 - **Cause:** Confirmed: navigation followed the full catalogue; upload-byte progress was displayed as verification progress (`webui/static/app.js`); `canWork` and `stopReason` used activity detection (`app/worker.go`).

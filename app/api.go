@@ -167,6 +167,15 @@ func newMux() http.Handler {
 		delete(patch, "installId")
 		delete(patch, "linkSecret")
 		delete(patch, "shiftActive") // shift changes go through the Start/Pause endpoint
+		for _, key := range []string{"claudeModel", "codexModel"} {
+			if raw, ok := patch[key]; ok {
+				var value string
+				if json.Unmarshal(raw, &value) != nil || !validModel(value) {
+					httpErr(w, 400, "That model name is not valid. Choose Auto or a model from the list; nothing was changed.")
+					return
+				}
+			}
+		}
 		var autoStart *bool
 		withConfig(func(c *Config) {
 			b, _ := json.Marshal(c)
@@ -394,6 +403,10 @@ func buildState(r *http.Request) map[string]any {
 	lv := live
 	lv.Log = append([]string(nil), live.Log...)
 	wk, reset, spend, shiftEnd, shiftStart := st.WeeklyPct, st.ResetAt, st.SpendWeek, st.ShiftEnd, st.ShiftStart
+	usageAt, usageProvider := st.UsageAt, st.UsageProvider
+	if usageProvider != c.Provider {
+		wk = -1
+	}
 	pp := map[string]float64{}
 	for k, v := range st.ProjectPct {
 		pp[k] = v
@@ -451,7 +464,7 @@ func buildState(r *http.Request) map[string]any {
 		"projects": views,
 		"stats": map[string]any{"finished": finished, "accepted": accepted, "waiting": waiting, "thisWeek": thisWeek,
 			"myPct": my},
-		"usage": map[string]any{"weeklyPct": wk, "resetAt": reset, "resetIn": fmtDur(time.Until(reset)), "spendWeek": spend},
+		"usage": map[string]any{"weeklyPct": wk, "resetAt": reset, "resetIn": fmtDur(time.Until(reset)), "spendWeek": spend, "observedAt": usageAt, "provider": usageProvider},
 		"shift": map[string]any{"active": c.ShiftActive, "start": shiftStart, "end": shiftEnd, "timeLeft": timeLeft},
 		"machine": map[string]any{"cpuPct": cpu, "cpuLimit": lim.CPUPct, "ramBytes": rss, "ramLimit": lim.RAMBytes,
 			"diskUsedGB": float64(workDirSize()) / (1 << 30), "diskLimitGB": c.DiskGB, "diskFreeGB": freeGBAt(c.WorkDir),
