@@ -22,7 +22,7 @@ type Config struct {
 	MoneyCap  float64 `json:"moneyCap"` // USD per week, API keys only
 
 	// Leftover rules
-	IdleMinutes int `json:"idleMinutes"` // start when user idle this long
+	IdleMinutes int `json:"idleMinutes"` // legacy setting; ignored, shifts are manually controlled
 	ReservePct  int `json:"reservePct"`  // keep this % of the week for the user
 
 	// Computer
@@ -75,7 +75,7 @@ func defaultConfig() Config {
 		APIVendor:   "openrouter",
 		APIModel:    "anthropic/claude-sonnet-4.5",
 		MoneyCap:    5,
-		IdleMinutes: 30,
+		IdleMinutes: 0,
 		ReservePct:  25,
 		WorkDir:     filepath.Join(hw.Home, "SpareCycles"),
 		CPUPct:      50,
@@ -101,6 +101,10 @@ func loadConfig() {
 	if err == nil {
 		_ = json.Unmarshal(b, &cfg)
 	}
+	// Opening/restarting the app must never spend AI usage without pressing Start.
+	// Migrate the old idle gate even for existing installs that saved 30 minutes.
+	cfg.IdleMinutes = 0
+	cfg.ShiftActive = false
 	if a, err := filepath.Abs(cfg.WorkDir); err == nil && cfg.WorkDir != "" {
 		cfg.WorkDir = a
 	}

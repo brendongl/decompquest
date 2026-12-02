@@ -1,5 +1,12 @@
 # Spare Cycles bugs
 
+## 2026-12-02: Setup navigation, misleading file progress and idle-gated Start
+- **Symptom:** Continue required scrolling through the entire game list; "Checking 100%" looked frozen; Start waited for 30 idle minutes.
+- **Cause:** Confirmed: navigation followed the full catalogue; upload-byte progress was displayed as verification progress (`webui/static/app.js`); `canWork` and `stopReason` used activity detection (`app/worker.go`).
+- **Fix:** Fixed-position game navigation; Copying capped below100 then explicit elapsed Checking until the real result. Manual Start/Pause with scheduler wake, no activity detector, legacy idle settings ignored. App restarts paused; launch-at-login opens only the app. Usage, money and disk gates retained.
+- **Verified:** ⚠️ Linux Chromium900/390px regression checks pass; original preview3 fails the same Continue visibility test. Delayed checking-state transport fixture plus real synthetic invalid-DOL rejection pass. Go unit/race/vet and PWA19 pass. Windows executable still requires actual Windows testing; no real Sonic Heroes disc was used for this regression.
+- **Watch for:** Folder scanning, archive decompression, OTA and automatic diagnostics are not part of this fix. Do not equate bytes copied with completed version verification.
+
 ## 2026-11-30: Errors were short, technical, and easy to misunderstand
 - **Symptom:** "we need the spare cycle app to be verbose but eli5 about errors"; for example, a wrong disc could say only "No game code found on that disc."
 - **Cause:** Backend errors were passed straight to small pills or browser alerts, often using raw tool/operating-system text with no explanation or next step (`app/trees.go`, `app/api.go`, `webui/static/app.js`). Confirmed by auditing every user-visible error path.

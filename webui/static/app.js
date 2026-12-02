@@ -65,7 +65,7 @@ const foot = (next, label = 'Next →', back = true, disabled = false) =>
 
 function wizard() {
   const f = [null, wWelcome, wAI, wComputer, wGames, wFiles, wHandIn, wDone][step];
-  return `<div class="wiz">${f()}</div>`;
+  return `<div class="wiz ${step === 4 ? 'wiz-games' : ''}">${f()}</div>`;
 }
 
 function wWelcome() {
@@ -79,7 +79,7 @@ function wWelcome() {
     <div class="card"><div style="font-size:26px">🎮</div><h2 style="margin:8px 0 6px;font-size:17px">Pick your games</h2><small>Teams that welcome AI help</small></div>
     <div class="card"><div style="font-size:26px">📈</div><h2 style="margin:8px 0 6px;font-size:17px">Watch it move</h2><small>See your % on PC or phone</small></div>
   </div>
-  <p class="sub" style="margin:22px 0 0;font-size:14px">Your own chats always come first: it only uses what's left, and pauses when you're at the computer.</p>
+  <p class="sub" style="margin:22px 0 0;font-size:14px">You choose when it runs. Press Start even while using your computer, and Pause whenever you want. Your usage reserve and computer limits still apply.</p>
   ${foot('next', "Let's go →", false)}`;
 }
 
@@ -114,7 +114,6 @@ function loginBox() {
 function wAI() {
   const c = S.config;
   const api = c.provider === 'api';
-  const idleOpts = [0, 15, 30, 60];
   const games = 100 - c.reservePct;
   const ready = api ? !!c.apiKey && !!c.apiModel : !!((W.provider || {})[c.provider] || {}).loggedIn;
   return `${stepsBar(2)}
@@ -125,8 +124,8 @@ function wAI() {
     <div style="display:flex;align-items:center;gap:12px"><div style="font-size:20px">🔑</div><div style="flex:1;font-size:13.3333px"><b style="font-size:16px">Use an API key instead</b> <small style="font-size:13.3333px">· OpenRouter, Anthropic, OpenAI, Google, DeepSeek or any OpenAI-compatible service</small></div>${api ? '<span class="pill ok">Selected</span>' : ''}</div>
     ${api ? apiForm(c) : ''}
   </div>
-  <div class="card" style="margin-top:18px"><h2 style="margin-bottom:6px">Only use what's left over</h2><p style="color:var(--mute);font-size:14px;margin-bottom:14px">DecompQuest pauses itself so your own chats always come first.</p>
-    <div class="kv"><span>Start when I haven't used it for</span><button class="mono" style="font-weight:700" data-act="idle" title="Click to change">${c.idleMinutes ? c.idleMinutes + ' min' : 'right away'}</button></div>
+  <div class="card" style="margin-top:18px"><h2 style="margin-bottom:6px">Only use what's left over</h2><p style="color:var(--mute);font-size:14px;margin-bottom:14px">Start and pause manually, even while using your computer. DecompQuest still stops at your usage limits.</p>
+    <div class="kv"><span>When it runs</span><b>When you press Start</b></div>
     ${api ? `<div class="kv"><span>Weekly spending cap</span><b class="mono" style="color:var(--acc)">$${(+c.moneyCap).toFixed(2)}</b></div>` : `
     <div class="kv"><span>Always keep for myself</span><b class="mono" id="lv-reserve" style="color:var(--acc)">${c.reservePct}% of my week</b></div>
     <div class="range"><div class="bar"><b id="lb-reserve" style="width:${games}%"></b></div><input type="range" id="reserve" min="0" max="95" step="5" value="${games}"></div>
@@ -174,7 +173,7 @@ function wComputer() {
     <div class="pills">${TIMERS.map(([h, n]) => `<button class="pill ${c.shiftHours === h ? 'ok' : ''}" style="font-size:14px;padding:7px 14px" data-act="timer" data-h="${h}">${n}</button>`).join('')}
     <button class="pill ${custom ? 'ok' : ''}" style="font-size:14px;padding:7px 14px" data-act="timercustom">${custom ? c.shiftHours + ' hours' : 'Custom…'}</button></div>
     <small style="display:block;margin-top:10px">"Until I stop it" keeps going until you pause, turn off the PC, or run out of AI usage.</small>
-    <label style="display:flex;gap:10px;align-items:center;margin-top:14px;font-size:14px;cursor:pointer" data-act="autostart"><span class="chk ${c.autoStart ? 'on' : ''}">${c.autoStart ? '✓' : ''}</span>Start automatically when my computer starts</label>
+    <label style="display:flex;gap:10px;align-items:center;margin-top:14px;font-size:14px;cursor:pointer" data-act="autostart"><span class="chk ${c.autoStart ? 'on' : ''}">${c.autoStart ? '✓' : ''}</span>Open DecompQuest when my computer starts (shift stays paused)</label>
   </div>
   ${foot('next')}`;
 }
@@ -215,7 +214,7 @@ function wGames() {
     <span style="flex:1"></span><input id="search" class="pill" style="border:none;outline:none;width:76px;font-size:12px" placeholder="🔎 Search" value="${esc(W.search)}"></div>
   <div style="display:grid;gap:10px">${shown.map(projRow).join('') || '<div class="card"><small>No games match.</small></div>'}</div>
   <p style="color:var(--mute);font-size:13px;margin-top:12px">Bar = how much of the game is rebuilt so far. Every unavailable game now says exactly what DecompQuest still needs.</p>
-  ${foot('savegames', n ? `Next: ${n} game${n > 1 ? 's' : ''} →` : 'Pick at least one', true, !n)}`;
+  <div class="game-nav">${foot('savegames', n ? `Continue: ${n} game${n > 1 ? 's' : ''} →` : 'Pick at least one', true, !n)}</div>`;
 }
 
 function wFiles() {
@@ -224,15 +223,16 @@ function wFiles() {
   const row = p => {
     const g = W.games[p.id] || {};
     let pill;
-    if (g.busy) pill = `<span class="pill warn" style="font-size:14px;padding:6px 12px">Checking… ${g.pct ? g.pct + '%' : ''}</span>`;
+    if (g.busy) pill = `<span class="pill warn" role="status" style="font-size:14px;padding:6px 12px">${g.phase === 'checking' ? `Checking disc… ${Math.max(0, Math.floor((Date.now() - g.checkStarted) / 1000))}s` : `Copying file… ${g.pct || 0}%`}</span>`;
     else if (p.gameOk) pill = `<span class="pill ok" style="font-size:14px;padding:6px 12px">✓ Correct version</span>`;
     else if (g.msg) pill = '';
     else pill = `<button class="btn ghost sm" data-act="choosefile" data-id="${esc(p.id)}">Choose file</button>`;
     const file = g.name || p.gameFile;
+    const checking = g.busy && g.phase === 'checking' ? '<small class="check-explanation">File copied. Now opening the disc and checking its exact version. Large or compressed discs can take a while; keep this page open. No result is known yet.</small>' : '';
     const problem = g.msg ? `<div class="game-error" role="alert"><b>${esc(g.title || 'This file cannot be used')}</b><span>${esc(g.msg)}</span></div>` : '';
     return `<div class="card" style="padding:14px" data-drop="${esc(p.id)}"><div style="display:flex;gap:14px;align-items:center"><div class="cover" style="background:${col(p.color)}">${esc(p.emoji)}</div>
       <div style="flex:1;min-width:0"><h2 style="font-size:16px">${esc(p.game)} <span class="pill">${esc(p.console)} · ${esc(p.region || '')}${p.revision ? ' Rev ' + esc(p.revision) : ''}</span></h2>
-      <small class="mono">${file ? esc(file) + (g.size ? ' · ' + g.size : '') : 'needs your copy of the ' + esc(p.region || '') + (p.revision ? ' Rev ' + esc(p.revision) : '') + ' version'}</small></div>${pill}</div>${problem}</div>`;
+      <small class="mono">${file ? esc(file) + (g.size ? ' · ' + g.size : '') : 'needs your copy of the ' + esc(p.region || '') + (p.revision ? ' Rev ' + esc(p.revision) : '') + ' version'}</small></div>${pill}</div>${checking}${problem}</div>`;
   };
   return `${stepsBar(5)}
   <h1>Add your copy of the games</h1><p class="sub">Projects can't share the game itself, so the AI compares its work against <b>your</b> copy. It stays on this computer and is never uploaded.</p>
@@ -350,7 +350,7 @@ function usageRows() {
   return { used, rows: [
     ['Kept for you', `${c.reservePct}% · ${wk < 0 || wk < allowed ? 'untouched' : 'reached'}`, 'var(--acc2)'],
     ['Resets in', wk < 0 ? '—' : u.resetIn, ''],
-    [`Pauses when you use ${c.provider === 'codex' ? 'ChatGPT' : 'Claude'}`, c.idleMinutes ? 'On' : 'Off', 'var(--acc2)'],
+    ['Start / Pause', 'Manual', 'var(--acc2)'],
   ] };
 }
 
@@ -451,7 +451,7 @@ function settingsModal() {
       <div><label class="lbl">Processor limit (%)</label><input id="s_cpuPct" class="field mono" type="number" min="10" max="100" value="${c.cpuPct}"></div>
       <div><label class="lbl">Memory limit (%)</label><input id="s_ramPct" class="field mono" type="number" min="10" max="75" value="${c.ramPct}"></div>
       <div><label class="lbl">Disk limit (GB)</label><input id="s_diskGB" class="field mono" type="number" min="5" value="${c.diskGB}"></div>
-      <div><label class="lbl">Wait until idle (minutes, 0 = never wait)</label><input id="s_idleMinutes" class="field mono" type="number" min="0" value="${c.idleMinutes}"></div>
+      <div><label class="lbl">When it runs</label><p>Only when you press Start. You can keep using your computer.</p></div>
       ${c.provider === 'api' ? `<div><label class="lbl">Weekly money cap (USD)</label><input id="s_moneyCap" class="field mono" type="number" min="1" value="${c.moneyCap}"></div>`
       : `<div><label class="lbl">Keep for myself (% of week)</label><input id="s_reservePct" class="field mono" type="number" min="0" max="95" value="${c.reservePct}"></div>`}
       <div><label class="lbl" for="s_remoteMode">Online link</label><div class="selwrap"><div class="field">${esc(remoteModes.find(([v]) => v === rm)?.[1] || remoteModes[0][1])} ▾</div><select id="s_remoteMode">
@@ -472,7 +472,7 @@ function scheduleModal() {
     <h1 style="font-size:24px">Shift timer</h1><p class="sub">${S.shift.timeLeft ? esc(S.shift.timeLeft) + ' left on this shift.' : 'No timer: runs until you stop it.'}</p>
     <div class="pills">${TIMERS.map(([h, n]) => `<button class="pill ${c.shiftHours === h ? 'ok' : ''}" style="font-size:14px;padding:7px 14px" data-act="settimer" data-h="${h}">${n}</button>`).join('')}</div>
     <div class="row" style="margin-top:14px;align-items:center"><input id="customh" class="field" type="number" min="0.5" step="0.5" placeholder="Custom hours" style="max-width:180px"><button class="btn ghost sm" data-act="settimercustom">Set</button></div>
-    <label style="display:flex;gap:10px;align-items:center;margin-top:16px;font-size:14px;cursor:pointer" data-act="autostart"><span class="chk ${c.autoStart ? 'on' : ''}">${c.autoStart ? '✓' : ''}</span>Start automatically when my computer starts</label>
+    <label style="display:flex;gap:10px;align-items:center;margin-top:16px;font-size:14px;cursor:pointer" data-act="autostart"><span class="chk ${c.autoStart ? 'on' : ''}">${c.autoStart ? '✓' : ''}</span>Open DecompQuest when my computer starts (shift stays paused)</label>
     <div class="foot"><span></span><button class="btn" data-act="closemodal">Done</button></div></div></div>`;
 }
 
@@ -500,7 +500,8 @@ function uploadGame(id, file) {
   const x = new XMLHttpRequest();
   x.open('POST', `api/game/upload?project=${encodeURIComponent(id)}&name=${encodeURIComponent(file.name)}`);
   x.setRequestHeader('X-SC', '1');
-  x.upload.onprogress = e => { if (e.lengthComputable) { W.games[id].pct = Math.round(e.loaded / e.total * 100); render(); } };
+  x.upload.onprogress = e => { if (e.lengthComputable && e.total > 0) { W.games[id].pct = Math.min(99, Math.floor(e.loaded / e.total * 100)); render(); } };
+  x.upload.onload = () => { W.games[id].phase = 'checking'; W.games[id].checkStarted = Date.now(); render(); };
   x.onload = async () => {
     let r = {}; try { r = JSON.parse(x.responseText); } catch (e) { }
     W.games[id] = { ...W.games[id], busy: false, title: r.title || '', msg: r.ok ? '' : (r.message || r.error || 'DecompQuest received the file but could not check it. Choose the file again. If this keeps happening, restart DecompQuest and retry.') };
@@ -551,7 +552,6 @@ document.addEventListener('click', async e => {
       case 'install': e.stopPropagation(); await setCfg({ provider: el.dataset.p }); await api('api/provider/install', { provider: el.dataset.p }); pollProvider(true); break;
       case 'login': e.stopPropagation(); await setCfg({ provider: el.dataset.p }); await api('api/provider/login', { provider: el.dataset.p }); pollProvider(false); break;
       case 'sendcode': await api('api/provider/code', { code: $('#code').value }); break;
-      case 'idle': { const o = [0, 15, 30, 60]; await setCfg({ idleMinutes: o[(o.indexOf(S.config.idleMinutes) + 1) % o.length] }); break; }
       case 'pickfolder': { const r = await api('api/folder/pick', {}); if (r.path) await setCfg({ workDir: r.path }); W.hw = await api('api/hardware'); render(); break; }
       case 'timer': await setCfg({ shiftHours: +el.dataset.h }); break;
       case 'timercustom': { const h = parseFloat(window.prompt ? (prompt('How many hours?', '2') || '') : ''); if (h > 0) await setCfg({ shiftHours: h }); break; }
@@ -583,7 +583,7 @@ document.addEventListener('click', async e => {
       case 'settimercustom': { const h = parseFloat($('#customh').value); if (h > 0) { await api('api/shift', { action: 'timer', hours: h }); await refresh(); } break; }
       case 'savesettings': {
         const p = {};
-        for (const k of ['cpuPct', 'ramPct', 'diskGB', 'idleMinutes', 'reservePct', 'moneyCap']) { const el2 = $('#s_' + k); if (el2) p[k] = +el2.value; }
+        for (const k of ['cpuPct', 'ramPct', 'diskGB', 'reservePct', 'moneyCap']) { const el2 = $('#s_' + k); if (el2) p[k] = +el2.value; }
         p.remoteMode = $('#s_remoteMode').value;
         await setCfg(p); modal = null; await refresh(); break;
       }

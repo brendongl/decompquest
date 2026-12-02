@@ -106,9 +106,6 @@ func main() {
 	if !*noWindow && !*background {
 		go func() { time.Sleep(400 * time.Millisecond); openAppWindow(url) }()
 	}
-	if getConfig().AutoStart && getConfig().SetupDone && !getConfig().ShiftActive && *background {
-		startShift(getConfig().ShiftHours)
-	}
 	go func() { _ = http.Serve(ln, h) }()
 	if *noWindow || os.Getenv("SPARECYCLES_NO_TRAY") != "" {
 		select {}
