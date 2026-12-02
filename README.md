@@ -5,11 +5,6 @@
 
 # DecompQuest
 
-Formerly **Spare Cycles**. The repository and website now use **decompquest**. Existing installs keep
-their settings and work. Existing container images, configuration folders and environment variable names
-remain compatible; the app and new downloads
-now use DecompQuest. Automatic Windows diagnostic reporting is not included in this branding update.
-
 **Website:** [brendongl.github.io/decompquest](https://brendongl.github.io/decompquest/)
 
 > **Preview beta:** Docker and Linux only. It verifies work and saves it locally, but cannot submit anything
