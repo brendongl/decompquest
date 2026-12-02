@@ -174,7 +174,8 @@ public GitHub repository as its live queue.
 
 ### What & why
 Find all selected games in folders chosen by the user, including compressed copies, and update the
-installed desktop app without repeatedly visiting GitHub. These features are not yet implemented.
+installed desktop app without repeatedly visiting GitHub. Folder/archive import and signed updater
+code now have local tests; production signing/publication and Windows runtime evidence remain pending.
 
 ### Must do
 1. **Choose folders:** scan only explicit folders on the computer running DecompQuest, including accessible

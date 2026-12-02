@@ -15,30 +15,34 @@ import (
 
 // Piece = one function the AI worked on, shown on the dashboard in plain words.
 type Piece struct {
-	ID          string    `json:"id"`
-	Project     string    `json:"project"`
-	Unit        string    `json:"unit"`
-	Source      string    `json:"source"`
-	Function    string    `json:"function"`
-	Pretty      string    `json:"pretty"`
-	Title       string    `json:"title"` // ELI5
-	Emoji       string    `json:"emoji"`
-	Size        int       `json:"size"`
-	StartMatch  float64   `json:"startMatch"`
-	Match       float64   `json:"match"`
-	GainPct     float64   `json:"gainPct"` // % of the whole game this piece is worth
-	Status      string    `json:"status"`  // working | ready | sent | accepted | tricky | declined
-	Attempts    int       `json:"attempts"`
-	Note        string    `json:"note"`
-	PRURL       string    `json:"prUrl,omitempty"`
-	Started     time.Time `json:"started"`
-	Updated     time.Time `json:"updated"`
-	CostUSD     float64   `json:"costUsd"`
-	Model       string    `json:"model,omitempty"`
-	ModelReason string    `json:"modelReason,omitempty"`
+	ID             string    `json:"id"`
+	Project        string    `json:"project"`
+	Unit           string    `json:"unit"`
+	Source         string    `json:"source"`
+	Function       string    `json:"function"`
+	Pretty         string    `json:"pretty"`
+	Title          string    `json:"title"` // ELI5
+	Emoji          string    `json:"emoji"`
+	Size           int       `json:"size"`
+	StartMatch     float64   `json:"startMatch"`
+	BestMatch      float64   `json:"bestMatch,omitempty"`
+	Improved       bool      `json:"improved,omitempty"`
+	RetryRequested bool      `json:"retryRequested,omitempty"`
+	Match          float64   `json:"match"`
+	GainPct        float64   `json:"gainPct"` // % of the whole game this piece is worth
+	Status         string    `json:"status"`  // working | ready | sent | accepted | tricky | declined
+	Attempts       int       `json:"attempts"`
+	Note           string    `json:"note"`
+	PRURL          string    `json:"prUrl,omitempty"`
+	Started        time.Time `json:"started"`
+	Updated        time.Time `json:"updated"`
+	CostUSD        float64   `json:"costUsd"`
+	Model          string    `json:"model,omitempty"`
+	ModelReason    string    `json:"modelReason,omitempty"`
 }
 
 type State struct {
+	BuildSeconds  map[string]float64 `json:"buildSeconds,omitempty"`
 	EmptySessions int                `json:"emptySessions"`
 	Pieces        []*Piece           `json:"pieces"`
 	WeeklyPct     float64            `json:"weeklyPct"` // last seen, -1 unknown
@@ -57,16 +61,19 @@ type State struct {
 }
 
 type Live struct {
-	Mode     string    `json:"mode"` // off | waiting | setup | working | verifying
-	Reason   string    `json:"reason"`
-	Project  string    `json:"project"`
-	PieceID  string    `json:"pieceId"`
-	Since    time.Time `json:"since"`
-	CPU      float64   `json:"cpu"`
-	RAMBytes int64     `json:"ramBytes"`
-	DiskUsed int64     `json:"diskUsed"`
-	DiskFree int       `json:"diskFree"`
-	Log      []string  `json:"log"`
+	BuildStage    string    `json:"buildStage,omitempty"`
+	BuildStarted  time.Time `json:"buildStarted,omitempty"`
+	BuildEstimate float64   `json:"buildEstimate,omitempty"`
+	Mode          string    `json:"mode"` // off | waiting | setup | working | verifying
+	Reason        string    `json:"reason"`
+	Project       string    `json:"project"`
+	PieceID       string    `json:"pieceId"`
+	Since         time.Time `json:"since"`
+	CPU           float64   `json:"cpu"`
+	RAMBytes      int64     `json:"ramBytes"`
+	DiskUsed      int64     `json:"diskUsed"`
+	DiskFree      int       `json:"diskFree"`
+	Log           []string  `json:"log"`
 }
 
 var (
@@ -142,6 +149,10 @@ func liveLog(s string) {
 // ---------- shift control ----------
 
 func startShift(hours float64) {
+	if !beginUpdateActivity() {
+		return
+	}
+	defer endUpdateActivity()
 	withConfig(func(c *Config) { c.ShiftActive = true; c.ShiftHours = hours })
 	withState(func() {
 		st.EmptySessions = 0
@@ -301,6 +312,10 @@ func tick() {
 			}
 		}
 	}()
+	if !beginUpdateActivity() {
+		return
+	}
+	defer endUpdateActivity()
 	if err := workOnce(ctx, p); err != nil {
 		liveLog("Problem: " + err.Error())
 		logf("work error: %v", err)

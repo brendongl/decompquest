@@ -211,6 +211,19 @@ type GameCheck struct {
 // checkGameFile accepts a disc image or main.dol, extracts what the project needs into game/ (local
 // only) and compares the SHA-1 with the project's expected one.
 func checkGameFile(p Project, path string) GameCheck {
+	return checkGameFileContext(context.Background(), p, path)
+}
+
+func checkGameFileContext(ctx context.Context, p Project, path string) GameCheck {
+	if archiveExtension(path) {
+		return checkGameArchive(ctx, p, path)
+	}
+	select {
+	case importSlot <- struct{}{}:
+		defer func() { <-importSlot }()
+	case <-ctx.Done():
+		return importFailure(GameCheck{}, ctx.Err())
+	}
 	st, err := os.Stat(path)
 	if err != nil {
 		return GameCheck{Title: "File could not be opened", Message: "DecompQuest could not open that file. It may have moved, or the browser may have lost access to it. Choose the file again and retry."}
@@ -218,13 +231,46 @@ func checkGameFile(p Project, path string) GameCheck {
 	gc := GameCheck{Name: filepath.Base(path), SizeMB: int(st.Size() >> 20)}
 	ext := strings.ToLower(filepath.Ext(path))
 	if ext == ".dol" {
-		if !strings.EqualFold(fileSHA1(path), p.SHA1) {
+		hash, err := hashImport(ctx, path)
+		if err != nil {
+			return importFailure(gc, err)
+		}
+		if !strings.EqualFold(hash, p.SHA1) {
 			gc.Title, gc.Message = wrongGameVersion(p, "", -1)
 			return gc
 		}
 		dest := filepath.Join(gameDir(p.ID), filepath.FromSlash(p.DolPath))
-		_ = os.MkdirAll(filepath.Dir(dest), 0o755)
-		if err := copyFile(path, dest); err != nil {
+		if err := os.MkdirAll(filepath.Dir(dest), 0755); err != nil {
+			return importFailure(gc, err)
+		}
+		f, err := os.CreateTemp(filepath.Dir(dest), ".import-*.dol")
+		if err != nil {
+			return importFailure(gc, err)
+		}
+		tmp := f.Name()
+		defer os.Remove(tmp)
+		input, err := os.Open(path)
+		if err != nil {
+			f.Close()
+			return importFailure(gc, err)
+		}
+		err = copyImport(ctx, f, input, importBudget(filepath.Dir(dest)))
+		input.Close()
+		closeErr := f.Close()
+		if err == nil {
+			err = closeErr
+		}
+		if err == nil {
+			var copied string
+			copied, err = hashImport(ctx, tmp)
+			if err == nil && !strings.EqualFold(copied, p.SHA1) {
+				err = fmt.Errorf("file changed while copying")
+			}
+		}
+		if err == nil {
+			err = replaceImported(tmp, dest)
+		}
+		if err != nil {
 			gc.Title = "The game file could not be saved"
 			gc.Message = "This is the correct game, but DecompQuest could not copy it into the work folder. Check that the folder has free space and allows writing, then try again. More detail: " + tail(err.Error(), 180)
 			return gc
@@ -232,22 +278,55 @@ func checkGameFile(p Project, path string) GameCheck {
 		gc.OK, gc.Message = true, "Correct version"
 		return gc
 	}
-	dtk, err := ensureDTK()
+	dtk, err := ensureDTK(ctx)
 	if err != nil {
+		if ctx.Err() != nil {
+			return importFailure(gc, ctx.Err())
+		}
 		gc.Title = "The disc-reading tool is not ready"
 		gc.Message = "DecompQuest needs a small helper tool to open GameCube and Wii discs, but it could not set that tool up. Check the internet connection and free disk space, then try again. More detail: " + tail(err.Error(), 180)
 		return gc
 	}
-	out := filepath.Join(projDir(p.ID), "disc")
-	_ = os.RemoveAll(out)
-	c := newCmd(dtk, "disc", "extract", "-q", path, out)
-	if b, err := c.CombinedOutput(); err != nil {
+	if err := os.MkdirAll(projDir(p.ID), 0755); err != nil {
+		return importFailure(gc, err)
+	}
+	tmp, err := os.MkdirTemp(projDir(p.ID), ".disc-import-")
+	if err != nil {
+		return importFailure(gc, err)
+	}
+	defer os.RemoveAll(tmp)
+	out := filepath.Join(tmp, "disc")
+	budget := importBudget(tmp)
+	if budget <= 0 {
+		return importFailure(gc, fmt.Errorf("no storage budget"))
+	}
+	extractCtx, cancelExtraction := context.WithCancel(ctx)
+	defer cancelExtraction()
+	done := make(chan struct{})
+	guardResult := make(chan string, 1)
+	go guardDiscSpace(extractCtx, tmp, budget, cancelExtraction, done, guardResult)
+	c := limitedCmd(extractCtx, tmp, nil, dtk, "disc", "extract", "-q", path, out)
+	b, extractErr := runCaptured(c)
+	close(done)
+	if why := <-guardResult; why != "" {
+		gc.Title = "Storage limit reached"
+		gc.Message = why
+		return gc
+	}
+	if err := extractErr; err != nil {
+		if ctx.Err() != nil {
+			return importFailure(gc, ctx.Err())
+		}
 		gc.Title = "This file could not be read as a game disc"
-		gc.Message = "DecompQuest could not open this as a GameCube or Wii disc. The file may be damaged, may be for another console, or may still be inside a .zip or .7z archive. Choose an extracted .iso, .rvz, .ciso, .gcm or .dol file and try again. More detail: " + tail(strings.TrimSpace(string(b)), 180)
+		gc.Message = "DecompQuest could not open this as a GameCube or Wii disc. The file may be damaged, may be for another console, or may be an unsupported compressed format. Choose an extracted .iso, .rvz, .ciso, .gcm or .dol file and try again. More detail: " + tail(strings.TrimSpace(string(b)), 180)
 		return gc
 	}
 	dol := filepath.Join(out, "sys", "main.dol")
-	if !fileExists(dol) || !strings.EqualFold(fileSHA1(dol), p.SHA1) {
+	hash, hashErr := hashImport(ctx, dol)
+	if ctx.Err() != nil {
+		return importFailure(gc, ctx.Err())
+	}
+	if hashErr != nil || !strings.EqualFold(hash, p.SHA1) {
 		code, revision := extractedDiscIdentity(out)
 		hasDOL := fileExists(dol)
 		_ = os.RemoveAll(out)
@@ -260,9 +339,10 @@ func checkGameFile(p Project, path string) GameCheck {
 		return gc
 	}
 	dest := filepath.Join(gameDir(p.ID), filepath.FromSlash(p.OrigDir))
-	_ = os.RemoveAll(dest)
-	_ = os.MkdirAll(filepath.Dir(dest), 0o755)
-	if err := os.Rename(out, dest); err != nil {
+	if ctx.Err() != nil {
+		return importFailure(gc, ctx.Err())
+	}
+	if err := replaceImported(out, dest); err != nil {
 		gc.Title = "The game files could not be saved"
 		gc.Message = "The disc is correct, but DecompQuest could not move its files into the work folder. Check that the folder has free space and allows writing, then try again. More detail: " + tail(err.Error(), 180)
 		return gc
@@ -314,6 +394,7 @@ func gameReady(p Project) bool {
 // ---------- build + report (in a given folder) ----------
 
 func buildIn(ctx context.Context, p Project, dir string, full bool, log func(string)) error {
+	defer withState(func() { live.BuildStage = ""; live.BuildEstimate = 0; live.BuildStarted = time.Time{} })
 	py := venvBin("python")
 	jobs := fmt.Sprint(currentLimits().Cores)
 	steps := [][]string{{py, "-B", "configure.py"}}
@@ -326,6 +407,13 @@ func buildIn(ctx context.Context, p Project, dir string, full bool, log func(str
 		steps = append(steps, []string{venvBin("ninja"), "-j", jobs})
 	}
 	for _, s := range steps {
+		key := p.ID + "|" + manifestCommit(p.ID) + "|" + fmt.Sprint(full) + "|" + filepath.Base(s[0]) + "|" + strings.Join(s[1:], "\x1f")
+		started := time.Now()
+		withState(func() {
+			live.BuildStage = filepath.Base(s[0])
+			live.BuildStarted = started
+			live.BuildEstimate = st.BuildSeconds[key]
+		})
 		cmd := limitedCmd(ctx, dir, []string{"PYTHONDONTWRITEBYTECODE=1"}, s[0], s[1:]...)
 		out, err := runCaptured(cmd)
 		if log != nil {
@@ -334,6 +422,15 @@ func buildIn(ctx context.Context, p Project, dir string, full bool, log func(str
 		if err != nil {
 			return fmt.Errorf("%s failed: %v\n%s", filepath.Base(s[0]), err, tail(out, 1500))
 		}
+		withState(func() {
+			if st.BuildSeconds == nil {
+				st.BuildSeconds = map[string]float64{}
+			}
+			if len(st.BuildSeconds) > 512 {
+				st.BuildSeconds = map[string]float64{}
+			}
+			st.BuildSeconds[key] = time.Since(started).Seconds()
+		})
 	}
 	return nil
 }
@@ -492,11 +589,14 @@ func attempt(ctx context.Context, p Project, base *Report, t FnInfo) error {
 		for _, old := range st.Pieces {
 			if old.Project == p.ID && old.Unit == t.Unit && old.Function == t.Name && old.Status == "tricky" {
 				old.Status, old.Note, old.Match, old.Updated = "working", "", t.Match, time.Now()
+				old.StartMatch = t.Match
 				piece, reused = old, true
 				break
 			}
 		}
 		piece.Attempts = st.Tried[key]
+		piece.Improved = false
+		piece.RetryRequested = false
 		if !reused {
 			st.Pieces = append(st.Pieces, piece)
 		}
@@ -505,6 +605,19 @@ func attempt(ctx context.Context, p Project, base *Report, t FnInfo) error {
 	})
 	if err := resetSrc(p.ID); err != nil {
 		return err
+	}
+	fingerprint, err := treeFingerprint(desired(p.ID))
+	if err != nil {
+		return err
+	}
+	resume := ""
+	withState(func() { piece.BestMatch = 0 })
+	if d := loadDraft(p.ID, t, fingerprint); d != nil {
+		if err := restoreDraft(p.ID, d); err != nil {
+			return err
+		}
+		resume = fmt.Sprintf("\nThe working copy includes a saved draft independently checked at %.4f%%, versus the original %.4f%%. Improve this draft. It is NOT an accepted match; all normal checks still apply.\n", d.Match, t.Match)
+		withState(func() { piece.BestMatch = d.Match })
 	}
 	check := writeCheckScript(p, t)
 	c := getConfig()
@@ -517,7 +630,7 @@ func attempt(ctx context.Context, p Project, base *Report, t FnInfo) error {
 	model, why := chooseModel(c, t.Size, piece.Attempts, used)
 	withState(func() { piece.Model, piece.ModelReason = model, why })
 	setLive("working", "AI is working on: "+piece.Title)
-	res := runAI(ctx, src, buildPrompt(p, t, check), check, model, c.Provider, func(ln string) { liveLog(summarizeEvent(ln)) })
+	res := runAI(ctx, src, buildPrompt(p, t, check)+resume, check, model, c.Provider, func(ln string) { liveLog(summarizeEvent(ln)) })
 	withState(func() {
 		if res.WeeklyPct >= 0 {
 			st.WeeklyPct = res.WeeklyPct
@@ -559,6 +672,31 @@ func attempt(ctx context.Context, p Project, base *Report, t FnInfo) error {
 	}
 	ok, match, note, files, dels := verifyCandidate(ctx, p, base, t)
 	if !ok {
+		if files == nil {
+			// A changed size or regression elsewhere invalidates the candidate's
+			// apparent score. Do not advertise it as checked progress.
+			match = t.Match
+		}
+		if files != nil && match > t.Match {
+			if err := saveDraft(p.ID, t, fingerprint, match, files, dels); err != nil {
+				note += ". Could not save this draft for a later attempt."
+			} else {
+				improved, best := false, match
+				withState(func() {
+					if match > piece.BestMatch {
+						piece.Improved = true
+						piece.BestMatch = match
+						improved = true
+					}
+					best = piece.BestMatch
+				})
+				if improved {
+					note += ". Checked partial code saved locally for the next attempt; not counted as completed work."
+				} else {
+					note += fmt.Sprintf(". Kept your previously checked %.4f%% draft for the next attempt; this attempt did not improve it.", best)
+				}
+			}
+		}
 		empty := note == "The AI didn't change anything"
 		pause := recordEmptySession(empty)
 		if pause {
@@ -675,7 +813,7 @@ func verifyCandidate(ctx context.Context, p Project, base *Report, t FnInfo) (bo
 		return false, f.Match, "The overall match went down", nil, nil
 	}
 	if f.Match < 100 {
-		return false, f.Match, fmt.Sprintf("Got to %s; the AI tried and handed it back", pctText(f.Match)), nil, nil
+		return false, f.Match, fmt.Sprintf("Got to %s; the AI tried and handed it back", pctText(f.Match)), files, dels
 	}
 	// Whole file now matches? Mark it Matching in configure.py ourselves, but only if the full build
 	// (which links and checks the game's checksum) still passes.

@@ -24,6 +24,9 @@ var (
 )
 
 func main() {
+	if updateBootstrap() {
+		return
+	}
 	port := flag.Int("port", 6420, "local dashboard port")
 	listen := flag.String("listen", "127.0.0.1", "address to listen on (Docker uses 0.0.0.0)")
 	data := flag.String("data", "", "data folder (default: your user config folder)")
@@ -65,6 +68,12 @@ func main() {
 		return
 	}
 	loadConfig()
+	if message := recoverDesktopUpdate(); message != "" {
+		logf("update recovery: %s", message)
+		updateMu.Lock()
+		updateState.Recovery = message
+		updateMu.Unlock()
+	}
 	if v := os.Getenv("SPARECYCLES_WORKDIR"); v != "" && !getConfig().SetupDone {
 		withConfig(func(c *Config) { c.WorkDir = v })
 	}
@@ -107,6 +116,10 @@ func main() {
 		go func() { time.Sleep(400 * time.Millisecond); openAppWindow(url) }()
 	}
 	go func() { _ = http.Serve(ln, h) }()
+	confirmUpdateStartup()
+	if !*demo {
+		go checkDesktopUpdate()
+	}
 	if *noWindow || os.Getenv("SPARECYCLES_NO_TRAY") != "" {
 		select {}
 	}

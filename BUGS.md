@@ -1,5 +1,17 @@
 # Spare Cycles bugs
 
+## 2026-12-02: Imports, retries and update preparation
+- **Symptom:** Requested multi-game folder import, useful progress after repeated near-matches, measured build times, and in-app updates.
+- **Cause:** Confirmed: imports reused extraction paths, a cancelled/bad replacement could lose an existing copy, partial source was discarded, and no signed updater existed. Review also reproduced stale cached disk usage allowing sequential imports past the configured allowance.
+- **Fix:** Private staging with rollback, exact-hash checks, bounded archive readers, cancellable imports/tool downloads, explicit confined folder scans and recent mismatch details. Fresh storage accounting replaces cached import allowances. Keep independently checked partial drafts separate from accepted work; invalidate drafts when the baseline changes. Explicit retry never starts a shift or bypasses limits. Build stages use their own previous successful duration. Added signed update discovery, staging and separate-process restart/rollback with a local signing tool.
+- **Verified:** ⚠️ Go race tests, synthetic import/archive/confinement/cancellation/rollback tests, desktop/mobile browser checks, Docker browser24 and PWA19 checks, and Windows cross-compilation pass. Linux real-app update/restart and failed-start rollback preserve configuration. No real game contents used in these tests. Production signing and actual Windows replacement remain missing evidence.
+- **Watch for:** 7z requires installed 7-Zip (included in Docker); Linux native and packaged decoder fixtures pass. Encrypted/multipart/nested archives remain unsupported. Network-filesystem stalls and external extractor disk enforcement are not hard OS-level guarantees. New-console adapters must retain their verification gate; no unsupported games were enabled.
+
+## 2026-12-02: Oversized sign-in output could block updates
+- **Cause:** Scanner stopped at its line limit without closing the pipe or stopping the child; sign-in and its update activity reference could remain active indefinitely.
+- **Fix:** Bound line and retained-output sizes, close the reader, stop the child on scan failure, and retain the activity reference only until the child exits.
+- **Verified:** A fake CLI emits an oversized line and waits; race-tested regression proves sign-in exits with an error and releases the update gate. No live account or credentials used.
+
 ## 2026-12-02: Ambiguous paused pieces, repeated first-build text and invisible model defaults
 - **Symptom:** "Tricky, paused" while a shift continues, first-build text after completed attempts, unclear models and account usage.
 - **Cause:** Confirmed in code and owner screenshots: one generic `tricky` badge covered all unsuccessful attempts; `workOnce` repeats a hard-coded first-build label; provider commands omitted model flags; account quota was scaled against the reserve and labeled as game-only usage. Provider-process errors were not checked before candidate verification.

@@ -452,6 +452,15 @@ var (
 )
 
 func startLogin(provider string) error {
+	if !beginUpdateActivity() {
+		return fmt.Errorf("wait for the app update to finish before signing in")
+	}
+	started := false
+	defer func() {
+		if !started {
+			endUpdateActivity()
+		}
+	}()
 	loginMu.Lock()
 	defer loginMu.Unlock()
 	if login != nil && login.Running && login.cmd != nil {
@@ -473,23 +482,40 @@ func startLogin(provider string) error {
 	cmd.Stdout, cmd.Stderr = pw, pw
 	s := &LoginSession{Provider: provider, Running: true, stdin: in, cmd: cmd}
 	if err := cmd.Start(); err != nil {
+		if in != nil {
+			in.Close()
+		}
+		pr.Close()
+		pw.Close()
 		return err
 	}
+	started = true
 	login = s
 	go func() {
+		defer pr.Close()
 		sc := bufio.NewScanner(pr)
+		sc.Buffer(make([]byte, 4096), 256<<10)
 		for sc.Scan() {
 			ln := stripANSI(sc.Text())
 			loginMu.Lock()
 			s.Lines = append(s.Lines, ln)
+			if len(s.Lines) > 128 {
+				s.Lines = s.Lines[len(s.Lines)-128:]
+			}
 			if u := urlRe.FindString(ln); u != "" && s.URL == "" {
 				s.URL = u
 				go openBrowser(u)
 			}
 			loginMu.Unlock()
 		}
+		if sc.Err() != nil {
+			// A broken/oversized output stream must not leave a sign-in child
+			// holding the update gate forever while waiting for more input.
+			killTree(cmd)
+		}
 	}()
 	go func() {
+		defer endUpdateActivity()
 		err := cmd.Wait()
 		pw.Close()
 		loginMu.Lock()

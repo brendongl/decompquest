@@ -1,9 +1,29 @@
 package main
 
 import (
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
+
+func TestManualRetryQueuesWithoutStartingOrChangingLimits(t *testing.T) {
+	isolateShift(t)
+	p := &Piece{ID: "retry-test", Status: "tricky", Attempts: 20, Updated: time.Now()}
+	st.Pieces = []*Piece{p}
+	st.WeeklyPct, st.SpendWeek = 90, 5
+	r := httptest.NewRequest(http.MethodPost, "http://127.0.0.1/api/piece/retry", strings.NewReader(`{"id":"retry-test"}`))
+	r.Header.Set("X-SC", "1")
+	w := httptest.NewRecorder()
+	newMux().ServeHTTP(w, r)
+	if w.Code != 200 || !p.RetryRequested || retryCoolingDown(p, time.Now()) {
+		t.Fatalf("retry not queued: %d %s", w.Code, w.Body.String())
+	}
+	if getConfig().ShiftActive || st.WeeklyPct != 90 || st.SpendWeek != 5 || p.Attempts != 20 {
+		t.Fatal("retry bypassed shift/usage accounting")
+	}
+}
 
 func TestRetryCooldownExpiresInsteadOfPermanentSkip(t *testing.T) {
 	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)

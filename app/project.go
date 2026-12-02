@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/sha1"
 	_ "embed"
 	"encoding/hex"
@@ -161,7 +162,10 @@ func fileSHA1(p string) string {
 
 // ---------- the user's game file ----------
 
-func ensureDTK() (string, error) {
+func ensureDTK(ctx context.Context) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	if p := filepath.Join(toolsDir(), "bin", exe("dtk")); fileExists(p) {
 		return p, nil
 	}
@@ -174,12 +178,12 @@ func ensureDTK() (string, error) {
 	if runtime.GOOS == "windows" {
 		want += ".exe"
 	}
-	name, url, err := githubAsset("encounter/decomp-toolkit", func(n string) bool { return n == want })
+	name, url, err := githubAssetContext(ctx, "encounter/decomp-toolkit", func(n string) bool { return n == want })
 	if err != nil {
 		return "", err
 	}
 	dst := filepath.Join(toolsDir(), "bin", exe("dtk"))
-	if err := download(url, dst); err != nil {
+	if err := downloadContext(ctx, url, dst); err != nil {
 		return "", fmt.Errorf("%s: %v", name, err)
 	}
 	_ = os.Chmod(dst, 0o755)

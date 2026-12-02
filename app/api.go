@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -129,9 +128,14 @@ func newMux() http.Handler {
 		})
 	})
 	post("/api/provider/install", true, func(w http.ResponseWriter, r *http.Request) {
+		if !beginUpdateActivity() {
+			httpErr(w, 409, "Wait for the app update to finish before installing tools.")
+			return
+		}
 		var in struct{ Provider string }
 		_ = json.NewDecoder(r.Body).Decode(&in)
 		go func() {
+			defer endUpdateActivity()
 			switch in.Provider {
 			case "claude":
 				_ = installClaude()
@@ -153,6 +157,10 @@ func newMux() http.Handler {
 		writeJSON(w, map[string]bool{"ok": true})
 	})
 	post("/api/provider/code", true, func(w http.ResponseWriter, r *http.Request) {
+		if !updateStartAllowed() {
+			httpErr(w, 409, "Wait for the app update to finish before continuing sign-in.")
+			return
+		}
 		var in struct{ Code string }
 		_ = json.NewDecoder(r.Body).Decode(&in)
 		loginSendCode(in.Code)
@@ -177,6 +185,17 @@ func newMux() http.Handler {
 			}
 		}
 		var autoStart *bool
+		updateMu.Lock()
+		defer updateMu.Unlock()
+		changingWork := false
+		if raw, ok := patch["workDir"]; ok {
+			var requested string
+			changingWork = json.Unmarshal(raw, &requested) != nil || requested != getConfig().WorkDir
+		}
+		if updateState.Installing || (changingWork && updateActivities > 0) {
+			httpErr(w, 409, "Wait for the update, active work or file checks to finish before changing the work folder. Nothing was changed.")
+			return
+		}
 		withConfig(func(c *Config) {
 			b, _ := json.Marshal(c)
 			var cur map[string]json.RawMessage
@@ -207,10 +226,40 @@ func newMux() http.Handler {
 		}
 		writeJSON(w, getConfig().public())
 	})
+	registerUpdateRoutes(get, post)
+	registerQuotaRoutes(post)
 	post("/api/folder/pick", true, func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]string{"path": pickFolder(getConfig().WorkDir)})
 	})
+	post("/api/library/start", true, func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Path string `json:"path"`
+		}
+		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&in) != nil {
+			httpErr(w, 400, "Enter a folder path.")
+			return
+		}
+		if err := startLibrary(in.Path); err != nil {
+			httpErr(w, 400, err.Error())
+			return
+		}
+		writeJSON(w, libraryStatus())
+	})
+	post("/api/library/status", true, func(w http.ResponseWriter, r *http.Request) { writeJSON(w, libraryStatus()) })
+	post("/api/library/cancel", true, func(w http.ResponseWriter, r *http.Request) {
+		libraryMu.Lock()
+		if libraryCancel != nil {
+			libraryCancel()
+		}
+		libraryMu.Unlock()
+		writeJSON(w, libraryStatus())
+	})
 	post("/api/game/upload", true, func(w http.ResponseWriter, r *http.Request) {
+		if !beginUpdateActivity() {
+			httpErr(w, 409, "An update is being installed. Wait for DecompQuest to restart, then try again.")
+			return
+		}
+		defer endUpdateActivity()
 		id := r.URL.Query().Get("project")
 		name := filepath.Base(r.URL.Query().Get("name"))
 		p, ok := projectByID(id)
@@ -225,37 +274,43 @@ func newMux() http.Handler {
 		dir := projDir(p.ID)
 		_ = os.MkdirAll(dir, 0o755)
 		ext := strings.ToLower(filepath.Ext(name))
-		if !map[string]bool{".iso": true, ".rvz": true, ".ciso": true, ".gcm": true, ".gcz": true, ".wbfs": true, ".wia": true, ".nfs": true, ".dol": true}[ext] {
-			httpErr(w, 400, "DecompQuest cannot use this file type. If the game is inside a .zip or .7z archive, extract it first. Then choose an .iso, .rvz, .ciso, .gcm, .gcz, .wbfs, .wia, .nfs or .dol file.")
+		if !gameExtension(name) && !archiveExtension(name) {
+			httpErr(w, 400, "DecompQuest cannot use this file type. Choose a supported game image (.iso, .rvz, .ciso, .gcm, .gcz, .wbfs, .wia, .nfs or .dol), or a ZIP, RAR, 7z, TAR or gzip archive. Other archive formats need to be extracted first. Your original files were not changed.")
 			return
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, 20<<30)
-		dst := filepath.Join(dir, "upload"+ext)
-		f, err := os.Create(dst)
+		ext = importSuffix(name)
+		f, err := os.CreateTemp(dir, ".upload-*"+ext)
 		if err != nil {
 			httpErr(w, 500, "DecompQuest could not start saving the uploaded game. Check that the work folder has free space and allows writing, then try again. More detail: "+tail(err.Error(), 180))
 			return
 		}
-		_, err = io.Copy(f, r.Body)
-		f.Close()
+		dst := f.Name()
+		defer os.Remove(dst)
+		err = copyImport(r.Context(), f, r.Body, importBudget(dir))
+		if closeErr := f.Close(); err == nil {
+			err = closeErr
+		}
 		if err != nil {
 			httpErr(w, 500, "The game upload stopped before it finished. Keep this page open, check the connection to the DecompQuest computer, and choose the file again. More detail: "+tail(err.Error(), 180))
 			return
 		}
-		res := checkGameFile(p, dst)
+		res := checkGameFileContext(r.Context(), p, dst)
 		res.Name = name
 		_ = os.Remove(dst) // the extracted copy now lives in the project folder
-		withConfig(func(c *Config) {
-			found := false
-			for i := range c.Projects {
-				if c.Projects[i].ID == id {
-					c.Projects[i].GameOK, c.Projects[i].GameFile, found = res.OK, name, true
+		if res.OK {
+			withConfig(func(c *Config) {
+				found := false
+				for i := range c.Projects {
+					if c.Projects[i].ID == id {
+						c.Projects[i].GameOK, c.Projects[i].GameFile, found = res.OK, name, true
+					}
 				}
-			}
-			if !found {
-				c.Projects = append(c.Projects, ProjectChoice{ID: id, Enabled: true, GameOK: res.OK, GameFile: name})
-			}
-		})
+				if !found {
+					c.Projects = append(c.Projects, ProjectChoice{ID: id, Enabled: true, GameOK: res.OK, GameFile: name})
+				}
+			})
+		}
 		writeJSON(w, res)
 	})
 	post("/api/projects/select", true, func(w http.ResponseWriter, r *http.Request) {
@@ -300,6 +355,34 @@ func newMux() http.Handler {
 		}
 		stMu.Unlock()
 		writeJSON(w, map[string]bool{"ok": true})
+	})
+	post("/api/piece/retry", false, func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			ID string `json:"id"`
+		}
+		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&in) != nil {
+			httpErr(w, 400, "Choose a piece to retry.")
+			return
+		}
+		found := false
+		withState(func() {
+			for _, p := range st.Pieces {
+				if p.ID == in.ID && p.Status == "tricky" {
+					p.RetryRequested = true
+					found = true
+					break
+				}
+			}
+		})
+		if !found {
+			httpErr(w, 404, "That piece is no longer waiting for a retry. Refresh the dashboard.")
+			return
+		}
+		select {
+		case shiftWake <- struct{}{}:
+		default:
+		}
+		writeJSON(w, map[string]bool{"queued": true})
 	})
 	post("/api/shift", false, func(w http.ResponseWriter, r *http.Request) {
 		var in struct {

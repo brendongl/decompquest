@@ -41,7 +41,7 @@
 
 - [x] Saved 12/24-hour setting: migration, API, rendering and browser regression.
 - [x] Latest code activity: scanner metadata, refreshed catalogue, deterministic ranking, unknown dates.
-- [ ] ETA: measured file-copy estimate, honest unknown stages, build-stage measurement.
+- [x] ETA: measured file-copy estimate, honest unknown stages, separate build-stage measurement.
 - [x] Discord game presence: future roadmap only.
 - [ ] Folder libraries: explicit host roots, multiple selected games, cancellation and per-file results.
 - [ ] Archives: bounded extraction, traversal/symlink/encryption/multipart handling and format fixtures.
@@ -49,3 +49,11 @@
 - [ ] Docker update notice without Docker socket access.
 - [ ] Console adapters: inventory missing build/check support, implement and verify each independently.
 - [ ] Full regression, protected review/CI, release and delivery. No unsupported-platform claims.
+
+Local progress, not a release claim: folder scanning and ZIP/RAR/7z/TAR/gzip imports have
+synthetic/browser tests; Windows runtime and stalled-network evidence remain missing.
+Signed OTA core, preview discovery and local signing tooling have automated tests;
+Linux real-app replacement and rollback pass; production signing provisioning/publication
+and Windows restart/rollback remain pending. Installed 7-Zip is required outside Docker.
+Partial retry drafts and explicit retry preserve exact verification and usage limits.
+The 65 unfinished unsupported catalogue entries still need real adapter/build evidence.

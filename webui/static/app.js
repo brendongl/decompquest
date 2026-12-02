@@ -29,6 +29,8 @@ const STEPS = 6;
 async function refresh() {
   try { S = await api('api/state'); offline = false; } catch (e) { offline = true; render(); return; }
   window.SpareCyclesPWA?.observe(S);
+  if (modal === settingsModal) { try { W.update = await api('api/update'); } catch (e) { W.update = {message: e.message}; } }
+  if (step === 5 && S.canConfigure) { try { W.library = await api('api/library/status', {}); } catch (e) { W.err = e.message; } }
   render();
 }
 
@@ -260,7 +262,8 @@ function wFiles() {
   return `${stepsBar(5)}
   <h1>Add your copy of the games</h1><p class="sub">Projects can't share the game itself, so the AI compares its work against <b>your</b> copy. It stays on this computer and is never uploaded.</p>
   <div class="card drop" id="drop" data-act="choosefile"><div style="font-size:34px;margin-bottom:6px">⤓</div><h2>Drop game files here</h2><small>or click to browse · .iso .rvz .ciso .gcm .dol</small></div>
-  <input type="file" id="file" class="hidden" accept=".iso,.rvz,.ciso,.gcm,.gcz,.wbfs,.wia,.nfs,.dol">
+  <input type="file" id="file" class="hidden" accept=".iso,.rvz,.ciso,.gcm,.gcz,.wbfs,.wia,.nfs,.dol,.zip,.rar,.7z,.tar,.gz,.tgz">
+  <div class="card"><h2>Or scan a game folder</h2><small>Choose a folder on the computer running DecompQuest. Docker needs the folder mounted first. Subfolders are included; shortcuts and DecompQuest's work folder are skipped. Original files stay unchanged. Supports game images and ZIP, RAR, TAR or gzip archives. 7z also works when 7-Zip is installed (included in Docker). Extract password-protected, multi-part and nested archives first.</small><input id="library-path" placeholder="Full folder path" aria-label="Game library folder"><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button class="btn ghost" data-act="librarypick">Browse folders</button><button class="btn" data-act="libraryscan" ${W.library?.running ? 'disabled' : ''}>Scan folder</button>${W.library?.running ? '<button class="btn ghost" data-act="librarycancel">Cancel scan</button>' : ''}</div>${W.library ? `<p role="status">${esc(W.library.message || '')} · ${W.library.checked} files checked · ${W.library.matched} games matched${W.library.current ? ' · Checking ' + esc(W.library.current) : ''}</p>${W.library.problems?.length ? `<details><summary>Recent files that did not match</summary>${W.library.problems.map(p => `<p><b>${esc(p.file)} · ${esc(p.game)}</b><br><small>${esc(p.message)}</small></p>`).join('')}</details>` : ''}` : ''}</div>
   <div style="display:grid;gap:10px">${sel.map(row).join('')}</div>
   ${W.forceWizard ? foot('endwiz', 'Done →', true, !allOK) : foot('next', 'Next →', true, !allOK)}`;
 }
@@ -306,7 +309,7 @@ function wDone() {
   const full = S.remote.fullLink || link;
   return `<div style="display:flex;gap:34px;align-items:center;flex-wrap:wrap">
     <div style="flex:1;min-width:280px"><div>${LOGO(56)}</div><h1>You're on shift!</h1>
-    <p class="sub">Your AI will help ${esc(games.join(' and ') || 'your games')} whenever you're not using it. You can close this window, DecompQuest keeps running in the corner.</p>
+    <p class="sub">Your AI will help ${esc(games.join(' and ') || 'your games')} during shifts you start, even while you use your computer. You can close this window; DecompQuest keeps working until you pause it or reach your limits.</p>
     <div class="card" style="padding:14px"><small>Your dashboard</small><div class="mono" style="font-size:17px;margin:6px 0 10px;color:var(--acc);word-break:break-all">${esc(link.replace(/^https?:\/\//, ''))}</div>
     <div class="row"><button class="btn sm" style="padding:9px 16px;font-size:14px" data-act="opendash">Open dashboard</button><button class="btn ghost sm" style="padding:9px 16px;font-size:14px" data-act="copy" data-v="${esc(full)}">Copy link</button></div></div></div>
     <div class="card qr">${qrSVG(full)}<b>Scan with your phone</b><br><small style="color:#666">to check in from anywhere</small></div></div>`;
@@ -318,7 +321,7 @@ const pct = (v, d = 2) => (v >= 0 ? '+' : '') + (+v).toFixed(d) + '%';
 function statusPill(p) {
   if (p.status === 'tricky') {
     const paused = /Paused|Interrupted|usage mid-way/i.test(p.note || '');
-    const cooling = p.attempts >= 2 && !/session failed/i.test(p.note || '') && Date.now() < new Date(p.updated).getTime() + 6 * 3600000;
+    const cooling = !p.retryRequested && !p.improved && p.attempts >= 2 && !/session failed/i.test(p.note || '') && Date.now() < new Date(p.updated).getTime() + 6 * 3600000;
     return `<span class="pill pink">${paused ? 'Attempt interrupted' : cooling ? 'Resting · will revisit' : 'No match yet'}</span>`;
   }
   return {
@@ -333,7 +336,7 @@ function pieceNote(p, gameName) {
   if (p.status === 'sent') return `Will add +${g}% to ${esc(gameName)} once the team says yes`;
   if (p.status === 'ready') return `Matches 100% · adds +${g}% when the team accepts it`;
   if (p.status === 'working') return `Matches ${mtext(p.match)}% · adds +${g}% when perfect`;
-  return esc(p.note || '') + (p.attempts ? ` · ${p.attempts} AI sessions` : '') + ` · Started at ${mtext(p.startMatch ?? p.match)}% before our work` + (p.status === 'tricky' && !/Paused|Interrupted|usage mid-way/i.test(p.note || '') ? ' · Not completed. After two sessions, other pieces get a turn; this one becomes eligible again after six hours while a shift is running.' : '');
+  return esc(p.note || '') + (p.attempts ? ` · ${p.attempts} AI sessions` : '') + ` · Started at ${mtext(p.startMatch ?? p.match)}% before our work` + (p.bestMatch ? ` · Best saved draft ${mtext(p.bestMatch)}%` : '') + (p.status === 'tricky' && !/Paused|Interrupted|usage mid-way/i.test(p.note || '') ? (p.improved ? ' · Improved: eligible to continue this shift.' : ' · Not completed. After two sessions, other pieces get a turn; this one becomes eligible again after six hours while a shift is running.') : '');
 }
 function ago(t) {
   const s = (Date.now() - new Date(t)) / 1000;
@@ -343,9 +346,10 @@ function ago(t) {
 }
 function taskCard(p) {
   const proj = S.projects.find(x => x.id === p.project) || { game: p.project };
-  const m = p.status === 'working' ? p.match : (p.status === 'tricky' || p.status === 'declined' ? p.match : 100);
+  const m = p.status === 'tricky' ? Math.max(p.match, p.bestMatch || 0) : p.status === 'working' || p.status === 'declined' ? p.match : 100;
   return `<div class="card" style="padding:14px 16px"><div class="task-top"><div style="font-size:22px">${esc(p.emoji || '🧩')}</div>
     <div style="flex:1;min-width:0"><div class="t">${esc(p.title)}</div><small>${esc(proj.game)}</small></div>${statusPill(p)}</div>
+    ${p.status === 'tricky' && S.canControl ? `<button class="btn ghost sm" data-act="retrypiece" data-id="${esc(p.id)}" ${p.retryRequested ? 'disabled' : ''}>${p.retryRequested ? 'Queued for an active shift' : 'Retry without waiting'}</button><small>Does not start a paused shift or bypass your usage limits.</small>` : ''}
     <div style="display:flex;gap:10px;align-items:center;margin-top:10px"><div class="bar" style="flex:1"><b style="width:${Math.max(2, Math.min(100, m))}%"></b></div>
     <span class="mono" style="font-size:13px;min-width:40px;text-align:right">${mtext(m)}%</span></div>
     <div style="font-size:12px;color:var(--mute);margin-top:6px">${pieceNote(p, proj.game)}${safeUrl(p.prUrl) ? ` · <a href="${esc(safeUrl(p.prUrl))}" target="_blank" rel="noopener">view</a>` : ''}</div>${p.modelReason ? `<small>Model requested: ${esc(p.model || 'CLI default')} · ${esc(p.modelReason)}</small>` : ''}</div>`;
@@ -362,6 +366,11 @@ function liveInfo() {
     sub = L.mode === 'verifying' ? 'Double-checking the work with a clean rebuild of the game.' : 'Your AI is writing code and checking it against your copy of the game, piece by piece.';
   } else if (L.mode === 'setup') { dot = ''; label = 'On shift'; title = L.reason; sub = 'Preparing this project. Time remaining is not available yet.'; }
   else { dot = 'wait'; label = 'On shift · waiting'; title = L.reason || 'Waiting'; sub = 'It will carry on by itself as soon as it can.'; }
+  if (sh.active && L.buildStage) {
+    const elapsed = Math.max(0, Math.floor((Date.now() - new Date(L.buildStarted)) / 1000));
+    const remaining = Math.ceil((L.buildEstimate || 0) - elapsed);
+    sub = `${L.buildStage === 'python' || L.buildStage === 'python.exe' ? 'Configuring build' : 'Building and checking'} · ${elapsed}s elapsed. ` + (remaining > 0 ? `About ${remaining}s remaining for this stage, based on its previous successful run. Estimates can change.` : L.buildEstimate > 0 ? 'Taking longer than the previous run; still working. Updated estimate unavailable.' : 'First timed run of this stage; measuring its duration for future estimates.');
+  }
   const since = sh.start ? formatClock(sh.start) : '';
   return { title, sub, dot, label, since, cur };
 }
@@ -475,6 +484,8 @@ function phone(I, U, myTop, top, pieces, shiftBtn) {
 const REMOTE_MODES = [['relay', 'DecompQuest link (recommended)'], ['tunnel', 'Cloudflare quick tunnel'], ['off', 'Off (this network only)']];
 function settingsModal() {
   const c = S.config, rm = typed.s_remoteMode || c.remoteMode;
+  const update = W.update || {message: 'Open Settings to check update availability.'};
+  const quota = W.quota?.provider === c.provider ? W.quota : null;
   const remoteModes = c.relayUrl ? REMOTE_MODES : REMOTE_MODES.filter(([v]) => v !== 'relay');
   const ps = window.SpareCyclesPWA?.status() || { notifications: 'Unavailable', enabled: false, canInstall: false };
   return `<div class="modal-bg" data-act="closemodal"><div class="card modal" style="padding:26px">
@@ -495,6 +506,8 @@ function settingsModal() {
       <button class="btn ghost sm" data-act="installpwa">${ps.canInstall ? 'Install app' : 'How to install'}</button>
       <button class="btn ghost sm" data-act="${ps.enabled ? 'disablenotify' : 'enablenotify'}">${ps.enabled ? 'Turn off' : 'Enable notifications'}</button></span></div>
       <small id="pwaStatus" style="display:block;margin-top:8px">Notifications: ${esc(ps.notifications)}</small></div>
+    <div class="card" style="margin-top:14px;padding:14px"><b>Software updates</b><p role="status">${esc(update.message)}${update.available ? ' · ' + esc(update.version) : ''}</p>${update.recovery ? `<p role="alert">${esc(update.recovery)}</p>` : ''}<div class="row"><button class="btn ghost sm" data-act="checkupdate" ${update.checking || update.installing ? 'disabled' : ''}>${update.checking ? 'Checking…' : 'Check for updates'}</button>${update.available && !update.docker && !S.isRemote ? `<button class="btn sm" data-act="installupdate" ${S.shift.active || update.installing ? 'disabled' : ''}>${update.installing ? 'Installing…' : 'Install and restart'}</button>` : ''}</div><small>Install only while paused. Signed downloads are checked before replacement. Docker updates use your Docker manager.</small></div>
+    <div class="card" style="margin-top:14px;padding:14px"><b>Account usage</b><p><small>${c.provider === 'codex' ? 'Ask your installed Codex app for the account limits it reports. No AI task is started, and no login is changed.' : 'Claude usage is shown when its CLI reports it. API spending is tracked by this app. A missing reading means unknown, not unlimited.'}</small></p>${c.provider === 'codex' ? `<button class="btn ghost sm" data-act="refreshquota" ${W.quotaBusy ? 'disabled' : ''}>${W.quotaBusy ? 'Checking usage…' : 'Refresh account usage'}</button>` : ''}${quota ? `<small style="display:block;margin-top:8px">Checked ${esc(ago(quota.observedAt))} · Codex account limits across Codex apps</small>${quota.windows.map(w => `<p><b>${esc(w.bucket)} · ${w.windowDurationMins === 10080 ? 'weekly' : esc(w.windowDurationMins) + '-minute'} allowance</b><br>${Math.max(0,100-w.usedPercent).toFixed(0)}% remaining${w.resetsAt ? ' · resets ' + esc(new Date(w.resetsAt*1000).toLocaleDateString()) + ' ' + esc(formatClock(new Date(w.resetsAt*1000))) : ''}</p>`).join('')}` : ''}</div>
     <small style="display:block;margin-top:10px">Link status: ${esc(S.remote.status)} · Limits ${esc(S.machine.method)} · v${esc(S.version)}</small>
     <div class="foot"><button class="btn ghost" data-act="quit">Quit DecompQuest</button><div class="row"><button class="btn ghost" data-act="closemodal">Cancel</button><button class="btn" data-act="savesettings">Save</button></div></div>
   </div></div>`;
@@ -601,6 +614,9 @@ document.addEventListener('click', async e => {
       case 'toggleproj': { const id = el.dataset.id; W.selected.has(id) ? W.selected.delete(id) : W.selected.add(id); render(); break; }
       case 'savegames': await api('api/projects/select', { ids: [...W.selected] }); await refresh(); step = 5; render(); break;
       case 'choosefile': pendingFileFor = el.dataset.id || null; $('#file').click(); break;
+      case 'librarypick': { const r = await api('api/folder/pick', {}); if (r.path) {typed['library-path'] = r.path; render();} break; }
+      case 'libraryscan': W.library = await api('api/library/start', {path: $('#library-path').value}); render(); break;
+      case 'librarycancel': W.library = await api('api/library/cancel', {}); render(); break;
       case 'handin': if (S.config.handIn !== el.dataset.v) await setCfg({ handIn: el.dataset.v }); break;
       case 'ghstart': e.stopPropagation(); W.ghErr = ''; try { await api('api/github/start', {}); pollGitHub(); } catch (err) { W.ghErr = err.message; } await loadStepData(); break;
       case 'stats': await setCfg({ statsOptIn: !S.config.statsOptIn }); break;
@@ -611,9 +627,13 @@ document.addEventListener('click', async e => {
         el.textContent = ok ? 'Copied ✓' : 'Select and copy the link'; break; }
       case 'pause': await api('api/shift', { action: 'stop' }); await refresh(); break;
       case 'start': await api('api/shift', { action: 'start' }); await refresh(); break;
+      case 'retrypiece': await api('api/piece/retry',{id:el.dataset.id}); await refresh(); break;
       case 'gametoggle': await api('api/project/toggle', { id: el.dataset.id, enabled: el.dataset.on === '1' }); await refresh(); break;
       case 'tab': tab = el.dataset.t; render(); break;
       case 'settings': for (const k in typed) if (k.startsWith('s_')) delete typed[k]; modal = settingsModal; render(); break;
+      case 'checkupdate': await api('api/update/check', {}); await refresh(); break;
+      case 'refreshquota': W.quotaBusy = true; render(); try { W.quota = await api('api/usage/refresh', {}); await refresh(); } finally { W.quotaBusy = false; render(); } break;
+      case 'installupdate': if (confirm('Pause is required. Install the signed update and restart DecompQuest now? Your saved settings and work will stay.')) { const r = await api('api/update/install', {}); W.update = {installing:true,message:r.message}; render(); } break;
       case 'schedule': modal = scheduleModal; render(); break;
       case 'share': modal = shareModal; render(); break;
       case 'installpwa': { const r = await window.SpareCyclesPWA.install(); alert(r.message); render(); break; }
