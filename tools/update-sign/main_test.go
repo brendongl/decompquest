@@ -3,14 +3,19 @@ package main
 import (
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/x509"
 	"encoding/base64"
+	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
+	"github.com/sparecycles/sparecycles/internal/releasemeta"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 )
@@ -115,30 +120,61 @@ func TestSignActualGoBinary(t *testing.T) {
 	}
 	repo, keyPath, key := signingFixture(t)
 	root := t.TempDir()
-	src := filepath.Join(root, "main.go")
-	binary := filepath.Join(root, "DecompQuest-test")
+	src := filepath.Join(repo, "main.go")
+	appBinary := filepath.Join(root, "DecompQuest-test")
 	if runtime.GOOS == "windows" {
-		binary += ".exe"
+		appBinary += ".exe"
 	}
 	code := "package main\nimport \"fmt\"\nvar updatePublicKey,updateSequence,version string\nfunc main(){fmt.Println(updatePublicKey,updateSequence,version)}\n"
 	os.WriteFile(src, []byte(code), 0600)
 	pub := base64.StdEncoding.EncodeToString(key.Public().(ed25519.PublicKey))
-	cmd := exec.Command("go", "build", "-buildvcs=false", "-ldflags", "-X main.updatePublicKey="+pub+" -X main.updateSequence=3 -X main.version=1.0.0", "-o", binary, src)
+	for _, args := range [][]string{{"init"}, {"add", "."}, {"-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-m", "fixture"}} {
+		c := exec.Command("git", args...)
+		c.Dir = repo
+		if out, err := c.CombinedOutput(); err != nil {
+			t.Fatalf("git fixture: %s %v", out, err)
+		}
+	}
+	cmd := exec.Command("go", "build", "-trimpath", "-buildvcs=true", "-ldflags", "-X main.updatePublicKey="+pub+" -X main.updateSequence=3 -X main.version=1.0.0", "-o", appBinary, ".")
+	cmd.Dir = repo
 	if output, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("build fixture: %v %s", err, output)
 	}
-	if err := verifyBuild(binary, runtime.GOOS, runtime.GOARCH, "v1.0.0", 3, pub); err != nil {
+	if err := verifyBuild(appBinary, runtime.GOOS, runtime.GOARCH, "v1.0.0", 3, pub); err == nil {
+		t.Fatal("missing trailer accepted")
+	}
+	c := exec.Command("git", "rev-parse", "HEAD")
+	c.Dir = repo
+	revision, err := c.Output()
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := verifyBuild(binary, runtime.GOOS, runtime.GOARCH, "v1.0.0", 4, pub); err == nil {
+	raw, _ := os.ReadFile(appBinary)
+	digest := sha256.Sum256(raw)
+	meta, _ := json.Marshal(releasemeta.Metadata{Schema: 1, RawSHA256: hex.EncodeToString(digest[:]), PublicKey: pub, Sequence: 3, Version: "1.0.0", OS: runtime.GOOS, Arch: runtime.GOARCH, VCSRevision: strings.TrimSpace(string(revision))})
+	frame := make([]byte, 4)
+	binary.BigEndian.PutUint32(frame, uint32(len(meta)))
+	wrapped := append(append(append(raw, meta...), frame...), []byte(releasemeta.Footer)...)
+	if err := os.WriteFile(appBinary, wrapped, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := verifyBuild(appBinary, runtime.GOOS, runtime.GOARCH, "v1.0.0", 3, pub); err != nil {
+		t.Fatal(err)
+	}
+	if err := verifyBuild(appBinary, runtime.GOOS, runtime.GOARCH, "v1.0.0", 4, pub); err == nil {
 		t.Fatal("wrong sequence accepted")
 	}
 	out := filepath.Join(root, "update-manifest.json")
-	args := []string{"--key", keyPath, "--repo-root", repo, "--version", "v1.0.0", "--sequence", "3", "--expires", time.Now().Add(time.Hour).UTC().Format(time.RFC3339), "--asset", runtime.GOOS + "/" + runtime.GOARCH + "=" + binary, "--out", out}
+	args := []string{"--key", keyPath, "--repo-root", repo, "--version", "v1.0.0", "--sequence", "3", "--expires", time.Now().Add(time.Hour).UTC().Format(time.RFC3339), "--asset", runtime.GOOS + "/" + runtime.GOARCH + "=" + appBinary, "--out", out}
 	if err := run(args); err != nil {
 		t.Fatal(err)
 	}
 	if err := run(args); err == nil {
 		t.Fatal("existing manifest overwritten")
+	}
+	wrapped[100] ^= 1
+	os.WriteFile(appBinary, wrapped, 0700)
+	if err := verifyBuild(appBinary, runtime.GOOS, runtime.GOARCH, "v1.0.0", 3, pub); err == nil {
+		t.Fatal("raw tampering accepted")
 	}
 }

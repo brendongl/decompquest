@@ -3,6 +3,7 @@ import base64
 import hashlib
 import importlib.util
 import json
+import struct
 from pathlib import Path
 import tempfile
 import unittest
@@ -37,6 +38,7 @@ class ReleasePackagingTests(unittest.TestCase):
             self.assertIn("main.updateSequence=9", flags)
             self.assertIn("main.updatePublicKey=" + KEY, flags)
             self.assertIn("main.previewBuild=true", flags)
+            self.assertIn("main.releaseMetadataRequired=true", flags)
             self.assertEqual("-H=windowsgui" in flags, goos == "windows")
             self.assertEqual((env["GOOS"], env["GOARCH"], env["CGO_ENABLED"]), (goos, arch, "0"))
             self.assertEqual(env["GOPROXY"], "off")
@@ -87,8 +89,20 @@ class ReleasePackagingTests(unittest.TestCase):
             self.assertFalse(manifest["published"])
             self.assertEqual(len(manifest["assets"]), 3)
             self.assertNotIn(str(root), json.dumps(manifest))
-            digest = hashlib.sha256(b"synthetic executable").hexdigest()
-            self.assertTrue(all(a["sha256"] == digest for a in manifest["assets"]))
+            for asset in manifest["assets"]:
+                payload = (output / asset['name']).read_bytes()
+                self.assertEqual(asset['sha256'], hashlib.sha256(payload).hexdigest())
+                self.assertTrue(payload.endswith(release.METADATA_FOOTER))
+                end = len(payload) - len(release.METADATA_FOOTER) - 4
+                size = struct.unpack('>I', payload[end:end+4])[0]
+                metadata = json.loads(payload[end-size:end])
+                self.assertEqual(metadata['rawSHA256'], hashlib.sha256(b'synthetic executable').hexdigest())
+                self.assertEqual(metadata['vcsRevision'], head)
+                self.assertEqual(metadata['sequence'], 9)
+                self.assertEqual(metadata['publicKey'], KEY)
+                self.assertEqual(metadata['os'], asset['os'])
+                with self.assertRaisesRegex(ValueError, 'already contains'):
+                    release.append_metadata(output / asset['name'], 'v1.2.3', 9, KEY, asset['os'], asset['arch'], head)
             self.assertEqual(len((output / "SHA256SUMS").read_text().splitlines()), 3)
 
 

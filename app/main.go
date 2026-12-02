@@ -24,6 +24,10 @@ var (
 )
 
 func main() {
+	if err := validateReleaseMetadata(); err != nil {
+		fatalBox("DecompQuest could not verify this download: " + err.Error())
+		os.Exit(1)
+	}
 	if updateBootstrap() {
 		return
 	}

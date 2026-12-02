@@ -6,7 +6,6 @@ import (
 	"crypto/ed25519"
 	"crypto/sha256"
 	"crypto/x509"
-	"debug/buildinfo"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -14,13 +13,13 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/sparecycles/sparecycles/internal/releasemeta"
 	"io"
 	"os"
 	"path/filepath"
 	"regexp"
 	"runtime"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -208,38 +207,12 @@ func makeManifest(version string, sequence uint64, expires time.Time, inputs []s
 	return m, nil
 }
 func verifyBuild(path, goos, arch, version string, sequence uint64, publicKey string) error {
-	b, err := buildinfo.ReadFile(path)
+	m, err := releasemeta.Read(path)
 	if err != nil {
-		return errors.New("asset is not a readable Go executable")
+		return err
 	}
-	s := map[string]string{}
-	for _, v := range b.Settings {
-		s[v.Key] = v.Value
-	}
-	if s["GOOS"] != goos || s["GOARCH"] != arch || s["vcs.modified"] == "true" {
-		return errors.New("asset platform differs from its label, or it was built from a dirty checkout")
-	}
-	flags := strings.Fields(s["-ldflags"])
-	for _, want := range []string{"main.updatePublicKey=" + publicKey, "main.updateSequence=" + strconv.FormatUint(sequence, 10)} {
-		found := false
-		for i, word := range flags {
-			if word == want && i > 0 && flags[i-1] == "-X" {
-				found = true
-			}
-		}
-		if !found {
-			return errors.New("binary lacks the expected compiled OTA public key or release sequence")
-		}
-	}
-	want := "main.version=" + strings.TrimPrefix(version, "v")
-	found := false
-	for i, word := range flags {
-		if word == want && i > 0 && flags[i-1] == "-X" {
-			found = true
-		}
-	}
-	if !found {
-		return errors.New("binary version does not match the release tag")
+	if m.OS != goos || m.Arch != arch || m.PublicKey != publicKey || m.Sequence != sequence || m.Version != strings.TrimPrefix(version, "v") {
+		return errors.New("release metadata does not match requested platform, key, sequence or version")
 	}
 	return nil
 }

@@ -11,6 +11,7 @@ import json
 import os
 from pathlib import Path
 import re
+import struct
 import subprocess
 import tempfile
 
@@ -18,6 +19,7 @@ PLATFORMS = (("linux", "amd64", "DecompQuest-linux-x64"),
              ("linux", "arm64", "DecompQuest-linux-arm64"),
              ("windows", "amd64", "DecompQuest-windows-x64-experimental.exe"))
 VERSION = re.compile(r"v[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?\Z")
+METADATA_FOOTER = b"DQRELEASEMETA01!"
 
 
 def validate(version, sequence, public_key):
@@ -69,7 +71,8 @@ def build_command(version, sequence, public_key, goos, arch, output):
     for value in (f"main.version={version[1:]}", "main.previewBuild=true",
                   "main.registryURL=https://raw.githubusercontent.com/brendongl/decompquest/main/registry/projects.json",
                   "main.projectHome=https://github.com/brendongl/decompquest",
-                  f"main.updatePublicKey={public_key}", f"main.updateSequence={sequence}"):
+                  f"main.updatePublicKey={public_key}", f"main.updateSequence={sequence}",
+                  "main.releaseMetadataRequired=true"):
         flags.extend(("-X", value))
     command = ["go", "build", "-mod=readonly", "-buildvcs=true", "-trimpath", "-ldflags", " ".join(flags), "-o", str(output), "./app"]
     environment = {"GOOS": goos, "GOARCH": arch, "CGO_ENABLED": "0", "GOTOOLCHAIN": "local",
@@ -84,6 +87,25 @@ def artifact_record(path, goos, arch):
             digest.update(block)
     return {"name": path.name, "os": goos, "arch": arch,
             "sha256": digest.hexdigest(), "size": path.stat().st_size}
+
+
+def append_metadata(path, version, sequence, public_key, goos, arch, head):
+    """Consistency record, not independent provenance; signatures cover it too."""
+    record = artifact_record(path, goos, arch)
+    with path.open("rb") as source:
+        source.seek(max(0, record["size"] - len(METADATA_FOOTER)))
+        if source.read() == METADATA_FOOTER:
+            raise ValueError("executable already contains release metadata")
+    metadata = {"schema": 1, "rawSHA256": record["sha256"], "publicKey": public_key,
+                "sequence": sequence, "version": version[1:], "os": goos, "arch": arch,
+                "vcsRevision": head}
+    encoded = json.dumps(metadata, separators=(",", ":"), sort_keys=True).encode("utf-8")
+    if not 0 < len(encoded) <= 4096:
+        raise ValueError("release metadata exceeds its bounded size")
+    with path.open("ab") as output:
+        output.write(encoded + struct.pack(">I", len(encoded)) + METADATA_FOOTER)
+        output.flush()
+        os.fsync(output.fileno())
 
 
 def package(repo, output, version, sequence, public_key):
@@ -108,6 +130,7 @@ def package(repo, output, version, sequence, public_key):
             info = subprocess.check_output(["go", "version", "-m", str(path)], text=True)
             if f"vcs.revision={head}" not in info or "vcs.modified=false" not in info:
                 raise ValueError("compiled binary lacks exact clean-source provenance")
+            append_metadata(path, version, sequence, public_key, goos, arch, head)
             artifacts.append(artifact_record(path, goos, arch))
         if clean_head(source) != head:
             raise ValueError("build modified its source snapshot")

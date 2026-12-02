@@ -1,5 +1,23 @@
 # Signed desktop updates: maintainer release procedure
 
+## Trimmed release metadata
+
+Go omits linker flags from build information with `-trimpath`. The reviewed
+packager appends raw executable + UTF-8 JSON (1–4096 bytes) + four-byte big-endian
+JSON length + exact 16-byte footer `DQRELEASEMETA01!` before signing. Fields:
+`schema` (1), `rawSHA256`, `publicKey`, `sequence`, `version` (without leading v),
+`os`, `arch`, `vcsRevision`.
+
+The signer requires this trailer, checks raw executable digest, platform, clean
+Go VCS metadata and revision, and requested key/sequence/version. Release builds
+set `main.releaseMetadataRequired=true`; startup checks metadata against compiled
+settings before helpers or app startup. Development builds may omit a trailer,
+but validate it when present. The signature covers the entire final binary.
+
+This proves packaging consistency, **not independent source provenance**. The
+reviewed build and signing process remains trusted; metadata alone cannot prove
+that binary instructions implement reviewed source.
+
 The updater is **fail-closed until a public trust key is compiled into a release**.
 Adding an update button does not provision signing or prove Windows replacement.
 The current release workflow does not produce signed manifests or inject this key.
