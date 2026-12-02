@@ -53,12 +53,28 @@ func Read(path string) (Metadata, error) {
 		return m, err
 	}
 	defer f.Close()
+	snapshot, err := io.ReadAll(io.LimitReader(f, (128<<20)+1))
+	if err != nil || int64(len(snapshot)) != info.Size() {
+		return m, bad
+	}
+	return ReadBytes(snapshot)
+}
+
+// ReadBytes validates only this snapshot; it never reopens a mutable path.
+func ReadBytes(snapshot []byte) (Metadata, error) {
+	var m Metadata
+	bad := errors.New("release metadata is missing, invalid, or does not match the executable")
+	size := int64(len(snapshot))
+	if size < 21 || size > 128<<20 {
+		return m, bad
+	}
+	f := bytes.NewReader(snapshot)
 	tail := make([]byte, 20)
-	if _, err := f.ReadAt(tail, info.Size()-20); err != nil || string(tail[4:]) != Footer {
+	if _, err := f.ReadAt(tail, size-20); err != nil || string(tail[4:]) != Footer {
 		return m, bad
 	}
 	n := int64(binary.BigEndian.Uint32(tail[:4]))
-	rawSize := info.Size() - 20 - n
+	rawSize := size - 20 - n
 	if n < 1 || n > 4096 || rawSize < 1 {
 		return m, bad
 	}
@@ -73,10 +89,11 @@ func Read(path string) (Metadata, error) {
 		return m, bad
 	}
 	seen := map[string]bool{}
+	allowed := map[string]bool{"schema": true, "rawSHA256": true, "publicKey": true, "sequence": true, "version": true, "os": true, "arch": true, "vcsRevision": true}
 	for dec.More() {
 		token, err := dec.Token()
 		name, ok := token.(string)
-		if err != nil || !ok || seen[name] {
+		if err != nil || !ok || seen[name] || !allowed[name] {
 			return m, bad
 		}
 		seen[name] = true
@@ -105,7 +122,7 @@ func Read(path string) (Metadata, error) {
 			return m, bad
 		}
 	}
-	bi, err := buildinfo.ReadFile(path)
+	bi, err := buildinfo.Read(f)
 	if err != nil {
 		return m, bad
 	}

@@ -16,7 +16,12 @@ but validate it when present. The signature covers the entire final binary.
 
 This proves packaging consistency, **not independent source provenance**. The
 reviewed build and signing process remains trusted; metadata alone cannot prove
-that binary instructions implement reviewed source.
+that binary instructions implement reviewed source or contain the declared linker
+values. The real app checks those values at startup; a mismatched build can still
+be signed but will refuse to start. Test the packaged native binary before signing
+and retain platform runtime testing as a separate release gate. The signer verifies
+and hashes one bounded byte snapshot, so a concurrent path replacement cannot
+change which bytes the signature describes.
 
 The updater is **fail-closed until a public trust key is compiled into a release**.
 Adding an update button does not provision signing or prove Windows replacement.
@@ -96,7 +101,7 @@ The date above is an example, not an automatically renewed policy. Choose a
 future expiry deliberately; an expired manifest is rejected and cannot update
 users until a fresh signed manifest is released. The tool refuses overwriting an
 existing output, keys inside the repository, symlink assets, invalid platforms,
-dirty-build metadata, and binaries lacking the expected public key, sequence or
+dirty-build metadata, and trailers lacking the expected public key, sequence or
 version. It hashes the actual bytes and checks Go build metadata. This is not a
 replacement for source review or tests.
 

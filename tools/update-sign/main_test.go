@@ -63,6 +63,30 @@ func TestPrivateKeyNeverInsideRepository(t *testing.T) {
 		}
 	}
 }
+
+func TestManifestHashesVerifiedSnapshotDespiteReplacement(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "app")
+	original := []byte("verified executable")
+	if err := os.WriteFile(path, original, 0600); err != nil {
+		t.Fatal(err)
+	}
+	verify := func(snapshot []byte, _, _ string) error {
+		if string(snapshot) != string(original) {
+			t.Fatal("wrong verification bytes")
+		}
+		// Replace with different bytes of the exact same size during verification.
+		replacement := []byte(strings.Repeat("x", len(original)))
+		return os.WriteFile(path, replacement, 0600)
+	}
+	m, err := makeManifest("v1", 1, time.Now().Add(time.Hour), []string{"linux/amd64=" + path}, verify)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := sha256.Sum256(original)
+	if m.Assets[0].SHA256 != hex.EncodeToString(want[:]) {
+		t.Fatal("signed unverified replacement")
+	}
+}
 func TestManifestDeterministicAndSigned(t *testing.T) {
 	_, _, key := signingFixture(t)
 	root := t.TempDir()
@@ -71,7 +95,7 @@ func TestManifestDeterministicAndSigned(t *testing.T) {
 	os.WriteFile(a, []byte("linux"), 0600)
 	os.WriteFile(b, []byte("windows"), 0600)
 	expires := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
-	verify := func(string, string, string) error { return nil }
+	verify := func([]byte, string, string) error { return nil }
 	m1, err := makeManifest("v1.0.0", 3, expires, []string{"windows/amd64=" + b, "linux/amd64=" + a}, verify)
 	if err != nil {
 		t.Fatal(err)
@@ -103,7 +127,7 @@ func TestRejectAssetSymlinkAndDuplicate(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, "app")
 	os.WriteFile(path, []byte("a"), 0600)
-	verify := func(string, string, string) error { return nil }
+	verify := func([]byte, string, string) error { return nil }
 	if _, err := makeManifest("v1.0.0", 1, time.Now(), []string{"linux/amd64=" + path, "linux/amd64=" + path}, verify); err == nil {
 		t.Fatal("duplicate accepted")
 	}
@@ -160,6 +184,13 @@ func TestSignActualGoBinary(t *testing.T) {
 	}
 	if err := verifyBuild(appBinary, runtime.GOOS, runtime.GOARCH, "v1.0.0", 3, pub); err != nil {
 		t.Fatal(err)
+	}
+	mixed := []byte(strings.Replace(string(meta), `"schema":`, `"Schema":`, 1))
+	mixedFrame := make([]byte, 4)
+	binary.BigEndian.PutUint32(mixedFrame, uint32(len(mixed)))
+	mixedBinary := append(append(append(append([]byte{}, raw...), mixed...), mixedFrame...), []byte(releasemeta.Footer)...)
+	if _, err := releasemeta.ReadBytes(mixedBinary); err == nil {
+		t.Fatal("mixed-case field accepted")
 	}
 	if err := verifyBuild(appBinary, runtime.GOOS, runtime.GOARCH, "v1.0.0", 4, pub); err == nil {
 		t.Fatal("wrong sequence accepted")

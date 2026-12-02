@@ -86,7 +86,9 @@ func run(args []string) error {
 		return err
 	}
 	pub := base64.StdEncoding.EncodeToString(key.Public().(ed25519.PublicKey))
-	m, err := makeManifest(*version, *sequence, exp.UTC(), inputs, func(path, goos, arch string) error { return verifyBuild(path, goos, arch, *version, *sequence, pub) })
+	m, err := makeManifest(*version, *sequence, exp.UTC(), inputs, func(snapshot []byte, goos, arch string) error {
+		return verifyBuildBytes(snapshot, goos, arch, *version, *sequence, pub)
+	})
 	if err != nil {
 		return err
 	}
@@ -162,7 +164,7 @@ func readSigningKey(path, repo string) (ed25519.PrivateKey, error) {
 	return key, nil
 }
 
-func makeManifest(version string, sequence uint64, expires time.Time, inputs []string, verify func(string, string, string) error) (manifest, error) {
+func makeManifest(version string, sequence uint64, expires time.Time, inputs []string, verify func([]byte, string, string) error) (manifest, error) {
 	m := manifest{Version: version, Sequence: sequence, Expires: expires}
 	seen := map[string]bool{}
 	names := map[string]bool{}
@@ -188,26 +190,34 @@ func makeManifest(version string, sequence uint64, expires time.Time, inputs []s
 		if err != nil || !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > 128<<20 {
 			return m, errors.New("asset must be a regular raw binary between one byte and 128MiB")
 		}
-		if err := verify(path, goos, arch); err != nil {
-			return m, err
-		}
 		f, err := os.Open(path)
 		if err != nil {
 			return m, err
 		}
-		h := sha256.New()
-		n, err := io.Copy(h, io.LimitReader(f, (128<<20)+1))
+		snapshot, err := io.ReadAll(io.LimitReader(f, (128<<20)+1))
 		f.Close()
-		if err != nil || n != info.Size() {
+		n := int64(len(snapshot))
+		if err != nil || n != info.Size() || n > 128<<20 {
 			return m, errors.New("asset changed while it was being signed; rebuild and retry")
 		}
-		m.Assets = append(m.Assets, asset{goos, arch, "https://github.com/brendongl/decompquest/releases/download/" + version + "/" + name, hex.EncodeToString(h.Sum(nil)), n})
+		if err := verify(snapshot, goos, arch); err != nil {
+			return m, err
+		}
+		h := sha256.Sum256(snapshot)
+		m.Assets = append(m.Assets, asset{goos, arch, "https://github.com/brendongl/decompquest/releases/download/" + version + "/" + name, hex.EncodeToString(h[:]), n})
 	}
 	sort.Slice(m.Assets, func(i, j int) bool { return m.Assets[i].OS+"/"+m.Assets[i].Arch < m.Assets[j].OS+"/"+m.Assets[j].Arch })
 	return m, nil
 }
 func verifyBuild(path, goos, arch, version string, sequence uint64, publicKey string) error {
 	m, err := releasemeta.Read(path)
+	return verifyMetadata(m, err, goos, arch, version, sequence, publicKey)
+}
+func verifyBuildBytes(snapshot []byte, goos, arch, version string, sequence uint64, publicKey string) error {
+	m, err := releasemeta.ReadBytes(snapshot)
+	return verifyMetadata(m, err, goos, arch, version, sequence, publicKey)
+}
+func verifyMetadata(m releasemeta.Metadata, err error, goos, arch, version string, sequence uint64, publicKey string) error {
 	if err != nil {
 		return err
 	}
