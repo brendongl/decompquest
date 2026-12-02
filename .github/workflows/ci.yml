@@ -70,6 +70,10 @@ jobs:
           python -m playwright install --with-deps chromium
       - name: Test installable PWA, notifications and offline mode
         run: python tools/pwa_test.py
+      - name: Test setup navigation and file-check stages
+        run: |
+          go build -o /tmp/decompquest-setup-test ./app
+          python tools/setup_test.py --app-bin /tmp/decompquest-setup-test
 
   docker:
     name: Docker build

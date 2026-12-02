@@ -1,0 +1,125 @@
+#!/usr/bin/env python3
+"""Real embedded UI regression checks; fake only XHR timing for slow-disc states.
+
+Runs the app in demo mode with fresh storage: no AI, game files or credentials.
+"""
+import argparse
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+
+from playwright.sync_api import sync_playwright
+from pwa_test import free_port, wait_for_app
+
+
+def main():
+    args = argparse.ArgumentParser()
+    args.add_argument("--app-bin", required=True)
+    opts = args.parse_args()
+    with tempfile.TemporaryDirectory(prefix="decompquest-setup-") as folder:
+        data = Path(folder)
+        (data / "config.json").write_text(json.dumps({
+            "setupDone": True, "shiftActive": True, "idleMinutes": 30,
+            "workDir": str(data / "work"), "remoteMode": "off",
+        }))
+        port = free_port()
+        base = f"http://127.0.0.1:{port}/"
+        proc = subprocess.Popen([str(Path(opts.app_bin).resolve()), "--data", folder,
+                                 "--port", str(port), "--no-window", "--demo"],
+                                env={**os.environ, "SPARECYCLES_NO_TRAY": "1"},
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        try:
+            wait_for_app(base, proc)
+            with sync_playwright() as p:
+                browser = p.chromium.launch()
+                try:
+                    for width, height in [(900, 820), (390, 844)]:
+                        page = browser.new_page(viewport={"width": width, "height": height})
+                        errors = []
+                        page.on("pageerror", lambda err: errors.append(str(err)))
+                        page.goto(base, wait_until="networkidle")
+                        initial = page.evaluate("S.config")
+                        assert initial["idleMinutes"] == 0
+                        assert not initial["shiftActive"], "Opening the app must leave shifts paused"
+                        page.evaluate("async () => { await api('api/shift', {action:'start'}); await refresh(); }")
+                        assert page.evaluate("S.shift.active")
+                        page.evaluate("async () => { await api('api/config', {shiftActive:false, idleMinutes:30}); await refresh(); }")
+                        assert page.evaluate("S.shift.active && S.config.idleMinutes === 0")
+                        page.evaluate("async () => { await api('api/shift', {action:'stop'}); await refresh(); }")
+                        assert not page.evaluate("S.shift.active")
+                        page.evaluate("W.forceWizard = true; W.selected = new Set(); step = 4; render()")
+                        nav = page.locator('[data-act="savegames"]')
+                        assert nav.is_disabled(), "Continue must require a selection"
+                        page.locator('[data-act="toggleproj"]').first.click()
+                        assert nav.is_enabled()
+                        for fraction in [0, 0.5, 1]:
+                            page.evaluate("f => window.scrollTo(0, (document.body.scrollHeight-innerHeight)*f)", fraction)
+                            box = nav.bounding_box()
+                            assert box and 0 <= box["x"] and box["x"] + box["width"] <= width
+                            assert 0 <= box["y"] and box["y"] + box["height"] <= height, "Continue is off screen"
+                        page.locator('[data-act="toggleproj"]').first.click()
+                        assert nav.is_disabled(), "Removing last selection must disable Continue"
+                        page.locator('[data-act="toggleproj"]').first.click()
+                        nav.click()
+                        page.wait_for_selector("#file", state="attached")
+                        assert page.locator("h1").inner_text() == "Add your copy of the games"
+                        print(f"PASS {width}px: Continue enabled on selection and reachable at top/middle/bottom")
+
+                        # Explicit transport fixture: browser upload progress is not disc-verification progress.
+                        page.evaluate("""() => {
+                            window.RealXHR = XMLHttpRequest;
+                            window.XMLHttpRequest = class {
+                                constructor() { this.upload = {}; window.testXHR = this; }
+                                open() {} setRequestHeader() {} send() {}
+                            };
+                        }""")
+                        page.locator("#file").set_input_files({"name": "fixture.dol", "mimeType": "application/octet-stream", "buffer": b"synthetic test"})
+                        page.evaluate("testXHR.upload.onprogress({lengthComputable:true, loaded:100, total:100})")
+                        assert "Copying file… 99%" in page.locator("#app").inner_text()
+                        assert "100%" not in page.locator("#app").inner_text()
+                        page.evaluate("testXHR.upload.onload()")
+                        page.wait_for_timeout(3300)  # exercises the real periodic state refresh/render
+                        assert "Checking disc…" in page.locator("#app").inner_text()
+                        assert "No result is known yet" in page.locator("#app").inner_text()
+                        assert "100%" not in page.locator("#app").inner_text()
+                        page.evaluate("""async () => {
+                            testXHR.responseText = JSON.stringify({ok:false, title:'Wrong version', message:'Test mismatch; choose the required revision.'});
+                            await testXHR.onload();
+                            window.XMLHttpRequest = RealXHR;
+                        }""")
+                        assert "Wrong version" in page.locator("#app").inner_text()
+                        assert "Checking disc…" not in page.locator("#app").inner_text()
+                        # Render a verified success state separately from the rejection path.
+                        page.evaluate("""() => {
+                            const game = S.projects.find(p => p.selected);
+                            game.gameOk = true; W.games[game.id] = {busy:false}; render();
+                        }""")
+                        assert "Correct version" in page.locator("#app").inner_text()
+                        page.evaluate("S.projects.find(p => p.selected).gameOk = false; render()")
+                        # Exercise the actual upload/check endpoint with a synthetic, invalid DOL.
+                        page.locator("#file").set_input_files({"name": "invalid.dol", "mimeType": "application/octet-stream", "buffer": b"not a real game"})
+                        page.wait_for_function("Object.values(W.games).every(g => !g.busy) && Object.values(W.games).some(g => g.name === 'invalid.dol')")
+                        assert page.locator(".game-error").is_visible()
+                        assert "Correct version" not in page.locator("#app").inner_text()
+                        assert "100%" not in page.locator("#app").inner_text()
+                        print(f"PASS {width}px: transfer/check stages and real invalid-file rejection")
+                        page.evaluate("W.forceWizard = false; modal = settingsModal; render()")
+                        assert page.locator("#s_idleMinutes").count() == 0
+                        assert "Only when you press Start" in page.locator(".modal").inner_text()
+                        assert not errors, errors
+                        page.close()
+                finally:
+                    browser.close()
+        finally:
+            proc.terminate()
+            try:
+                proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+
+
+if __name__ == "__main__":
+    main()

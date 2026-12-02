@@ -166,6 +166,7 @@ func newMux() http.Handler {
 		}
 		delete(patch, "installId")
 		delete(patch, "linkSecret")
+		delete(patch, "shiftActive") // shift changes go through the Start/Pause endpoint
 		var autoStart *bool
 		withConfig(func(c *Config) {
 			b, _ := json.Marshal(c)
@@ -177,6 +178,7 @@ func newMux() http.Handler {
 			nb, _ := json.Marshal(cur)
 			var nc Config
 			if json.Unmarshal(nb, &nc) == nil {
+				nc.IdleMinutes = 0 // legacy clients cannot re-enable idle gating
 				nc.CPUPct = clamp(nc.CPUPct, 5, 100)
 				nc.RAMPct = clamp(nc.RAMPct, 5, 90)
 				nc.ReservePct = clamp(nc.ReservePct, 0, 95)

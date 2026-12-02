@@ -39,6 +39,10 @@ button.pill{cursor:pointer}
 
 /* ---------- wizard (app window) ---------- */
 .wiz{max-width:818px;margin:0 auto;padding:34px 40px 30px}
+.wiz-games{padding-bottom:130px}
+.game-nav{position:fixed;z-index:10;bottom:0;left:50%;transform:translateX(-50%);width:min(818px,100%);padding:12px 20px max(12px,env(safe-area-inset-bottom));background:var(--bg);border-top:1px solid var(--line);box-shadow:0 -8px 24px #0003}
+.game-nav .foot{margin:0;gap:12px}
+.check-explanation{display:block;margin-top:12px;line-height:1.5}
 .steps{display:flex;gap:6px;margin-bottom:26px}.steps i{flex:1;height:5px;border-radius:3px;background:var(--line)}.steps i.on{background:var(--acc)}
 .kv{display:flex;justify-content:space-between;font-size:14px;margin-bottom:8px;gap:10px}
 .kv b{font-weight:700}

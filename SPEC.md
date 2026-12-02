@@ -32,8 +32,9 @@ watches simple progress on a web dashboard from their PC or phone. No technical 
 4. **Shift timer.** Done when: each shift can be set to 1 h, 3 h, 5 h, a custom time, or "until I pause,
    turn off the PC or run out of usage", from the wizard and the dashboard, which shows the time left.
    Optional "start automatically when the PC starts".
-5. **Leftover only.** Done when: work starts only after the user has been idle for N minutes (default 30),
-   pauses when they use their AI, stops at the "keep for myself" reserve (default 25% of the week) and
+5. **Manual shifts, with limits.** Done when: work starts when the user presses Start, even while using
+   the computer or their AI. Pause stops it. Opening/restarting the app leaves it paused, including older
+   installs with a saved idle setting. Stops at the "keep for myself" reserve (default 25% of the week) and
    waits for the weekly reset when the limit message appears.
 6. **Pick games.** Done when: the wizard lists projects from a public list (game, console, % rebuilt,
    "Welcomes AI"/"AI-assisted" badge, GitHub link). The list is built by a scanner that only includes repos
@@ -82,7 +83,7 @@ watches simple progress on a web dashboard from their PC or phone. No technical 
 - Submit a piece that isn't a verified 100% match, or flood a project (max 1 open PR per project per user,
   respect each project's claim/contribution rules).
 - Read, copy or send the user's AI login tokens; only the official CLI handles them.
-- Use the AI past the user's reserve, or while they're using it; spend past an API key's money cap.
+- Use the AI past the user's reserve or without an explicitly started shift; spend past an API key's money cap.
 - Use more CPU, RAM or disk than the user allowed, or work outside the folder they chose.
 - Send any data when stats are off; never send chats, files, names or IPs as stats.
 - Touch anything outside its own app folder and chosen work folder, or need admin rights.
@@ -169,7 +170,43 @@ public GitHub repository as its live queue.
 - [NEEDS ANSWER] Where the shared relay + bot live long term (domain, server, GitHub bot account and a
   GitHub OAuth app for sign-in). Until then I test on this box only.
 
+## Proposed next stage: folder libraries, archives and updates (awaiting approval)
+
+### What & why
+Find all selected games in folders chosen by the user, including compressed copies, and update the
+installed desktop app without repeatedly visiting GitHub. These features are not yet implemented.
+
+### Must do
+1. **Choose folders:** scan only explicit folders on the computer running DecompQuest, including accessible
+   network shares. Show candidates, per-game matches/mismatches, progress and Cancel; retain manual file picking.
+2. **Recognise contents:** identify supported disc formats by their contents and verify the exact project
+   checksum, not just filenames. A wrong revision must never count as a match. Handle multiple selected games.
+3. **Compressed libraries:** support a documented, tested list starting with ZIP, 7z, RAR and common tar/compression
+   containers, plus supported compressed disc images. Extract only required candidates into bounded temporary
+   storage; never alter originals. Clearly explain encrypted, incomplete multipart or unsupported archives.
+   "All compressed formats" is a goal, not a claim until a format has passed tests.
+4. **Desktop OTA:** automatically check for an update; offer Install and restart inside the app. Verify a
+   signed release manifest and binary checksum, preserve settings and work, install only while paused, and
+   recover to the previous executable if replacement/startup fails. No silent restart during work.
+5. **Docker:** show an update notice and published image version; container replacement stays with the
+   user's Docker manager. The app must not gain access to the Docker host socket.
+
+### Must never
+- Scan unrelated folders, follow links outside the chosen roots, upload game files, trust archive filenames
+  as filesystem paths, run archive contents, or allow unbounded decompression/disk usage.
+- Install unsigned/unverified updates, execute arbitrary download URLs, require administrator access,
+  delete user data, or claim an untested platform/update path works.
+
+### Assumptions
+- Update checks are automatic; installation/restart needs one click. Current users need one more manual
+  installation to receive the updater. Windows update replacement and rollback need dedicated tests.
+- Scan roots refer to the app's host: a Docker user must mount the library first. Browser folder uploads
+  from a different computer are a separate workflow, not silently treated as server paths.
+
 ## Changelog
+- 2026-12-02: owner requested manual Start/Pause instead of idle detection; keep all usage/resource limits.
+  Game selection needs a permanently reachable Continue control. File-transfer completion is not verification:
+  show Copying (below 100%), then elapsed Checking, then the real correct/wrong-version result.
 - 2026-11-30: added the public one-page explainer: approved visual language, concrete work-loop explanation,
   honest preview limits and roadmap, no tracking or data collection, deployed from reviewed public source.
 - 2026-11-30: agreed the autonomous public-maintenance control plane: contributor contract, required hosted CI,

@@ -64,11 +64,12 @@ type Live struct {
 }
 
 var (
-	stMu     sync.Mutex
-	st       State
-	live     Live
-	shCtx    context.Context
-	shCancel context.CancelFunc
+	stMu      sync.Mutex
+	st        State
+	live      Live
+	shCtx     context.Context
+	shCancel  context.CancelFunc
+	shiftWake = make(chan struct{}, 1)
 )
 
 func loadState() {
@@ -144,6 +145,10 @@ func startShift(hours float64) {
 		}
 	})
 	logf("shift started (%v h)", hours)
+	select {
+	case shiftWake <- struct{}{}:
+	default:
+	}
 }
 
 func stopShift(reason string) {
@@ -163,7 +168,10 @@ func stopShift(reason string) {
 func scheduler() {
 	for {
 		tick()
-		time.Sleep(15 * time.Second)
+		select {
+		case <-shiftWake:
+		case <-time.After(15 * time.Second):
+		}
 	}
 }
 
@@ -192,14 +200,6 @@ func canWork() string {
 	if c.Provider == "api" && c.MoneyCap > 0 && spend >= c.MoneyCap {
 		return fmt.Sprintf("Spent this week's $%.2f cap", c.MoneyCap)
 	}
-	if c.IdleMinutes > 0 {
-		if idle, ok := userIdle(); ok && idle < time.Duration(c.IdleMinutes)*time.Minute {
-			return fmt.Sprintf("Waiting until you've been away for %d min", c.IdleMinutes)
-		}
-		if c.Provider != "api" && userAIActiveWithin(time.Duration(c.IdleMinutes)*time.Minute, c.WorkDir) {
-			return "You're using your AI, so it's paused"
-		}
-	}
 	if free := freeGBAt(c.WorkDir); free >= 0 && free < 5 {
 		return "Drive almost full, paused"
 	}
@@ -210,7 +210,7 @@ func canWork() string {
 }
 
 // stopReason re-checks, while an attempt is running, the limits that must interrupt it right away.
-// (Mouse/keyboard activity alone does not interrupt a running piece; using your own AI does.)
+// Computer/AI activity is not a gate: the user controls Start and Pause.
 func stopReason() string {
 	c := getConfig()
 	if !c.ShiftActive {
@@ -225,9 +225,6 @@ func stopReason() string {
 	}
 	if c.Provider == "api" && c.MoneyCap > 0 && spend >= c.MoneyCap {
 		return "Money cap reached"
-	}
-	if c.IdleMinutes > 0 && c.Provider != "api" && userAIActiveWithin(2*time.Minute, c.WorkDir) {
-		return "You're using your AI, so it's paused"
 	}
 	if free := freeGBAt(c.WorkDir); free >= 0 && free < 3 {
 		return "Drive almost full, paused"

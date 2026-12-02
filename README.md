@@ -44,8 +44,8 @@ request. Submission will be enabled only after that path has been tested end to 
 
 ## Your AI comes first
 
-- Starts only after you've been away from the computer for a while (default 30 min).
-- Pauses when you use Claude Code or Codex yourself.
+- Starts when you press Start, even while you are using your computer.
+- Pause whenever you want. Opening the app or restarting your computer leaves the shift paused.
 - Keeps a share of your week untouched (default 25%) and stops there.
 - With an API key: hard weekly money cap.
 
