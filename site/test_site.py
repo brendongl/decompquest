@@ -48,6 +48,11 @@ def main() -> None:
     parser = PageParser()
     parser.feed(text)
 
+    assert 'https://brendongl.github.io/decompquest/' in text
+    assert 'https://github.com/brendongl/decompquest' in text
+    assert 'brendongl.github.io/spare-cycles' not in text
+    assert 'github.com/brendongl/spare-cycles' not in text
+
     assert parser.title.strip() == "DecompQuest — leftover AI time for game preservation"
     assert {"main", "how", "preview", "roadmap", "questions"} <= parser.ids
     assert not parser.external_scripts, parser.external_scripts

@@ -5,7 +5,9 @@ _Updated: 2026-11-30 · Status: public website live; Docker/Linux preview beta; 
 Formerly Spare Cycles. The owner approved the DecompQuest name and DQ Match concept 3 on
 2026-12-02. Roll out the visible name and artwork to GitHub, website, PWA, native downloads
 and Docker without losing configuration, work, login state or compatibility with existing URLs.
-Keep the legacy repository/package URLs, data directories, environment variables, app ID,
+The owner subsequently approved renaming the GitHub repository to `decompquest` and moving
+the website to `/decompquest/`. Preserve repository history, issues, releases and branch protections.
+Keep the legacy package URLs, data directories, environment variables, app ID,
 autostart keys and module path stable in this branding-only release. No diagnostics or
 submission behavior changes are included. New release downloads use the DecompQuest prefix.
 Gamers who pay for Claude or ChatGPT usually have usage left at the end of the week. Spare Cycles is a free,
