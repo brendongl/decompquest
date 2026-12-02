@@ -77,7 +77,7 @@ func relayLoop(h http.Handler) {
 		preq.Header.Set("X-SC-Secret", c.LinkSecret)
 		resp, err := client.Do(preq)
 		if err != nil {
-			setRemote("Phone link offline: Spare Cycles cannot reach the link server. The computer dashboard still works. Check the internet connection; it will keep trying automatically.")
+			setRemote("Phone link offline: DecompQuest cannot reach the link server. The computer dashboard still works. Check the internet connection; it will keep trying automatically.")
 			time.Sleep(15 * time.Second)
 			continue
 		}
@@ -89,7 +89,7 @@ func relayLoop(h http.Handler) {
 		if resp.StatusCode != 200 {
 			b, _ := io.ReadAll(resp.Body)
 			resp.Body.Close()
-			setRemote("Phone link offline: the link server rejected the connection. The computer dashboard still works. Spare Cycles will try again automatically. More detail: " + tail(strings.TrimSpace(string(b)), 160))
+			setRemote("Phone link offline: the link server rejected the connection. The computer dashboard still works. DecompQuest will try again automatically. More detail: " + tail(strings.TrimSpace(string(b)), 160))
 			time.Sleep(30 * time.Second)
 			continue
 		}
@@ -146,7 +146,7 @@ func tunnelLoop(port int) {
 		}
 		bin, err := ensureCloudflared()
 		if err != nil {
-			setRemote("Phone link offline: Spare Cycles could not set up the tunnel tool. Check the internet connection and free disk space; it will try again. More detail: " + tail(err.Error(), 160))
+			setRemote("Phone link offline: DecompQuest could not set up the tunnel tool. Check the internet connection and free disk space; it will try again. More detail: " + tail(err.Error(), 160))
 			time.Sleep(time.Minute)
 			continue
 		}
@@ -155,7 +155,7 @@ func tunnelLoop(port int) {
 		prepareCmdOS(cmd)
 		pr, _ := cmd.StderrPipe()
 		if err := cmd.Start(); err != nil {
-			setRemote("Phone link offline: the tunnel could not start. The computer dashboard still works. Spare Cycles will try again in one minute. More detail: " + tail(err.Error(), 160))
+			setRemote("Phone link offline: the tunnel could not start. The computer dashboard still works. DecompQuest will try again in one minute. More detail: " + tail(err.Error(), 160))
 			time.Sleep(time.Minute)
 			continue
 		}

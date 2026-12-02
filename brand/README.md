@@ -1,4 +1,8 @@
-# Spare Cycles logo kit
+# Historical Spare Cycles logo kit
+
+**Superseded:** use [DecompQuest identity guide](DECOMPQUEST.md). The files in this
+folder now contain the approved DQ Match artwork, including legacy filename aliases.
+The description below records the retired SC design, not the current files.
 
 The approved SC data-fragment mark: a blue **S**, violet **C** and orange roof with
 three departing blocks. The blocks represent small pieces of game code being

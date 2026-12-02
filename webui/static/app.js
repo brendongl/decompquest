@@ -1,4 +1,4 @@
-/* Spare Cycles UI: setup wizard + dashboard (desktop + phone). Plain JS, relative URLs so it also works
+/* DecompQuest UI: setup wizard + dashboard (desktop + phone). Plain JS, relative URLs so it also works
    behind the relay at /s/<code>/. */
 'use strict';
 const $ = (s, el = document) => el.querySelector(s);
@@ -12,9 +12,9 @@ async function api(path, body) {
   const opt = body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-SC': '1' }, body: JSON.stringify(body) };
   let r;
   try { r = await fetch(path, opt); }
-  catch (err) { throw new Error('Spare Cycles could not reach the service running on this computer. Check that it is still running and that this device is connected to the same network, then try again.'); }
+  catch (err) { throw new Error('DecompQuest could not reach the service running on this computer. Check that it is still running and that this device is connected to the same network, then try again.'); }
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.error || `Spare Cycles could not finish that action. Reload the page and try again. The service returned error ${r.status}.`);
+  if (!r.ok) throw new Error(j.error || `DecompQuest could not finish that action. Reload the page and try again. The service returned error ${r.status}.`);
   return j;
 }
 
@@ -37,10 +37,10 @@ const typed = {};
 document.addEventListener('input', e => { const t = e.target; if (t.id && t.type !== 'range' && t.type !== 'file') typed[t.id] = t.value; });
 function html() {
   let page = '';
-  if (!S && offline) page = `<div class="wiz"><div style="margin-bottom:6px">${LOGO(56)}</div><h1>Spare Cycles is offline</h1><p class="sub">This page is saved on your device, but it cannot reach Spare Cycles on the computer. Make sure the computer is on and Spare Cycles is running. This page will reconnect by itself.</p></div>`;
+  if (!S && offline) page = `<div class="wiz"><div style="margin-bottom:6px">${LOGO(56)}</div><h1>DecompQuest is offline</h1><p class="sub">This page is saved on your device, but it cannot reach DecompQuest on the computer. Make sure the computer is on and DecompQuest is running. This page will reconnect by itself.</p></div>`;
   else if (S && ((!S.config.setupDone && !S.isRemote) || W.showDone || W.forceWizard)) page = wizard();
   else if (S) page = `${offline ? '<div class="offline">Connection lost · trying again automatically…</div>' : ''}${dashboard()}${modal ? modal() : ''}`;
-  const problem = W.err ? `<div class="app-error" role="alert"><div><b>Spare Cycles could not finish that action</b><p>${esc(W.err)}</p></div><button class="btn ghost sm" data-act="dismiss-error">Dismiss</button></div>` : '';
+  const problem = W.err ? `<div class="app-error" role="alert"><div><b>DecompQuest could not finish that action</b><p>${esc(W.err)}</p></div><button class="btn ghost sm" data-act="dismiss-error">Dismiss</button></div>` : '';
   return problem + page;
 }
 function render() {
@@ -72,7 +72,7 @@ function wWelcome() {
   return `${stepsBar(1)}
   <div style="margin-bottom:6px">${LOGO(56)}</div>
   <h1>Hey gamer 👋</h1>
-  <p class="sub">You pay for an AI and probably have usage left at the end of the week. Spare Cycles spends that leftover on
+  <p class="sub">You pay for an AI and probably have usage left at the end of the week. DecompQuest spends that leftover on
   open-source projects that are rebuilding the code of classic games, so they can be preserved and run anywhere.</p>
   <div class="grid3">
     <div class="card"><div style="font-size:26px">🔌</div><h2 style="margin:8px 0 6px;font-size:17px">Connect your AI</h2><small>Claude, ChatGPT or an API key</small></div>
@@ -125,7 +125,7 @@ function wAI() {
     <div style="display:flex;align-items:center;gap:12px"><div style="font-size:20px">🔑</div><div style="flex:1;font-size:13.3333px"><b style="font-size:16px">Use an API key instead</b> <small style="font-size:13.3333px">· OpenRouter, Anthropic, OpenAI, Google, DeepSeek or any OpenAI-compatible service</small></div>${api ? '<span class="pill ok">Selected</span>' : ''}</div>
     ${api ? apiForm(c) : ''}
   </div>
-  <div class="card" style="margin-top:18px"><h2 style="margin-bottom:6px">Only use what's left over</h2><p style="color:var(--mute);font-size:14px;margin-bottom:14px">Spare Cycles pauses itself so your own chats always come first.</p>
+  <div class="card" style="margin-top:18px"><h2 style="margin-bottom:6px">Only use what's left over</h2><p style="color:var(--mute);font-size:14px;margin-bottom:14px">DecompQuest pauses itself so your own chats always come first.</p>
     <div class="kv"><span>Start when I haven't used it for</span><button class="mono" style="font-weight:700" data-act="idle" title="Click to change">${c.idleMinutes ? c.idleMinutes + ' min' : 'right away'}</button></div>
     ${api ? `<div class="kv"><span>Weekly spending cap</span><b class="mono" style="color:var(--acc)">$${(+c.moneyCap).toFixed(2)}</b></div>` : `
     <div class="kv"><span>Always keep for myself</span><b class="mono" id="lv-reserve" style="color:var(--acc)">${c.reservePct}% of my week</b></div>
@@ -143,7 +143,7 @@ function apiForm(c) {
     <div><label class="lbl">API key</label><input id="apiKey" class="field mono ${c.apiKey ? 'has' : ''}" type="password" placeholder="${c.apiKey ? esc(c.apiKey) : 'paste your key'}"></div>
     <div><label class="lbl">Weekly money cap (USD)</label><input id="moneyCap" class="field mono" type="number" min="1" step="1" value="${c.moneyCap}"></div>
     ${c.apiVendor === 'custom' ? `<div style="grid-column:1/-1"><label class="lbl">Base URL</label><input id="apiBase" class="field" value="${esc(c.apiBase)}" placeholder="https://…/v1"></div>` : ''}
-  </div><small style="display:block;margin-top:10px">Your key stays on this computer. Spare Cycles stops when the cap is reached.</small>`;
+  </div><small style="display:block;margin-top:10px">Your key stays on this computer. DecompQuest stops when the cap is reached.</small>`;
 }
 
 const TIMERS = [[1, '1 hour'], [3, '3 hours'], [5, '5 hours'], [0, 'Until I stop it']];
@@ -155,7 +155,7 @@ function wComputer() {
   const maxDisk = drive ? Math.max(10, Math.min(500, drive.freeGB - 5)) : 200;
   const custom = !TIMERS.some(([h]) => h === c.shiftHours);
   return `${stepsBar(3)}
-  <h1>Your computer, your limits</h1><p class="sub">The games are rebuilt on your computer. Choose how much of it Spare Cycles may use. It never goes over.</p>
+  <h1>Your computer, your limits</h1><p class="sub">The games are rebuilt on your computer. Choose how much of it DecompQuest may use. It never goes over.</p>
   <div class="grid3">
     <div class="card"><small>Processor</small><div class="stat mono">${H.cores} cores</div></div>
     <div class="card"><small>Memory</small><div class="stat mono">${H.ramGB ? H.ramGB.toFixed(0) : '…'} GB</div></div>
@@ -214,7 +214,7 @@ function wGames() {
   <div style="display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap;align-items:center">${consoles.map(cn => `<button class="pill ${W.filter === cn ? 'ok' : ''}" data-act="filter" data-c="${esc(cn)}">${esc(cn)}</button>`).join('')}
     <span style="flex:1"></span><input id="search" class="pill" style="border:none;outline:none;width:76px;font-size:12px" placeholder="🔎 Search" value="${esc(W.search)}"></div>
   <div style="display:grid;gap:10px">${shown.map(projRow).join('') || '<div class="card"><small>No games match.</small></div>'}</div>
-  <p style="color:var(--mute);font-size:13px;margin-top:12px">Bar = how much of the game is rebuilt so far. Every unavailable game now says exactly what Spare Cycles still needs.</p>
+  <p style="color:var(--mute);font-size:13px;margin-top:12px">Bar = how much of the game is rebuilt so far. Every unavailable game now says exactly what DecompQuest still needs.</p>
   ${foot('savegames', n ? `Next: ${n} game${n > 1 ? 's' : ''} →` : 'Pick at least one', true, !n)}`;
 }
 
@@ -247,7 +247,7 @@ function wHandIn() {
   if (S.handInDisabled) return `${stepsBar(6)}
   <h1>Preview: your work stays here</h1><p class="sub">This preview can build and independently verify matching code, but it cannot send anything to a game project yet.</p>
   <div class="card" style="padding:20px"><div style="font-size:30px;margin-bottom:8px">🛡️</div><h2>Nothing is uploaded</h2>
-    <p style="color:var(--mute);font-size:14px;margin-top:8px;line-height:1.5">Verified pieces are saved in your Spare Cycles work folder. A future release will add reviewed GitHub hand-in after that path has been tested end to end.</p></div>
+    <p style="color:var(--mute);font-size:14px;margin-top:8px;line-height:1.5">Verified pieces are saved in your DecompQuest work folder. A future release will add reviewed GitHub hand-in after that path has been tested end to end.</p></div>
   ${foot('finish', 'Start my preview shift 🌙', true, false)}`;
   const gh = W.github || {};
   const flow = gh.flow || {};
@@ -261,7 +261,7 @@ function wHandIn() {
     <div class="card click ${c.handIn === 'github' ? 'sel' : ''}" style="flex:1" data-act="handin" data-v="github"><div style="font-size:28px;margin-bottom:8px">🐙</div><h2>Under my GitHub name</h2>
       <p style="color:var(--mute);font-size:14px;margin:8px 0 14px;line-height:1.45">Your name shows up in the game's project history. Takes 20 seconds: we show a code, you type it on GitHub.</p>${ghExtra}
       ${W.ghErr ? `<div class="err">${esc(W.ghErr)}</div>` : ''}</div>
-    <div class="card click ${c.handIn === 'bot' ? 'sel' : ''}" style="flex:1" data-act="handin" data-v="bot"><div style="margin-bottom:8px">${LOGO(32)}</div><h2>Let Spare Cycles send it</h2>
+    <div class="card click ${c.handIn === 'bot' ? 'sel' : ''}" style="flex:1" data-act="handin" data-v="bot"><div style="margin-bottom:8px">${LOGO(32)}</div><h2>Let DecompQuest send it</h2>
       <p style="color:var(--mute);font-size:14px;margin:8px 0 14px;line-height:1.45">No account needed. Our bot submits it and credits you by nickname.</p>
       <div style="background:var(--panel2);border-radius:8px;padding:10px 12px;font-size:14px;display:flex;gap:4px;align-items:center" onclick="event.stopPropagation()">Nickname: <input id="nickname" class="mono" style="background:none;border:none;outline:none;font-weight:700;flex:1;min-width:0" value="${esc(c.nickname)}"></div></div>
   </div>
@@ -283,7 +283,7 @@ function wDone() {
   const full = S.remote.fullLink || link;
   return `<div style="display:flex;gap:34px;align-items:center;flex-wrap:wrap">
     <div style="flex:1;min-width:280px"><div>${LOGO(56)}</div><h1>You're on shift!</h1>
-    <p class="sub">Your AI will help ${esc(games.join(' and ') || 'your games')} whenever you're not using it. You can close this window, Spare Cycles keeps running in the corner.</p>
+    <p class="sub">Your AI will help ${esc(games.join(' and ') || 'your games')} whenever you're not using it. You can close this window, DecompQuest keeps running in the corner.</p>
     <div class="card" style="padding:14px"><small>Your dashboard</small><div class="mono" style="font-size:17px;margin:6px 0 10px;color:var(--acc);word-break:break-all">${esc(link.replace(/^https?:\/\//, ''))}</div>
     <div class="row"><button class="btn sm" style="padding:9px 16px;font-size:14px" data-act="opendash">Open dashboard</button><button class="btn ghost sm" style="padding:9px 16px;font-size:14px" data-act="copy" data-v="${esc(full)}">Copy link</button></div></div></div>
     <div class="card qr">${qrSVG(full)}<b>Scan with your phone</b><br><small style="color:#666">to check in from anywhere</small></div></div>`;
@@ -379,7 +379,7 @@ function dashboard() {
   const left = S.shift.timeLeft ? `${S.shift.timeLeft} left` : (S.shift.active ? 'until you stop it' : 'off');
   const link = S.remote.link ? esc(S.remote.link.replace(/^https?:\/\//, '')) : 'local only';
   const d = `<div class="dash d">
-  <div class="top">${LOGO(26)}<b class="brand">Spare Cycles</b><button class="pill mono" style="margin-left:6px" data-act="share">${link}</button><span style="flex:1"></span>
+  <div class="top">${LOGO(26)}<b class="brand">DecompQuest</b><button class="pill mono" style="margin-left:6px" data-act="share">${link}</button><span style="flex:1"></span>
     ${S.canConfigure ? `<button class="who" data-act="settings">Hi, ${esc(c.githubUser || c.nickname)} ⚙</button>` : `<span class="who">Hi, ${esc(c.githubUser || c.nickname)}</span>`}</div>
   <div class="sec">
     <div class="card hero"><div style="display:flex;align-items:center;gap:10px"><span class="dot ${I.dot}"></span><b style="color:${I.dot === 'off' ? 'var(--mute)' : I.dot === 'wait' ? 'var(--acc)' : 'var(--acc2)'}">${I.label}</b>${S.shift.active && I.since ? `<small>· since ${I.since}</small>` : ''}</div>
@@ -414,7 +414,7 @@ function machineCard() {
 function phone(I, U, myTop, top, pieces, shiftBtn) {
   const st = S.stats, c = S.config, cm = S.community || {};
   const cur = I.cur;
-  const head = `<div class="head">${LOGO(26)}<b>Spare Cycles</b><span style="flex:1"></span><span class="pill ${I.dot === 'off' ? '' : I.dot === 'wait' ? 'warn' : 'ok'}">● ${I.dot === 'off' ? 'Off shift' : I.dot === 'wait' ? 'Waiting' : 'On shift'}</span>${S.canConfigure ? '<button class="pill gear" data-act="settings" aria-label="Settings">⚙</button>' : ''}</div>`;
+  const head = `<div class="head">${LOGO(26)}<b>DecompQuest</b><span style="flex:1"></span><span class="pill ${I.dot === 'off' ? '' : I.dot === 'wait' ? 'warn' : 'ok'}">● ${I.dot === 'off' ? 'Off shift' : I.dot === 'wait' ? 'Waiting' : 'On shift'}</span>${S.canConfigure ? '<button class="pill gear" data-act="settings" aria-label="Settings">⚙</button>' : ''}</div>`;
   let body;
   if (tab === 'shift') body = `
     <div class="card" style="padding:18px;background:linear-gradient(135deg,#232650,#171a30)"><small>Right now</small><div style="font-size:20px;font-weight:700;margin:4px 0 ${cur ? 12 : 8}px;line-height:1.25">${esc(I.title)}</div>
@@ -440,7 +440,7 @@ function phone(I, U, myTop, top, pieces, shiftBtn) {
 }
 
 /* ---------- modals ---------- */
-const REMOTE_MODES = [['relay', 'Spare Cycles link (recommended)'], ['tunnel', 'Cloudflare quick tunnel'], ['off', 'Off (this network only)']];
+const REMOTE_MODES = [['relay', 'DecompQuest link (recommended)'], ['tunnel', 'Cloudflare quick tunnel'], ['off', 'Off (this network only)']];
 function settingsModal() {
   const c = S.config, rm = typed.s_remoteMode || c.remoteMode;
   const remoteModes = c.relayUrl ? REMOTE_MODES : REMOTE_MODES.filter(([v]) => v !== 'relay');
@@ -457,12 +457,12 @@ function settingsModal() {
       <div><label class="lbl" for="s_remoteMode">Online link</label><div class="selwrap"><div class="field">${esc(remoteModes.find(([v]) => v === rm)?.[1] || remoteModes[0][1])} ▾</div><select id="s_remoteMode">
         ${remoteModes.map(([v, n]) => `<option value="${v}" ${rm === v ? 'selected' : ''}>${n}</option>`).join('')}</select></div></div>
     </div>
-    <div class="card" style="margin-top:14px;padding:14px 16px"><div class="kv" style="margin:0"><span><b>App &amp; notifications</b><br><small>Install this page and get local updates while Spare Cycles is running.</small></span><span class="row">
+    <div class="card" style="margin-top:14px;padding:14px 16px"><div class="kv" style="margin:0"><span><b>App &amp; notifications</b><br><small>Install this page and get local updates while DecompQuest is running.</small></span><span class="row">
       <button class="btn ghost sm" data-act="installpwa">${ps.canInstall ? 'Install app' : 'How to install'}</button>
       <button class="btn ghost sm" data-act="${ps.enabled ? 'disablenotify' : 'enablenotify'}">${ps.enabled ? 'Turn off' : 'Enable notifications'}</button></span></div>
       <small id="pwaStatus" style="display:block;margin-top:8px">Notifications: ${esc(ps.notifications)}</small></div>
     <small style="display:block;margin-top:10px">Link status: ${esc(S.remote.status)} · Limits ${esc(S.machine.method)} · v${esc(S.version)}</small>
-    <div class="foot"><button class="btn ghost" data-act="quit">Quit Spare Cycles</button><div class="row"><button class="btn ghost" data-act="closemodal">Cancel</button><button class="btn" data-act="savesettings">Save</button></div></div>
+    <div class="foot"><button class="btn ghost" data-act="quit">Quit DecompQuest</button><div class="row"><button class="btn ghost" data-act="closemodal">Cancel</button><button class="btn" data-act="savesettings">Save</button></div></div>
   </div></div>`;
 }
 
@@ -503,10 +503,10 @@ function uploadGame(id, file) {
   x.upload.onprogress = e => { if (e.lengthComputable) { W.games[id].pct = Math.round(e.loaded / e.total * 100); render(); } };
   x.onload = async () => {
     let r = {}; try { r = JSON.parse(x.responseText); } catch (e) { }
-    W.games[id] = { ...W.games[id], busy: false, title: r.title || '', msg: r.ok ? '' : (r.message || r.error || 'Spare Cycles received the file but could not check it. Choose the file again. If this keeps happening, restart Spare Cycles and retry.') };
+    W.games[id] = { ...W.games[id], busy: false, title: r.title || '', msg: r.ok ? '' : (r.message || r.error || 'DecompQuest received the file but could not check it. Choose the file again. If this keeps happening, restart DecompQuest and retry.') };
     await refresh();
   };
-  x.onerror = () => { W.games[id] = { ...W.games[id], busy: false, title: 'The upload did not finish', msg: 'The game file could not reach the Spare Cycles computer. Keep this page open, check that both devices are still connected to the same network, then choose the file again.' }; render(); };
+  x.onerror = () => { W.games[id] = { ...W.games[id], busy: false, title: 'The upload did not finish', msg: 'The game file could not reach the DecompQuest computer. Keep this page open, check that both devices are still connected to the same network, then choose the file again.' }; render(); };
   x.send(file);
 }
 
@@ -589,7 +589,7 @@ document.addEventListener('click', async e => {
       }
       case 'addgame': W.forceWizard = true; W.selected = null; step = 4; render(); break;
       case 'endwiz': W.forceWizard = false; step = 1; await refresh(); break;
-      case 'quit': await api('api/quit', {}); document.body.innerHTML = '<div class="wiz"><h1>Spare Cycles is closed</h1><p class="sub">Start it again any time from the app icon.</p></div>'; clearInterval(timer); break;
+      case 'quit': await api('api/quit', {}); document.body.innerHTML = '<div class="wiz"><h1>DecompQuest is closed</h1><p class="sub">Start it again any time from the app icon.</p></div>'; clearInterval(timer); break;
     }
   } catch (err) { W.err = err.message || 'An unexpected problem stopped this action. Nothing was changed. Reload the page and try again.'; render(); }
 });

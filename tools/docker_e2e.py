@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""End-to-end browser checks for a running Spare Cycles Docker container.
+"""End-to-end browser checks for a running DecompQuest Docker container.
 
 Exercises the real desktop and phone UIs, mutating only reversible settings.
 The key file is the container's persisted config.json; its value is never printed.
@@ -67,7 +67,7 @@ def main() -> None:
             desktop.on("console", lambda message: console_errors.append(message.text) if message.type == "error" else None)
             desktop.goto(local, wait_until="networkidle")
             check(desktop.locator(".d").is_visible(), "desktop dashboard renders")
-            check(desktop.get_by_text("Spare Cycles", exact=True).first.is_visible(), "desktop header renders")
+            check(desktop.get_by_text("DecompQuest", exact=True).first.is_visible(), "desktop header renders")
 
             desktop.locator('.d [data-act="settings"]').click()
             check(desktop.get_by_role("heading", name="Settings").is_visible(), "Settings modal opens")

@@ -213,7 +213,7 @@ type GameCheck struct {
 func checkGameFile(p Project, path string) GameCheck {
 	st, err := os.Stat(path)
 	if err != nil {
-		return GameCheck{Title: "File could not be opened", Message: "Spare Cycles could not open that file. It may have moved, or the browser may have lost access to it. Choose the file again and retry."}
+		return GameCheck{Title: "File could not be opened", Message: "DecompQuest could not open that file. It may have moved, or the browser may have lost access to it. Choose the file again and retry."}
 	}
 	gc := GameCheck{Name: filepath.Base(path), SizeMB: int(st.Size() >> 20)}
 	ext := strings.ToLower(filepath.Ext(path))
@@ -226,7 +226,7 @@ func checkGameFile(p Project, path string) GameCheck {
 		_ = os.MkdirAll(filepath.Dir(dest), 0o755)
 		if err := copyFile(path, dest); err != nil {
 			gc.Title = "The game file could not be saved"
-			gc.Message = "This is the correct game, but Spare Cycles could not copy it into the work folder. Check that the folder has free space and allows writing, then try again. More detail: " + tail(err.Error(), 180)
+			gc.Message = "This is the correct game, but DecompQuest could not copy it into the work folder. Check that the folder has free space and allows writing, then try again. More detail: " + tail(err.Error(), 180)
 			return gc
 		}
 		gc.OK, gc.Message = true, "Correct version"
@@ -235,7 +235,7 @@ func checkGameFile(p Project, path string) GameCheck {
 	dtk, err := ensureDTK()
 	if err != nil {
 		gc.Title = "The disc-reading tool is not ready"
-		gc.Message = "Spare Cycles needs a small helper tool to open GameCube and Wii discs, but it could not set that tool up. Check the internet connection and free disk space, then try again. More detail: " + tail(err.Error(), 180)
+		gc.Message = "DecompQuest needs a small helper tool to open GameCube and Wii discs, but it could not set that tool up. Check the internet connection and free disk space, then try again. More detail: " + tail(err.Error(), 180)
 		return gc
 	}
 	out := filepath.Join(projDir(p.ID), "disc")
@@ -243,7 +243,7 @@ func checkGameFile(p Project, path string) GameCheck {
 	c := newCmd(dtk, "disc", "extract", "-q", path, out)
 	if b, err := c.CombinedOutput(); err != nil {
 		gc.Title = "This file could not be read as a game disc"
-		gc.Message = "Spare Cycles could not open this as a GameCube or Wii disc. The file may be damaged, may be for another console, or may still be inside a .zip or .7z archive. Choose an extracted .iso, .rvz, .ciso, .gcm or .dol file and try again. More detail: " + tail(strings.TrimSpace(string(b)), 180)
+		gc.Message = "DecompQuest could not open this as a GameCube or Wii disc. The file may be damaged, may be for another console, or may still be inside a .zip or .7z archive. Choose an extracted .iso, .rvz, .ciso, .gcm or .dol file and try again. More detail: " + tail(strings.TrimSpace(string(b)), 180)
 		return gc
 	}
 	dol := filepath.Join(out, "sys", "main.dol")
@@ -264,7 +264,7 @@ func checkGameFile(p Project, path string) GameCheck {
 	_ = os.MkdirAll(filepath.Dir(dest), 0o755)
 	if err := os.Rename(out, dest); err != nil {
 		gc.Title = "The game files could not be saved"
-		gc.Message = "The disc is correct, but Spare Cycles could not move its files into the work folder. Check that the folder has free space and allows writing, then try again. More detail: " + tail(err.Error(), 180)
+		gc.Message = "The disc is correct, but DecompQuest could not move its files into the work folder. Check that the folder has free space and allows writing, then try again. More detail: " + tail(err.Error(), 180)
 		return gc
 	}
 	gc.OK, gc.Message = true, "Correct version"
@@ -816,7 +816,7 @@ func writeCheckScript(p Project, t FnInfo) string {
 	}
 	pb, _ := json.Marshal(protected)
 	_ = os.WriteFile(filepath.Join(scDir(p.ID), "protected.json"), pb, 0o644)
-	script := fmt.Sprintf(`# Spare Cycles check: puts protected files back, rebuilds, prints how well one function matches.
+	script := fmt.Sprintf(`# DecompQuest check: puts protected files back, rebuilds, prints how well one function matches.
 import hashlib, json, os, shutil, subprocess, sys
 SC = %q
 UNIT, FN, REPORT, JOBS = %q, %q, %q, %q
@@ -862,7 +862,7 @@ print("function not found in report")
 }
 
 func buildPrompt(p Project, t FnInfo, check string) string {
-	return fmt.Sprintf(`You are helping the %s decompilation project (%s, %s) through Spare Cycles.
+	return fmt.Sprintf(`You are helping the %s decompilation project (%s, %s) through DecompQuest.
 Goal: make ONE function compile to exactly the original bytes.
 
 Function: %s  (%s)

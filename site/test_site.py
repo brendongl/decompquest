@@ -48,7 +48,7 @@ def main() -> None:
     parser = PageParser()
     parser.feed(text)
 
-    assert parser.title.strip() == "Spare Cycles — leftover AI time for game preservation"
+    assert parser.title.strip() == "DecompQuest — leftover AI time for game preservation"
     assert {"main", "how", "preview", "roadmap", "questions"} <= parser.ids
     assert not parser.external_scripts, parser.external_scripts
 

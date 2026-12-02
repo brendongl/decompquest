@@ -294,7 +294,7 @@ func tick() {
 	if err := workOnce(ctx, p); err != nil {
 		liveLog("Problem: " + err.Error())
 		logf("work error: %v", err)
-		setLive("waiting", "Spare Cycles could not finish this piece. Nothing was handed in. It will try again in one minute. You do not need to do anything unless this message keeps returning.")
+		setLive("waiting", "DecompQuest could not finish this piece. Nothing was handed in. It will try again in one minute. You do not need to do anything unless this message keeps returning.")
 		time.Sleep(60 * time.Second)
 	}
 }

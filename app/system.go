@@ -86,11 +86,11 @@ func pickFolder(start string) string {
 	switch runtime.GOOS {
 	case "windows":
 		ps := `Add-Type -AssemblyName System.Windows.Forms; $f = New-Object System.Windows.Forms.FolderBrowserDialog; ` +
-			`$f.Description = 'Choose a folder for Spare Cycles'; $f.SelectedPath = '` + strings.ReplaceAll(start, "'", "''") + `'; ` +
+			`$f.Description = 'Choose a folder for DecompQuest'; $f.SelectedPath = '` + strings.ReplaceAll(start, "'", "''") + `'; ` +
 			`if ($f.ShowDialog() -eq 'OK') { $f.SelectedPath }`
 		c = newCmd("powershell", "-NoProfile", "-STA", "-Command", ps)
 	case "darwin":
-		c = newCmd("osascript", "-e", `POSIX path of (choose folder with prompt "Choose a folder for Spare Cycles")`)
+		c = newCmd("osascript", "-e", `POSIX path of (choose folder with prompt "Choose a folder for DecompQuest")`)
 	default:
 		if p, err := exec.LookPath("zenity"); err == nil {
 			c = newCmd(p, "--file-selection", "--directory", "--filename="+start+"/")
@@ -135,7 +135,7 @@ func setAutoStart(on bool) error {
 		p := filepath.Join(cfgDir, "autostart", "sparecycles.desktop")
 		if on {
 			_ = os.MkdirAll(filepath.Dir(p), 0o755)
-			return os.WriteFile(p, []byte("[Desktop Entry]\nType=Application\nName=Spare Cycles\nExec=\""+self+"\" --background\nX-GNOME-Autostart-enabled=true\n"), 0o644)
+			return os.WriteFile(p, []byte("[Desktop Entry]\nType=Application\nName=DecompQuest\nExec=\""+self+"\" --background\nX-GNOME-Autostart-enabled=true\n"), 0o644)
 		}
 		_ = os.Remove(p)
 	}
