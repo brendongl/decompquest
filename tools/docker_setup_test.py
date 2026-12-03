@@ -6,6 +6,7 @@ Requires Docker and the pinned Playwright harness used by CI.
 """
 import argparse
 import json
+import os
 from pathlib import Path
 import secrets
 import subprocess
@@ -77,7 +78,14 @@ def main():
                     browser.close()
         finally:
             # Only the uniquely named test container is removed; original services are never touched.
-            subprocess.run(['docker', 'rm', '-f', name], stdout=subprocess.DEVNULL, check=True)
+            try:
+                # The real entrypoint owns /data as UID 1000. Hosted runners may
+                # use another UID; give this test-owned mount back before the
+                # TemporaryDirectory cleanup, without weakening its permissions.
+                subprocess.run(['docker', 'exec', '--user', '0', name, 'chown', '-R',
+                                f'{os.getuid()}:{os.getgid()}', '/data'], check=True)
+            finally:
+                subprocess.run(['docker', 'rm', '-f', name], stdout=subprocess.DEVNULL, check=True)
 
 
 if __name__ == '__main__':
