@@ -18,6 +18,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/sparecycles/sparecycles/internal/recipes"
 )
 
 // Project is one entry of the public project list (built by the scanner).
@@ -72,7 +74,7 @@ func loadProjects() {
 			if !safeColor.MatchString(p.Color) {
 				p.Color = "#2980b9"
 			}
-			ok = append(ok, p)
+			ok = append(ok, applyProjectRecipe(p))
 		}
 	}
 	projMu.Lock()
@@ -102,6 +104,14 @@ func projectByID(id string) (Project, bool) {
 }
 
 func projectAvailable(p Project) bool {
+	if r, ok := recipes.Lookup(p.Repo); ok && (!r.PolicyVerified || !r.HostSupported(runtime.GOOS, runtime.GOARCH) || (p.AIPolicy != "welcomes" && p.AIPolicy != "assisted")) {
+		return false
+	}
+	if p.Template != "" && p.Template != "dtk" {
+		if r, ok := recipes.Lookup(p.Repo); !ok || r.ID != p.Template {
+			return false
+		}
+	}
 	return p.Supported && !p.Finished && p.ProgressPct < 99.995
 }
 

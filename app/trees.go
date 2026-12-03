@@ -23,6 +23,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/sparecycles/sparecycles/internal/recipes"
 )
 
 func baseDir(id string) string     { return filepath.Join(projDir(id), "base") }
@@ -35,10 +37,17 @@ func deletedPath(id string) string { return filepath.Join(acceptedDir(id), ".del
 // ---------- download (no git needed) ----------
 
 // fetchProject downloads the branch as a tarball into base/ and records a manifest of file hashes.
-func fetchProject(p Project) (string, error) {
+func fetchProject(ctx context.Context, p Project) (string, error) {
+	if r, ok := recipes.Lookup(p.Repo); ok && r.ID == "n64-gex" {
+		return fetchRecipeSource(ctx, p, r)
+	}
 	key := "proj:" + p.ID
 	setInstall(key, "Looking up the latest code", nil, false)
-	b, err := githubAPI("GET", "repos/"+p.Repo+"/commits/"+p.Branch, nil, "")
+	ref := p.Branch
+	if r, ok := recipes.Lookup(p.Repo); ok {
+		ref = r.Commit
+	}
+	b, err := githubAPI("GET", "repos/"+p.Repo+"/commits/"+ref, nil, "")
 	if err != nil {
 		return "", err
 	}
@@ -48,6 +57,9 @@ func fetchProject(p Project) (string, error) {
 	_ = json.Unmarshal(b, &c)
 	if c.SHA == "" {
 		return "", fmt.Errorf("could not find branch %s", p.Branch)
+	}
+	if r, ok := recipes.Lookup(p.Repo); ok && c.SHA != r.Commit {
+		return "", fmt.Errorf("the project source does not match its reviewed build recipe")
 	}
 	tgz := filepath.Join(projDir(p.ID), "code.tar.gz")
 	setInstall(key, "Downloading the project", nil, false)
@@ -130,7 +142,8 @@ func desired(id string) map[string]string {
 func syncTree(id, dst string, want map[string]string) error {
 	_ = os.MkdirAll(dst, 0o755)
 	have := map[string]string{}
-	walkTracked(dst, func(rel, abs string) { have[rel] = abs })
+	p, _ := projectByID(id)
+	walkProjectTracked(p, dst, func(rel, abs string) { have[rel] = abs })
 	for rel, abs := range have {
 		if _, ok := want[rel]; !ok {
 			_ = os.Remove(abs)
@@ -229,6 +242,9 @@ func checkGameFileContext(ctx context.Context, p Project, path string) GameCheck
 		return GameCheck{Title: "File could not be opened", Message: "DecompQuest could not open that file. It may have moved, or the browser may have lost access to it. Choose the file again and retry."}
 	}
 	gc := GameCheck{Name: filepath.Base(path), SizeMB: int(st.Size() >> 20)}
+	if _, adapted := recipes.Lookup(p.Repo); adapted {
+		return checkAdapterGameFile(ctx, p, path, gc)
+	}
 	ext := strings.ToLower(filepath.Ext(path))
 	if ext == ".dol" {
 		hash, err := hashImport(ctx, path)
@@ -395,16 +411,20 @@ func gameReady(p Project) bool {
 
 func buildIn(ctx context.Context, p Project, dir string, full bool, log func(string)) error {
 	defer withState(func() { live.BuildStage = ""; live.BuildEstimate = 0; live.BuildStarted = time.Time{} })
-	py := venvBin("python")
-	jobs := fmt.Sprint(currentLimits().Cores)
-	steps := [][]string{{py, "-B", "configure.py"}}
-	if full {
-		steps = append(steps, []string{venvBin("ninja"), "-j", jobs})
+	steps, err := adapterSteps(p, full)
+	if err != nil {
+		return err
 	}
-	if p.Report != "" {
-		steps = append(steps, []string{venvBin("ninja"), "-j", jobs, filepath.ToSlash(p.Report)})
-	} else if !full {
-		steps = append(steps, []string{venvBin("ninja"), "-j", jobs})
+	if r, ok := recipes.Lookup(p.Repo); ok {
+		got, err := hashImport(ctx, filepath.Join(dir, filepath.FromSlash(r.Input)))
+		if err != nil || got != r.InputSHA1 {
+			return fmt.Errorf("the saved game copy is missing or changed; add the correct game file again before building")
+		}
+		if full {
+			if err := clearAdapterOutput(dir, r); err != nil {
+				return err
+			}
+		}
 	}
 	for _, s := range steps {
 		key := p.ID + "|" + manifestCommit(p.ID) + "|" + fmt.Sprint(full) + "|" + filepath.Base(s[0]) + "|" + strings.Join(s[1:], "\x1f")
@@ -414,7 +434,7 @@ func buildIn(ctx context.Context, p Project, dir string, full bool, log func(str
 			live.BuildStarted = started
 			live.BuildEstimate = st.BuildSeconds[key]
 		})
-		cmd := limitedCmd(ctx, dir, []string{"PYTHONDONTWRITEBYTECODE=1"}, s[0], s[1:]...)
+		cmd := limitedCmd(ctx, dir, adapterEnv(p), s[0], s[1:]...)
 		out, err := runCaptured(cmd)
 		if log != nil {
 			log(tail(out, 1500))
@@ -431,6 +451,9 @@ func buildIn(ctx context.Context, p Project, dir string, full bool, log func(str
 			}
 			st.BuildSeconds[key] = time.Since(started).Seconds()
 		})
+	}
+	if full {
+		return verifyAdapterOutput(ctx, p, dir)
 	}
 	return nil
 }
@@ -497,6 +520,17 @@ func readReportIn(p Project, dir string) (*Report, error) {
 			r.UnitFns[u.Name] = append(r.UnitFns[u.Name], u.Name+"|"+f.Name)
 		}
 	}
+	if recipe, ok := recipes.Lookup(p.Repo); ok {
+		if recipe.ID == "n64-gex" {
+			if err := normalizeGex64Report(dir, r); err != nil {
+				return nil, err
+			}
+		} else {
+			if err := normalizeAdapterReport(dir, r, nil); err != nil {
+				return nil, err
+			}
+		}
+	}
 	return r, nil
 }
 
@@ -507,9 +541,17 @@ func workOnce(ctx context.Context, p Project) error {
 	if err := ensureBuildTools(); err != nil {
 		return err
 	}
-	if !fileExists(manifestPath(p.ID)) || !fileExists(filepath.Join(baseDir(p.ID), "configure.py")) {
+	if err := ensureAdapterTools(ctx, p); err != nil {
+		return err
+	}
+	recipe, adapted := recipes.Lookup(p.Repo)
+	needsFetch := !fileExists(manifestPath(p.ID)) || !fileExists(filepath.Join(baseDir(p.ID), "configure.py"))
+	if adapted {
+		needsFetch = manifestCommit(p.ID) != recipe.Commit
+	}
+	if needsFetch {
 		setLive("setup", "Downloading "+p.Game)
-		if _, err := fetchProject(p); err != nil {
+		if _, err := fetchProject(ctx, p); err != nil {
 			return err
 		}
 	}
@@ -531,11 +573,16 @@ func workOnce(ctx context.Context, p Project) error {
 		})
 		return fmt.Errorf("your game file for %s is missing, add it again", p.Game)
 	}
+	if adapted {
+		if err := os.RemoveAll(verifyDir(p.ID)); err != nil {
+			return err
+		}
+	}
 	if err := syncTree(p.ID, verifyDir(p.ID), desired(p.ID)); err != nil {
 		return err
 	}
 	setLive("setup", "Preparing a clean build of "+p.Game+" for the next attempt")
-	if err := buildIn(ctx, p, verifyDir(p.ID), false, liveLog); err != nil {
+	if err := buildIn(ctx, p, verifyDir(p.ID), adapted, liveLog); err != nil {
 		return err
 	}
 	base, err := readReportIn(p, verifyDir(p.ID))
@@ -729,13 +776,19 @@ func verifyCandidate(ctx context.Context, p Project, base *Report, t FnInfo) (bo
 	var dels []string
 	seen := map[string]bool{}
 	var bad string
-	walkTracked(src, func(rel, abs string) {
+	walkProjectTracked(p, src, func(rel, abs string) {
 		seen[rel] = true
+		if info, err := os.Lstat(abs); err != nil || !info.Mode().IsRegular() {
+			if bad == "" {
+				bad = rel
+			}
+			return
+		}
 		from, ok := want[rel]
 		if ok && sameFile(from, abs) {
 			return
 		}
-		if !allowedSource(rel) {
+		if !adapterSourceAllowed(p, rel) {
 			if bad == "" {
 				bad = rel
 			}
@@ -745,7 +798,7 @@ func verifyCandidate(ctx context.Context, p Project, base *Report, t FnInfo) (bo
 	})
 	for rel := range want {
 		if !seen[rel] {
-			if allowedSource(rel) {
+			if adapterSourceAllowed(p, rel) {
 				dels = append(dels, rel)
 			} else if bad == "" {
 				bad = rel
@@ -761,6 +814,14 @@ func verifyCandidate(ctx context.Context, p Project, base *Report, t FnInfo) (bo
 	for rel, abs := range files {
 		if isCSource(rel) && addedLinesMatch(want[rel], abs, asmRe) {
 			return false, t.Match, "Used a trick (inline assembly/pragma) instead of real code", nil, nil
+		}
+		if _, adapted := recipes.Lookup(p.Repo); adapted && addedLinesMatch(want[rel], abs, adapterAsmRe) {
+			return false, t.Match, "Added original assembly instead of rebuilding the function as C or C++", nil, nil
+		}
+		if _, adapted := recipes.Lookup(p.Repo); adapted {
+			if err := adapterSourcePolicy(want[rel], abs); err != nil {
+				return false, t.Match, "The source did not pass the safe-edit check: " + err.Error(), nil, nil
+			}
 		}
 	}
 	// our copy = desired + candidate (snapshot the candidate files so later AI writes can't race us)
@@ -783,6 +844,11 @@ func verifyCandidate(ctx context.Context, p Project, base *Report, t FnInfo) (bo
 		delete(cand, rel)
 	}
 	vd := verifyDir(p.ID)
+	if _, adapted := recipes.Lookup(p.Repo); adapted {
+		if err := os.RemoveAll(vd); err != nil {
+			return false, t.Match, err.Error(), nil, nil
+		}
+	}
 	if err := syncTree(p.ID, vd, cand); err != nil {
 		return false, t.Match, err.Error(), nil, nil
 	}
@@ -814,6 +880,25 @@ func verifyCandidate(ctx context.Context, p Project, base *Report, t FnInfo) (bo
 	}
 	if f.Match < 100 {
 		return false, f.Match, fmt.Sprintf("Got to %s; the AI tried and handed it back", pctText(f.Match)), files, dels
+	}
+	if recipe, adapted := recipes.Lookup(p.Repo); adapted {
+		if recipe.ID == "ps2-stretch-panic" {
+			var changed []string
+			for rel := range files {
+				changed = append(changed, rel)
+			}
+			for _, step := range stretchPanicLintSteps(adapterPython(p), changed) {
+				out, err := runCaptured(limitedCmd(ctx, vd, adapterEnv(p), step[0], step[1:]...))
+				if err != nil {
+					return false, f.Match, "The project's source-quality check did not pass: " + tail(out, 600), nil, nil
+				}
+			}
+		}
+		if err := buildIn(ctx, p, vd, true, liveLog); err != nil {
+			return false, f.Match, "The whole game did not pass its exact-byte check: " + tail(err.Error(), 600), nil, nil
+		}
+		withState(func() { st.ProjectPct[p.ID] = after.MatchedCodePct })
+		return true, 100, "", files, dels
 	}
 	// Whole file now matches? Mark it Matching in configure.py ourselves, but only if the full build
 	// (which links and checks the game's checksum) still passes.
@@ -975,16 +1060,28 @@ func writeCheckScript(p Project, t FnInfo) string {
 	_ = os.MkdirAll(scDir(p.ID), 0o755)
 	protected := map[string]string{}
 	for rel, from := range desired(p.ID) {
-		if !allowedSource(rel) {
+		if !adapterSourceAllowed(p, rel) {
 			protected[rel] = from
 		}
 	}
 	pb, _ := json.Marshal(protected)
 	_ = os.WriteFile(filepath.Join(scDir(p.ID), "protected.json"), pb, 0o644)
+	steps, stepErr := adapterSteps(p, false)
+	if stepErr != nil {
+		steps = [][]string{{venvBin("python"), "-c", "raise SystemExit('No reviewed build adapter')"}}
+	}
+	stepsJSON, _ := json.Marshal(steps)
+	_, adapted := recipes.Lookup(p.Repo)
+	adaptedNumber := 0
+	if adapted {
+		adaptedNumber = 1
+	}
 	script := fmt.Sprintf(`# DecompQuest check: puts protected files back, rebuilds, prints how well one function matches.
-import hashlib, json, os, shutil, subprocess, sys
+import hashlib, json, os, re, shutil, subprocess, sys
 SC = %q
 UNIT, FN, REPORT, JOBS = %q, %q, %q, %q
+BUILD_STEPS = json.loads(%q)
+ADAPTED, SOURCE, PYTHON_BIN = %d, %q, %q
 def sha(p):
     h = hashlib.sha1()
     with open(p, "rb") as f:
@@ -995,9 +1092,10 @@ fixed = 0
 for rel, src in prot.items():
     if not os.path.exists(rel) or sha(rel) != sha(src):
         os.makedirs(os.path.dirname(rel) or ".", exist_ok=True); shutil.copyfile(src, rel); fixed += 1
+    if ADAPTED: shutil.copymode(src, rel)
 for root, dirs, files in os.walk("."):
     rr = os.path.relpath(root, ".").replace(os.sep, "/")
-    if rr.split("/")[0] in ("build", "orig", ".git"): dirs[:] = []; continue
+    if rr.split("/")[0] in ("build", "orig", ".git") or (ADAPTED and rr == "tools/mwccgap"): dirs[:] = []; continue
     for d in list(dirs):
         if d == "__pycache__": shutil.rmtree(os.path.join(root, d), True); dirs.remove(d)
     for f in files:
@@ -1008,17 +1106,23 @@ for name, h in tools.items():
     p = os.path.join("build", "tools", name)
     if os.path.exists(p) and sha(p) != h: os.remove(p)
 if fixed: print("note: put back %%d file(s) you are not allowed to change" %% fixed)
-env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
-subprocess.call([sys.executable, "-B", "configure.py"], env=env)
-if subprocess.call(["ninja", "-j", JOBS, REPORT], env=env) != 0: sys.exit("build failed")
+env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", RAYON_NUM_THREADS=JOBS)
+env["PATH"] = PYTHON_BIN + os.pathsep + env.get("PATH", "")
+for args in BUILD_STEPS:
+    if subprocess.call(args, env=env) != 0: sys.exit("build failed")
 d = json.load(open(REPORT))
 for u in d["units"]:
     if u["name"] == UNIT:
         for f in u.get("functions", []):
             if f["name"] == FN:
-                print("MATCH %%.3f%%%% for %%s" %% (f.get("fuzzy_match_percent", 0), FN)); sys.exit(0)
+                score = f.get("fuzzy_match_percent", 0)
+                if ADAPTED:
+                    text = open(SOURCE).read().replace("\\\n", "").replace("\\\r\n", "")
+                    text = re.sub(r"/\*.*?\*/|//[^\n]*", " ", text, flags=re.S)
+                    if re.search(r'\bINCLUDE_(?:ASM|RODATA)\s*\(\s*"[^"]*"\s*,\s*' + re.escape(FN) + r'\s*\)', text): score = 0
+                print("MATCH %%.3f%%%% for %%s" %% (score, FN)); sys.exit(0)
 print("function not found in report")
-`, scDir(p.ID), t.Unit, t.Name, p.Report, fmt.Sprint(currentLimits().Cores))
+`, scDir(p.ID), t.Unit, t.Name, p.Report, fmt.Sprint(currentLimits().Cores), string(stepsJSON), adaptedNumber, t.Source, filepath.Dir(adapterPython(p)))
 	path := filepath.Join(scDir(p.ID), "check.py")
 	_ = os.WriteFile(path, []byte(script), 0o644)
 	_ = os.MkdirAll(filepath.Join(srcDir(p.ID), ".sparecycles"), 0o755)
@@ -1027,6 +1131,12 @@ print("function not found in report")
 }
 
 func buildPrompt(p Project, t FnInfo, check string) string {
+	editRules := "Only edit C/C++ source/header files (and config/*/symbols.txt or splits.txt if truly needed).\n  Do not edit configure.py; the app marks a file as Matching by itself when every function matches."
+	assemblyLocation := "under build/ (look for the unit's .s file)"
+	if _, adapted := recipes.Lookup(p.Repo); adapted {
+		editRules = "Only edit the C/C++ source files under src/. Do not edit headers, preprocessor rules, assembly, configuration or tools.\n  Replace this function's INCLUDE_ASM placeholder with real C/C++ if present; do not add assembly placeholders or change matching flags.\n  A 100% function report is provisional: the app must independently rebuild and byte-check the whole game before accepting it."
+		assemblyLocation = "under asm/ (look for the function name); original assembly is reference-only"
+	}
 	return fmt.Sprintf(`You are helping the %s decompilation project (%s, %s) through DecompQuest.
 Goal: make ONE function compile to exactly the original bytes.
 
@@ -1037,11 +1147,10 @@ Current match: %.2f%%%%
 
 First read the project's own rules: %s, and CLAUDE.md / AGENTS.md if present. Follow them.
 Check your work any time with exactly this command:  python "%s"   (prints MATCH nn%%%%)
-The original assembly for this file is under build/ (look for the unit's .s file) if you need it.
+The original assembly for this file is %s if you need it.
 
 Rules (the app re-checks all of these in its own clean copy and throws the work away if any is broken):
-- Only edit C/C++ source/header files (and config/*/symbols.txt or splits.txt if truly needed).
-  Do not edit configure.py; the app marks a file as Matching by itself when every function matches.
+- %s
 - No inline assembly, #pragma tricks, goto hacks, fake matches, or edits to tools/, orig/, build/, config hashes.
 - Do not make any other function worse or change its size. Write natural, readable code with real names and types.
 - Stop when it is 100%%%%, or when you are clearly stuck (better to hand back than to cheat).
@@ -1049,25 +1158,39 @@ Rules (the app re-checks all of these in its own clean copy and throws the work 
 Finally write ONE line to .sparecycles/title.txt: an emoji, a space, then a short plain-English
 description of what this function does in the game for a non-programmer (max 9 words),
 e.g. "🛒 Rebuilding the shop menu: prices & buying".
-`, p.Game, p.Console, p.Version, t.Pretty, t.Name, t.Source, t.Unit, t.Match, p.Rules, check)
+`, p.Game, p.Console, p.Version, t.Pretty, t.Name, t.Source, t.Unit, t.Match, p.Rules, check, assemblyLocation, editRules)
 }
 
 // ---------- small helpers ----------
 
 func copyFile(a, b string) error {
+	info, err := os.Lstat(a)
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("only regular files can be copied")
+	}
 	in, err := os.Open(a)
 	if err != nil {
 		return err
 	}
 	defer in.Close()
-	tmp := b + ".sctmp"
-	out, err := os.Create(tmp)
+	out, err := os.CreateTemp(filepath.Dir(b), ".decompquest-copy-*")
 	if err != nil {
 		return err
 	}
+	tmp := out.Name()
+	defer os.Remove(tmp)
 	if _, err = io.Copy(out, in); err != nil {
 		out.Close()
 		os.Remove(tmp)
+		return err
+	}
+	// Checked-in original compiler tools must remain executable in our clean
+	// build copy. Never propagate setuid/setgid or other special mode bits.
+	if err = out.Chmod(info.Mode().Perm()); err != nil {
+		out.Close()
 		return err
 	}
 	if err = out.Close(); err != nil {

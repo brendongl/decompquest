@@ -10,7 +10,7 @@ ARG UPDATE_SEQUENCE=0
 RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${VERSION} -X main.previewBuild=true -X main.updatePublicKey=${UPDATE_PUBLIC_KEY} -X main.updateSequence=${UPDATE_SEQUENCE} -X main.registryURL=https://raw.githubusercontent.com/${REPOSITORY}/main/registry/projects.json -X main.projectHome=https://github.com/${REPOSITORY}" -o /out/sparecycles ./app
 
 FROM debian:bookworm-slim
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl bash git procps gosu 7zip \
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl bash git procps gosu 7zip make cpp binutils-mips-linux-gnu \
     && rm -rf /var/lib/apt/lists/* && useradd -m -u 1000 spare
 COPY --from=build /out/sparecycles /usr/local/bin/sparecycles
 COPY tools/docker-entrypoint.sh /usr/local/bin/docker-entrypoint

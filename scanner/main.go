@@ -1,7 +1,8 @@
 // Command scanner builds registry/projects.json: the public list of decompilation projects Spare Cycles
 // may offer. A project is listed only if its own docs welcome AI contributions, or the repo is clearly
 // AI-assisted (agent briefs such as AGENTS.md / CLAUDE.md). Any repo whose docs refuse AI/LLM work is
-// dropped. Only decomp-toolkit (dtk) template projects are marked supported.
+// dropped. Only decomp-toolkit (dtk) template projects are marked supported in
+// the public feed: older clients must not execute newer adapter recipes.
 //
 //	GITHUB_TOKEN=$(gh auth token) go run ./scanner -out registry/projects.json
 package main
@@ -24,6 +25,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/sparecycles/sparecycles/internal/recipes"
 )
 
 // Project must match app/project.go exactly.
@@ -64,6 +67,7 @@ var seeds = []string{
 	"pmret/papermario",
 	"Ketbome/gh3-decomp",
 	"chasem-dev/sms-english", // independent AI-assisted fork; GitHub marks it as a fork
+	"Teraunce/Gex64Decomp",   // independently reviewed AI-assisted fork, not the parent project's policy
 }
 
 var searchQueries = []string{
@@ -448,9 +452,10 @@ var (
 	// terms that name AI unambiguously (bare "agent"/"cursor"/"codex" alone is not enough for a welcome)
 	aiStrong = regexp.MustCompile(`(?i)(\bAI\b|\bLLMs?\b|language models?|chat ?gpt|\bcopilot\b|\bclaude\b|machine[- ]generated|\bai[- ]\w+)`)
 	// "AI" that means the game's own AI (enemy AI, AI-controlled Kirby), or app features that need no AI key
-	gameAI   = regexp.MustCompile(`(?i)\b(enemy|enemies|cpu|npc|opponent|computer|boss|actor|game|racer|kart|ally|partner)\s+AI\b|\bAI[- ](controlled|players?|opponents?|routines?|logic|behaviou?rs?|states?|scripts?|drivers?|racers?|characters?|partners?|kirby|code paths?|difficulty|tables?|key|api key)\b|\bno AI (key|api key|needed)\b|\bneeds no AI\b`)
-	sentEnd  = regexp.MustCompile(`[.!?]+(\s+|$)`)
-	listItem = regexp.MustCompile(`^\s*([-*+]|\d+[.)])\s+`)
+	gameAI           = regexp.MustCompile(`(?i)\b(enemy|enemies|cpu|npc|opponent|computer|boss|actor|game|racer|kart|ally|partner)\s+AI\b|\bAI[- ](controlled|players?|opponents?|routines?|logic|behaviou?rs?|states?|scripts?|drivers?|racers?|characters?|partners?|kirby|code paths?|difficulty|tables?|key|api key)\b|\bno AI (key|api key|needed)\b|\bneeds no AI\b`)
+	sentEnd          = regexp.MustCompile(`[.!?]+(\s+|$)`)
+	listItem         = regexp.MustCompile(`^\s*([-*+]|\d+[.)])\s+`)
+	githubPolicyLink = regexp.MustCompile(`\[[^\]]*\]\(https://github\.com/[^)\s]+\)`)
 )
 
 var preferredVersions = map[string]string{
@@ -502,6 +507,8 @@ type policy struct {
 	Bans     []string // every refusing sentence (for the log)
 }
 
+const gexForkAIEvidence = "The fork author's commit f551c66706fab742625ec1049588e211544d82d9 explicitly identifies their own reconstruction as made using Claude and Ghidra: https://github.com/Teraunce/Gex64Decomp/commit/f551c66706fab742625ec1049588e211544d82d9"
+
 func classify(repo string, docs map[string]string, agentFiles []string) policy {
 	var p policy
 	var welcome string
@@ -523,10 +530,29 @@ func classify(repo string, docs map[string]string, agentFiles []string) policy {
 				}
 				continue
 			}
-			if welcome == "" && aiStrong.MatchString(s) && aiYes.MatchString(s) {
+			// A label such as "Other author's AI-assisted fork" is evidence
+			// about that other repository, not this project's contribution
+			// policy. Keep bans above conservative; only positive evidence is
+			// stripped of foreign GitHub link labels.
+			claim := githubPolicyLink.ReplaceAllStringFunc(s, func(link string) string {
+				i := strings.LastIndex(link, "](https://")
+				if i < 0 {
+					return link
+				}
+				u, err := url.Parse(link[i+2 : len(link)-1])
+				if err != nil {
+					return ""
+				}
+				parts := strings.Split(strings.Trim(u.Path, "/"), "/")
+				if len(parts) >= 2 && strings.EqualFold(parts[0]+"/"+strings.TrimSuffix(parts[1], ".git"), repo) {
+					return link
+				}
+				return ""
+			})
+			if welcome == "" && aiStrong.MatchString(claim) && aiYes.MatchString(claim) {
 				welcome = fmt.Sprintf("%s: %q", n, clip(s, 280))
 			}
-			if assisted == "" && aiUsed.MatchString(s) {
+			if assisted == "" && aiUsed.MatchString(claim) {
 				assisted = fmt.Sprintf("%s: %q", n, clip(s, 280))
 			}
 		}
@@ -536,6 +562,10 @@ func classify(repo string, docs map[string]string, agentFiles []string) policy {
 		p.Kind, p.Evidence = "banned", p.Bans[0]
 	case welcome != "":
 		p.Kind, p.Evidence = "welcomes", welcome
+	case strings.EqualFold(repo, "Teraunce/Gex64Decomp"):
+		// Primary evidence belongs to this exact fork; its parent merely
+		// linking here is not equivalent. A live explicit ban above wins.
+		p.Kind, p.Evidence = "assisted", gexForkAIEvidence
 	case len(agentFiles) > 0:
 		p.Kind, p.Evidence = "assisted", "Repo includes AI agent briefs: "+strings.Join(agentFiles, ", ")
 	case assisted != "":
@@ -760,9 +790,66 @@ func (g *ghClient) scan(r repoInfo, isSeed bool) scanResult {
 			p.SupportNote = p.Console + " build and checking support has not been added yet."
 		}
 	}
+	applyReviewedCatalogueDetails(p)
 	p.Emoji, p.Color = styleFor(p.Game, p.Console)
 	res.P = p
 	return res
+}
+
+// applyReviewedCatalogueDetails annotates identities reviewed by the app's
+// maintainers, after the scanner's policy and game checks. The public registry
+// remains safe for older clients whose only availability gate is Supported.
+// Only a newer application with a compiled, reviewed adapter may enable these
+// recipes after checking its host, policy and original-game prerequisites.
+func applyReviewedCatalogueDetails(p *Project) {
+	if strings.EqualFold(p.Repo, "MatBourgon/Gex64Decomp") {
+		// The saved scan mistook a link to another author's AI-assisted
+		// fork for this project's own policy. Keep the existing discovery
+		// visible but unavailable until its own policy is established.
+		p.Supported, p.Template = false, ""
+		if p.AIPolicy == "banned" {
+			return // never replace an explicit prohibition with uncertainty
+		}
+		p.AIPolicy = "unconfirmed"
+		p.AIEvidence = "README links a separate AI-assisted fork; this project's own acceptance of AI contributions has not been established."
+		p.SupportNote = "This project's README links someone else's AI-assisted fork. That does not confirm this project accepts AI contributions, so DecompQuest will not start work here."
+		return
+	}
+	if p.AIPolicy != "welcomes" && p.AIPolicy != "assisted" {
+		return
+	}
+	if r, ok := recipes.Lookup(p.Repo); ok {
+		p.Console, p.Version, p.Region = r.Console, r.Version, r.Region
+		p.Template, p.DolPath, p.SHA1, p.Report = r.ID, r.Input, r.InputSHA1, r.Report
+		p.OrigDir = filepath.ToSlash(filepath.Dir(r.Input))
+		if p.OrigDir == "." {
+			p.OrigDir = ""
+		}
+		p.Revision, p.Gate = "", ""
+		p.Supported = false
+		p.SupportNote = "A newer DecompQuest includes a Linux x86-64 / Docker adapter for this project. Update the app; it must verify your own game file and pass a clean build before starting AI work."
+		if strings.EqualFold(p.Repo, "Teraunce/Gex64Decomp") {
+			p.AIEvidence = gexForkAIEvidence
+		}
+	}
+	switch strings.ToLower(p.Repo) {
+	case "matty45/crackdown2-decomp":
+		p.Console, p.Supported = "Xbox 360", false
+		p.SupportNote = "This project needs Windows, your own Xbox 360 XDK 9328 compiler and the TU5 game executable. DecompQuest has not verified its custom build and checking workflow yet."
+	case "g-guthrie/topspin4-decomp":
+		p.Console, p.Supported = "Xbox 360", false
+		p.SupportNote = "This project needs your own Xbox 360 compiler and Swing game module. It checks individual compiled objects but does not yet rebuild the full game module; DecompQuest needs a separate verified checking adapter."
+	case "freeqaz/rb3-xenon":
+		p.Console, p.Supported = "Xbox 360", false
+		p.SupportNote = "This project needs its Xbox 360 compiler, TU5 game executable, several companion tool repositories and native-build checks. DecompQuest has not verified that complete workflow yet."
+	case "surreptitiousresearch/halocea":
+		p.Console, p.Supported = "Xbox 360", false
+		p.Game = "Halo: Combat Evolved Anniversary (research corpus)"
+		p.SupportNote = "This is a research reference, not a byte-matching game project. Its source is not intended to rebuild the original exactly, so DecompQuest cannot count verified matching work here."
+	case "scarface-decomp/scarface_decomp":
+		p.Console, p.Supported = "Xbox", false
+		p.SupportNote = "This project mainly targets PC, with Xbox and PS2 work alongside it. It needs your own compiler and game files, plus a custom local verification adapter that DecompQuest has not tested yet."
+	}
 }
 
 var (
@@ -916,7 +1003,7 @@ func platformName(p string) string {
 	return map[string]string{"gc": "GameCube", "wii": "Wii", "n64": "N64", "ps": "PS1", "ps1": "PS1", "psx": "PS1",
 		"ps2": "PS2", "psp": "PSP", "nds": "DS", "gba": "GBA", "gb": "Game Boy", "gbc": "Game Boy Color",
 		"switch": "Switch", "3ds": "3DS", "snes": "SNES", "nes": "NES", "saturn": "Saturn", "dc": "Dreamcast",
-		"xbox": "Xbox", "pc": "PC", "win32": "PC", "wiiu": "Wii U"}[strings.ToLower(p)]
+		"xbox": "Xbox", "xbox360": "Xbox 360", "x360": "Xbox 360", "xenon": "Xbox 360", "pc": "PC", "win32": "PC", "wiiu": "Wii U"}[strings.ToLower(p)]
 }
 
 var consoleWords = []struct {
@@ -936,6 +1023,7 @@ var consoleWords = []struct {
 	{regexp.MustCompile(`(?i)\bsnes\b|super nintendo`), "SNES"},
 	{regexp.MustCompile(`(?i)\bdreamcast\b`), "Dreamcast"},
 	{regexp.MustCompile(`(?i)\bsaturn\b`), "Saturn"},
+	{regexp.MustCompile(`(?i)\bxbox[ -]?360\b|\bx360\b`), "Xbox 360"},
 	{regexp.MustCompile(`(?i)\bxbox\b`), "Xbox"},
 }
 

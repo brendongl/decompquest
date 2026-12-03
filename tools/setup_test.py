@@ -43,6 +43,13 @@ def main():
                         initial = page.evaluate("S.config")
                         assert initial["idleMinutes"] == 0
                         assert not initial["shiftActive"], "Opening the app must leave shifts paused"
+                        # Rendering fixtures expose experimental support and policy uncertainty
+                        # without depending on the live catalogue or this test host's architecture.
+                        page.evaluate("W.selected = new Set()")
+                        adapter_row = page.evaluate("projRow({id:'review-fixture',repo:'owner/project',game:'Synthetic console',template:'n64-gex',supported:true,aiPolicy:'assisted',supportNote:'Clean whole-game check required',progressPct:0})")
+                        assert 'Experimental adapter' in adapter_row and 'Clean whole-game check required' in adapter_row
+                        unknown_row = page.evaluate("projRow({id:'policy-fixture',repo:'owner/project',game:'Synthetic policy',supported:false,aiPolicy:'unconfirmed',progressPct:0})")
+                        assert 'AI permission unconfirmed' in unknown_row and 'AI-assisted' not in unknown_row
                         page.evaluate("async () => { await api('api/shift', {action:'start'}); await refresh(); }")
                         assert page.evaluate("S.shift.active")
                         page.evaluate("async () => { await api('api/config', {shiftActive:false, idleMinutes:30}); await refresh(); }")
@@ -78,7 +85,9 @@ def main():
                         assert page.evaluate("W.library.problems.length > 0")
                         page.locator('summary', has_text='Recent files that did not match').click()
                         assert 'synthetic.dol' in page.locator('details').inner_text()
-                        assert '.rar' in page.locator('#file').get_attribute('accept')
+                        assert page.locator('#file').get_attribute('accept') is None, 'Serial-named PS2 files must not be hidden by extension filters'
+                        assert 'RAR' in page.locator('#drop').inner_text()
+                        assert '.z64/.v64/.n64' in page.locator('#drop').inner_text()
                         print(f"PASS {width}px: real folder scan rejects wrong game and preserves original")
 
                         # Explicit transport fixture: browser upload progress is not disc-verification progress.
@@ -121,6 +130,27 @@ def main():
                         assert "100%" not in page.locator("#app").inner_text()
                         print(f"PASS {width}px: transfer/check stages and real invalid-file rejection")
                         page.evaluate("W.forceWizard = false; modal = settingsModal; render()")
+                        work_folder = page.get_by_label("Work folder", exact=True)
+                        assert work_folder.count() == 1, "Settings must show the work folder chosen during setup"
+                        assert work_folder.input_value() == str(data / "work")
+                        assert work_folder.get_attribute("readonly") is not None
+                        assert work_folder.evaluate("e => getComputedStyle(e).color === getComputedStyle(document.body).color")
+                        work_folder.scroll_into_view_if_needed()
+                        work_folder.select_text()
+                        assert work_folder.evaluate("e => e.selectionEnd - e.selectionStart") == len(str(data / "work"))
+                        box = work_folder.bounding_box()
+                        assert box and 0 <= box["x"] and box["x"] + box["width"] <= width
+                        assert "computer running DecompQuest" in page.locator(".modal").inner_text()
+                        assert "inside the container" in page.locator(".modal").inner_text()
+                        # Rendering-only fixture: long Windows/network-style paths stay intact,
+                        # and path characters cannot create markup. Never save this fake path.
+                        long_path = "C:\\Game work\\" + "long folder name\\" * 20 + "</textarea><img id=path-injection>"
+                        page.evaluate("path => { S.config.workDir = path; render(); }", long_path)
+                        assert work_folder.input_value() == long_path
+                        assert page.locator("#path-injection").count() == 0
+                        assert work_folder.evaluate("e => e.scrollWidth <= e.clientWidth + 1")
+                        page.evaluate("async () => { await refresh(); }")
+                        assert work_folder.input_value() == str(data / "work")
                         assert page.locator('[data-act="checkupdate"]').count() == 1
                         assert page.locator("#s_idleMinutes").count() == 0
                         assert "Only when you press Start" in page.locator(".modal").inner_text()
@@ -131,6 +161,9 @@ def main():
                         page.wait_for_function("S.config.timeFormat === '12h'")
                         page.reload(wait_until="networkidle")
                         assert page.evaluate("S.config.timeFormat") == "12h"
+                        assert page.evaluate("S.config.workDir") == str(data / "work")
+                        assert json.loads((data / "config.json").read_text())["workDir"] == str(data / "work")
+                        print(f"PASS {width}px: Settings shows selectable work folder; saving other settings preserves its path")
                         assert page.evaluate("formatClock(new Date(2026, 0, 1, 23, 10))") == "11:10 PM"
                         page.evaluate("async () => { await setCfg({timeFormat:'24h'}); }")
                         assert page.evaluate("formatClock(new Date(2026, 0, 1, 23, 10))") == "23:10"

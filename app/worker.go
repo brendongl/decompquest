@@ -340,7 +340,7 @@ func finishPiece(pc *Piece, status string, match float64, note string) {
 // ---------- verification: the app's own check, never the AI's word ----------
 
 func isCSource(rel string) bool {
-	for _, e := range []string{".c", ".cpp", ".cc", ".h", ".hpp", ".inc"} {
+	for _, e := range []string{".c", ".cp", ".cpp", ".cc", ".h", ".hpp", ".inc"} {
 		if strings.HasSuffix(rel, e) {
 			return true
 		}

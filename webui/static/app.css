@@ -5,7 +5,7 @@
 html,body{background:var(--bg)}
 body{font-family:'Space Grotesk',system-ui,sans-serif;color:var(--ink);min-height:100vh;-webkit-font-smoothing:antialiased}
 .mono{font-family:'JetBrains Mono',ui-monospace,monospace}
-button,input,select{font:inherit;color:inherit}
+button,input,select,textarea{font:inherit;color:inherit}
 button{cursor:pointer;border:none;background:none}
 a{color:inherit}
 h1{font-size:30px;font-weight:700;letter-spacing:-.01em;margin-bottom:8px}
