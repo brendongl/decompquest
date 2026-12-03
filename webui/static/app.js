@@ -40,7 +40,7 @@ document.addEventListener('input', e => { const t = e.target; if (t.id && t.type
 function html() {
   let page = '';
   if (!S && offline) page = `<div class="wiz"><div style="margin-bottom:6px">${LOGO(56)}</div><h1>DecompQuest is offline</h1><p class="sub">This page is saved on your device, but it cannot reach DecompQuest on the computer. Make sure the computer is on and DecompQuest is running. This page will reconnect by itself.</p></div>`;
-  else if (S && ((!S.config.setupDone && !S.isRemote) || W.showDone || W.forceWizard)) page = wizard();
+  else if (S && ((!S.config.setupDone && S.canConfigure) || W.showDone || W.forceWizard)) page = wizard();
   else if (S) page = `${offline ? '<div class="offline">Connection lost · trying again automatically…</div>' : ''}${dashboard()}${modal ? modal() : ''}`;
   const problem = W.err ? `<div class="app-error" role="alert"><div><b>DecompQuest could not finish that action</b><p>${esc(W.err)}</p></div><button class="btn ghost sm" data-act="dismiss-error">Dismiss</button></div>` : '';
   return problem + page;

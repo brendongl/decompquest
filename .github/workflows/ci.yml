@@ -87,6 +87,15 @@ jobs:
           persist-credentials: false
       - name: Build the exact pull request
         run: docker build --pull -t sparecycles:pr-check .
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Test fresh keyed Docker onboarding
+        run: |
+          python -m pip install --require-hashes -r tools/ci/requirements.txt
+          python -m playwright install --with-deps chromium
+          python tools/docker_setup_test.py --image sparecycles:pr-check
       - name: Smoke test image
         run: |
           docker run -d --name sparecycles-pr -p 127.0.0.1:16421:6420 sparecycles:pr-check

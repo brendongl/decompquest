@@ -1,15 +1,72 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
 	"testing"
 	"time"
 )
+
+func TestUpdateDiscoverySkipsUnusableCandidates(t *testing.T) {
+	older, _, pub, priv := updateFixture(t)
+	older.Sequence = 2
+	fresh := older
+	fresh.Assets = append([]updateAsset(nil), older.Assets...)
+	fresh.Version = "v1.2.4"
+	fresh.Sequence = 3
+	fresh.Assets[0].URL = "https://github.com/brendongl/decompquest/releases/download/v1.2.4/app.exe"
+	freshRaw := signTestUpdate(t, fresh, priv)
+	good := releaseFixture(fresh.Version, false, false, freshRaw)
+	for _, kind := range []string{"expired", "unsigned", "wrong version", "foreign location", "unavailable"} {
+		for _, badFirst := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s/badFirst=%t", kind, badFirst), func(t *testing.T) {
+				badManifest := older
+				if kind == "expired" {
+					badManifest.Expires = time.Now().Add(-time.Hour)
+				}
+				badRaw := signTestUpdate(t, badManifest, priv)
+				if kind == "unsigned" {
+					badRaw = []byte(`{"payload":"e30=","signature":""}`)
+				}
+				bad := releaseFixture(older.Version, false, false, badRaw)
+				if kind == "wrong version" {
+					bad = releaseFixture("v1.2.2", false, false, badRaw)
+				}
+				if kind == "foreign location" {
+					bad.Assets[0].URL = "https://example.invalid/manifest"
+				}
+				releases := []updateRelease{good, bad}
+				if badFirst {
+					releases = []updateRelease{bad, good}
+				}
+				manifests := map[string][]byte{good.Assets[0].URL: freshRaw}
+				if kind != "foreign location" {
+					manifests[bad.Assets[0].URL] = badRaw
+				}
+				client := updateDiscoveryClient(t, releases, manifests)
+				if kind == "unavailable" {
+					base := client.Transport
+					client.Transport = updateFixtureTransport(func(r *http.Request) (*http.Response, error) {
+						if r.URL.String() == bad.Assets[0].URL {
+							return &http.Response{StatusCode: 404, Body: io.NopCloser(strings.NewReader("")), Header: make(http.Header), Request: r}, nil
+						}
+						return base.RoundTrip(r)
+					})
+				}
+				raw, got, err := discoverUpdateEnvelope(context.Background(), client, pub, 1, false, time.Now())
+				if err != nil || got.Sequence != 3 || !bytes.Equal(raw, freshRaw) {
+					t.Fatalf("fresh signed update hidden: sequence=%d err=%v", got.Sequence, err)
+				}
+			})
+		}
+	}
+}
 
 type updateFixtureTransport func(*http.Request) (*http.Response, error)
 

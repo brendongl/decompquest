@@ -1,5 +1,19 @@
 # Spare Cycles bugs
 
+## 2026-12-03: An expired older release blocked a valid update
+- **Symptom:** A client that skipped a release could not discover a newer valid signed update if an intermediate manifest had expired.
+- **Cause:** Confirmed by a failing isolated regression: discovery returned immediately on an unusable candidate, including after finding a valid higher sequence.
+- **Fix:** Continue checking the bounded release list, retain the highest independently verified unexpired candidate, and report rejection errors when no usable update exists. Signature, expiry, sequence and official-location checks remain mandatory for each candidate.
+- **Verified:** Original reproduction and app normal/race tests pass. Ten cases cover expired, unsigned, mismatched-version, foreign-location and unavailable candidates in both list orders. Rejected files are never installed.
+- **Watch for:** Actual Windows replacement is still unverified; this test covers discovery and does not establish Windows runtime support.
+
+## 2026-12-03: Fresh Docker owners were sent past setup
+- **Symptom:** A new Docker install opened the dashboard instead of the setup wizard, even with its correct private link.
+- **Cause:** Confirmed: the UI tested `!isRemote` instead of the server's `canConfigure` permission. Docker port forwarding makes the connection a network peer; keyed owners still have configuration permission.
+- **Fix:** Use `canConfigure` to enter initial setup. Keep anonymous viewers out, preserve the server's authorization checks, and refresh the offline shell cache. Add fresh-install Docker coverage to hosted CI.
+- **Verified:** The new isolated-container Playwright test fails against the previous image at the keyed-owner setup assertion. With the fix, both desktop and phone widths pass initial setup, provider-screen navigation and cookie-preserving reload; anonymous configuration remains forbidden. No login, AI request or real game data is used.
+- **Watch for:** Tests that start with `setupDone=true` or force the wizard cannot verify first-run routing.
+
 ## 2026-12-03: A network client could impersonate localhost
 - **Symptom:** A separate disposable container without the control key received `canControl=true` and `canConfigure=true` by supplying a loopback Host header.
 - **Cause:** Confirmed in the running image: authorization classified requests by a client-controlled Host value without checking the connection peer when listening on the network.

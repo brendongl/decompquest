@@ -5,7 +5,8 @@ Status: local preparation only, not a published release.
 Target tag: `v0.1.0-preview.5`. First signed-update sequence: `1`.
 The permanent Ed25519 public trust root is `release/update-public-key.txt`.
 The private key is maintained separately; never copy it into Git, Actions,
-containers, reports or release assets. A separate secure backup is still needed.
+containers, reports or release assets. An encrypted off-machine backup has been
+created and recovery verified. Keep that backup current without disclosing the key.
 
 ## Required handoff
 

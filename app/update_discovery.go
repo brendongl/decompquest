@@ -68,6 +68,13 @@ func discoverUpdateEnvelope(ctx context.Context, client *http.Client, key ed2551
 		return nil, best, errors.New("The update release list is invalid or too large.")
 	}
 	seen := map[string]bool{}
+	var candidateErr error
+	reject := func(err error) {
+		if candidateErr == nil {
+			candidateErr = err
+		}
+	}
+releasesLoop:
 	for _, release := range releases {
 		if release.Draft || release.Prerelease != preview {
 			continue
@@ -86,7 +93,8 @@ func discoverUpdateEnvelope(ctx context.Context, client *http.Client, key ed2551
 				continue
 			}
 			if manifestURL != "" || a.Size <= 0 || a.Size > 256<<10 || a.URL != "https://github.com/brendongl/decompquest/releases/download/"+release.Tag+"/update-manifest.json" || !officialUpdateAssetURL(a.URL, release.Tag) {
-				return nil, best, errors.New("The update manifest location is not a valid official release asset.")
+				reject(errors.New("The update manifest location is not a valid official release asset."))
+				continue releasesLoop
 			}
 			manifestURL = a.URL
 		}
@@ -96,24 +104,32 @@ func discoverUpdateEnvelope(ctx context.Context, client *http.Client, key ed2551
 		seen[manifestURL] = true
 		raw, err := readUpdateResponse(ctx, client, manifestURL, 256<<10)
 		if err != nil {
-			return nil, best, err
+			reject(err)
+			continue
 		}
 		m, err := verifyUpdateManifest(raw, key, current, now)
 		if m.Version != release.Tag {
-			return nil, best, errors.New("The signed update version does not match its GitHub release.")
+			reject(errors.New("The signed update version does not match its GitHub release."))
+			continue
 		}
 		if errors.Is(err, errNoNewerUpdate) {
 			continue
 		}
 		if err != nil {
-			return nil, best, err
+			reject(err)
+			continue
 		}
 		if m.Sequence > best.Sequence {
 			best, envelope = m, raw
 		}
 	}
 	if envelope == nil {
+		if candidateErr != nil {
+			return nil, best, candidateErr
+		}
 		return nil, best, errNoNewerUpdate
 	}
+	// An unusable historical entry must not hide an independently verified,
+	// unexpired newer release. Rejected candidates never authorize installation.
 	return envelope, best, nil
 }
