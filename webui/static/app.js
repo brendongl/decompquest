@@ -204,10 +204,11 @@ function projRow(p) {
   const on = W.selected.has(p.id);
   const done = p.finished || p.progressPct >= 99.995;
   const available = p.supported && !done;
+  const experimental = ['ps2-stretch-panic', 'n64-gex'].includes(p.template);
   const badge = done ? `<span class="pill">Finished 🎉</span>`
-    : p.aiPolicy === 'welcomes' ? `<span class="pill ok">✓ Welcomes AI</span>` : `<span class="pill warn">AI-assisted</span>`;
-  const soon = !p.supported && !done ? `<span class="pill">Not supported yet</span>` : '';
-  const note = !p.supported && !done && p.supportNote ? `<small style="display:block;margin-top:7px">${esc(p.supportNote)}</small>` : '';
+    : p.aiPolicy === 'welcomes' ? `<span class="pill ok">✓ Welcomes AI</span>` : p.aiPolicy === 'assisted' ? `<span class="pill warn">AI-assisted</span>` : `<span class="pill">AI permission unconfirmed</span>`;
+  const soon = !p.supported && !done ? `<span class="pill">Not supported yet</span>` : experimental && !done ? `<span class="pill warn">Experimental adapter</span>` : '';
+  const note = (!p.supported || experimental) && !done && p.supportNote ? `<small style="display:block;margin-top:7px">${esc(p.supportNote)}</small>` : '';
   const pct = p.nowPct ?? p.progressPct ?? 0;
   return `<div class="card proj ${on ? 'sel' : ''} ${available ? 'click' : ''}" style="display:flex;gap:14px;align-items:center;padding:14px;${available ? '' : 'opacity:.55'}" ${available ? `data-act="toggleproj" data-id="${esc(p.id)}"` : ''}>
     <div class="chk ${on ? 'on' : ''}">${on ? '✓' : ''}</div><div class="cover" style="background:${col(p.color)}">${esc(p.emoji || '🎮')}</div>
@@ -261,8 +262,8 @@ function wFiles() {
   };
   return `${stepsBar(5)}
   <h1>Add your copy of the games</h1><p class="sub">Projects can't share the game itself, so the AI compares its work against <b>your</b> copy. It stays on this computer and is never uploaded.</p>
-  <div class="card drop" id="drop" data-act="choosefile"><div style="font-size:34px;margin-bottom:6px">⤓</div><h2>Drop game files here</h2><small>or click to browse · .iso .rvz .ciso .gcm .dol</small></div>
-  <input type="file" id="file" class="hidden" accept=".iso,.rvz,.ciso,.gcm,.gcz,.wbfs,.wia,.nfs,.dol,.zip,.rar,.7z,.tar,.gz,.tgz">
+  <div class="card drop" id="drop" data-act="choosefile"><div style="font-size:34px;margin-bottom:6px">⤓</div><h2>Drop game files here</h2><small>or click to browse · GameCube/Wii images · N64 .z64/.v64/.n64 · PS2 .iso/.elf or serial-named executable · ZIP, RAR, 7z, TAR, gzip</small></div>
+  <input type="file" id="file" class="hidden">
   <div class="card"><h2>Or scan a game folder</h2><small>Choose a folder on the computer running DecompQuest. Docker needs the folder mounted first. Subfolders are included; shortcuts and DecompQuest's work folder are skipped. Original files stay unchanged. Supports game images and ZIP, RAR, TAR or gzip archives. 7z also works when 7-Zip is installed (included in Docker). Extract password-protected, multi-part and nested archives first.</small><input id="library-path" placeholder="Full folder path" aria-label="Game library folder"><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button class="btn ghost" data-act="librarypick">Browse folders</button><button class="btn" data-act="libraryscan" ${W.library?.running ? 'disabled' : ''}>Scan folder</button>${W.library?.running ? '<button class="btn ghost" data-act="librarycancel">Cancel scan</button>' : ''}</div>${W.library ? `<p role="status">${esc(W.library.message || '')} · ${W.library.checked} files checked · ${W.library.matched} games matched${W.library.current ? ' · Checking ' + esc(W.library.current) : ''}</p>${W.library.problems?.length ? `<details><summary>Recent files that did not match</summary>${W.library.problems.map(p => `<p><b>${esc(p.file)} · ${esc(p.game)}</b><br><small>${esc(p.message)}</small></p>`).join('')}</details>` : ''}` : ''}</div>
   <div style="display:grid;gap:10px">${sel.map(row).join('')}</div>
   ${W.forceWizard ? foot('endwiz', 'Done →', true, !allOK) : foot('next', 'Next →', true, !allOK)}`;
@@ -491,6 +492,9 @@ function settingsModal() {
   return `<div class="modal-bg" data-act="closemodal"><div class="card modal" style="padding:26px">
     <h1 style="font-size:24px">Settings</h1>
     ${modelPicker(c, true)}
+    <div style="margin-top:14px"><label class="lbl" for="settings-work-folder">Work folder</label>
+      <textarea id="settings-work-folder" class="field mono" rows="3" readonly spellcheck="false" aria-describedby="settings-work-folder-help" style="resize:vertical;overflow-wrap:anywhere">${esc(c.workDir || '')}</textarea>
+      <small id="settings-work-folder-help" style="display:block;margin-top:6px">This is the folder chosen during setup on the computer running DecompQuest. You can select and copy the path; viewing it does not move or change your files. In Docker, this path is inside the container.</small></div>
     <div class="grid2" style="margin-top:10px">
       <div><label class="lbl">Processor limit (%)</label><input id="s_cpuPct" class="field mono" type="number" min="10" max="100" value="${c.cpuPct}"></div>
       <div><label class="lbl">Memory limit (%)</label><input id="s_ramPct" class="field mono" type="number" min="10" max="75" value="${c.ramPct}"></div>

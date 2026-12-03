@@ -42,8 +42,11 @@ func insideLibraryPath(root, path string) bool {
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
 }
 func gameExtension(path string) bool {
+	if ps2SerialName.MatchString(filepath.Base(path)) {
+		return true
+	}
 	switch strings.ToLower(filepath.Ext(path)) {
-	case ".iso", ".rvz", ".ciso", ".gcm", ".gcz", ".wbfs", ".wia", ".nfs", ".dol":
+	case ".iso", ".rvz", ".ciso", ".gcm", ".gcz", ".wbfs", ".wia", ".nfs", ".dol", ".z64", ".v64", ".n64", ".elf":
 		return true
 	}
 	return false

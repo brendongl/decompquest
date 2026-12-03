@@ -295,7 +295,7 @@ func newMux() http.Handler {
 		_ = os.MkdirAll(dir, 0o755)
 		ext := strings.ToLower(filepath.Ext(name))
 		if !gameExtension(name) && !archiveExtension(name) {
-			httpErr(w, 400, "DecompQuest cannot use this file type. Choose a supported game image (.iso, .rvz, .ciso, .gcm, .gcz, .wbfs, .wia, .nfs or .dol), or a ZIP, RAR, 7z, TAR or gzip archive. Other archive formats need to be extracted first. Your original files were not changed.")
+			httpErr(w, 400, "DecompQuest cannot use this file type. Choose a GameCube/Wii image (.iso, .rvz, .ciso, .gcm, .gcz, .wbfs, .wia, .nfs or .dol), an N64 ROM (.z64, .v64 or .n64), a PS2 ISO, ELF or serial-named executable, or a ZIP, RAR, 7z, TAR or gzip archive. The selected game still needs a supported build adapter and the exact required version. Other archive formats need to be extracted first. Your original files were not changed.")
 			return
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, 20<<30)

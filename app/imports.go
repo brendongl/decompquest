@@ -17,8 +17,14 @@ var importCopySlot = make(chan struct{}, 1)
 
 func importSuffix(name string) string {
 	lower := strings.ToLower(name)
+	if ps2SerialName.MatchString(filepath.Base(lower)) {
+		return ".elf"
+	}
 	if strings.HasSuffix(lower, ".gz") {
 		inner := strings.TrimSuffix(lower, ".gz")
+		if ps2SerialName.MatchString(filepath.Base(inner)) {
+			return ".elf.gz"
+		}
 		if gameExtension(inner) || strings.HasSuffix(inner, ".tar") {
 			return filepath.Ext(inner) + ".gz"
 		}

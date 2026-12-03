@@ -127,8 +127,13 @@ chmod +x DecompQuest-linux-x64
 The native app opens the same `http://localhost:6420` dashboard. Servers without a desktop can use
 `./DecompQuest-linux-x64 --no-window`; choose another port with `--port 16420`.
 
-Today, unfinished GameCube and Wii projects built on the decomp-toolkit template and using an exact retail
-`main.dol` checksum are supported. Other projects stay visible with the specific build/check support they need.
+Unfinished GameCube and Wii projects built on the decomp-toolkit template and using an exact retail
+`main.dol` checksum are supported. Linux x86-64/Docker also includes experimental, project-specific adapters
+for **Stretch Panic (PS2, USA)** and **Gex 64 (N64, USA, Teraunce's AI-assisted fork)**. These are not generic
+PS2/N64 support. Their original compilers and synthetic comparison tests have passed; full retail-input
+builds have not yet been verified here. The app requires your own exact game file and a successful clean,
+whole-game byte check before starting AI work. See [console adapters](docs/console-adapters.md) for evidence
+and limitations. Other projects stay visible with the specific build/check support they need.
 
 ## For project maintainers
 

@@ -1,5 +1,26 @@
 # Spare Cycles bugs
 
+## 2026-12-03: Console entries lacked project-specific build/check adapters
+- **Symptom:** PS2, Xbox and N64 entries displayed generic missing-support messages.
+- **Cause:** Confirmed: the worker assumed the GameCube/Wii decomp-toolkit layout, input and build commands. Some Xbox entries were actually Xbox 360. A Gex parent repository's link to an AI-assisted fork was incorrectly treated as its own contribution permission.
+- **Fix:** Add compiled, pinned experimental adapters for Stretch Panic USA (PS2) and the explicitly AI-assisted Teraunce Gex64 fork (N64), on Linux x86-64. Add bounded PS2 ISO/executable import and N64 byte-order normalization, preserving exact original hashes and independent whole-output checks. Reject assembly-placeholder credit, protected edits and missing/refused current AI permission. Preserve executable compiler permissions. Keep other games disabled with project-specific reasons rather than inventing working SDKs/verifiers. Display experimental status and update file selection hints.
+- **Verified:** Unit/race tests and vet pass. Both actual pinned compiler toolchains execute synthetic positive/negative comparisons in isolated Docker; PS2 loaded-image checking rejects changed bytes, and N64 linking/conversion work. Cross-compilation is not native Windows/ARM64 runtime proof. Full retail-input workflows remain **missing evidence**, so this is a partial console expansion, not complete console support.
+- **Watch for:** Proprietary Xbox SDKs, unmatched original inputs and project-specific full-build gaps remain blockers. See `docs/console-adapters.md`. No upstream game work was submitted.
+
+## 2026-12-03: Reviewed-source download could exceed storage or lose its prior copy
+- **Symptom:** New regression tests exhausted the disk allowance after the file-list request or forced a manifest-write failure; the download still installed or had already replaced its previous source.
+- **Cause:** Confirmed: the allowance was checked only once, and source replacement preceded manifest installation without rollback.
+- **Fix:** Recheck the budget under the import-copy lock for every exact-length blob and the manifest; stage both; install them as a rollback-capable pair. Preserve recovery backups if rollback itself fails. Check pinned Git hashes and never request excluded research assets.
+- **Verified:** Both regressions failed before and pass after. Race tests also cover short/excess/empty content, interrupted transfer, invalid metadata and rollback after base replacement. No real user source folder was touched by tests.
+- **Watch for:** Abrupt process/power loss is not a filesystem transaction; retained recovery backups are not automatically discarded on rollback failure.
+
+## 2026-12-03: Settings did not show the selected work folder
+- **Symptom:** The folder chosen during setup could not be found in Settings.
+- **Cause:** Confirmed: the wizard saved `workDir`, but `settingsModal()` omitted it entirely.
+- **Fix:** Show the full, selectable work-folder path in a labelled read-only field. Explain that it belongs to the computer running the app and is inside the container for Docker. Do not change paths or migrate files implicitly. Refresh the PWA shell cache.
+- **Verified:** The browser regression fails before the fix at the missing-field assertion and passes on the rebuilt real app at desktop and phone widths. It checks exact saved path, selection, wrapping/escaping of long paths, and unchanged persisted `workDir` after saving other settings. PWA acceptance checks pass; no production configuration or real game files were used.
+- **Watch for:** This adds visibility, not folder relocation. Windows-native runtime and release deployment are separate verification gates.
+
 ## 2026-12-03: An expired older release blocked a valid update
 - **Symptom:** A client that skipped a release could not discover a newer valid signed update if an intermediate manifest had expired.
 - **Cause:** Confirmed by a failing isolated regression: discovery returned immediately on an unusable candidate, including after finding a valid higher sequence.
