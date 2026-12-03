@@ -170,11 +170,12 @@ public GitHub repository as its live queue.
 - [NEEDS ANSWER] Where the shared relay + bot live long term (domain, server, GitHub bot account and a
   GitHub OAuth app for sign-in). Until then I test on this box only.
 
-## Proposed next stage: folder libraries, archives and updates (awaiting approval)
+## Agreed next stage: folder libraries, archives and updates (in progress)
 
 ### What & why
 Find all selected games in folders chosen by the user, including compressed copies, and update the
-installed desktop app without repeatedly visiting GitHub. These features are not yet implemented.
+installed desktop app without repeatedly visiting GitHub. Folder/archive import and signed updater
+code now have local tests; production signing/publication and Windows runtime evidence remain pending.
 
 ### Must do
 1. **Choose folders:** scan only explicit folders on the computer running DecompQuest, including accessible
@@ -204,6 +205,11 @@ installed desktop app without repeatedly visiting GitHub. These features are not
   from a different computer are a separate workflow, not silently treated as server paths.
 
 ## Changelog
+- 2026-12-02: approved folder/archive/update scope. Add a saved 12/24-hour clock preference, newest-code-push
+  catalogue ranking with unknown dates explicit, and measured ETAs where progress supports an estimate (otherwise
+  state that the estimate is unavailable). Add optional Discord game presence to the future roadmap only.
+  Extend console support through independently tested adapters; never enable an unsupported verifier just to
+  remove a disabled row. These additions do not relax project policy, privacy or resource limits.
 - 2026-12-02: owner requested manual Start/Pause instead of idle detection; keep all usage/resource limits.
   Game selection needs a permanently reachable Continue control. File-transfer completion is not verification:
   show Copying (below 100%), then elapsed Checking, then the real correct/wrong-version result.

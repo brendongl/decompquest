@@ -1,0 +1,110 @@
+"""Unit tests only; never compile, sign, publish or access live configuration."""
+import base64
+import hashlib
+import importlib.util
+import json
+import struct
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+spec = importlib.util.spec_from_file_location("package_release", Path(__file__).with_name("package_release.py"))
+release = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(release)
+KEY = base64.b64encode(bytes(range(32))).decode()
+
+
+class ReleasePackagingTests(unittest.TestCase):
+    def test_validation(self):
+        release.validate("v1.2.3-preview.6", 7, KEY)
+        for version in ("1.2.3", "v1.2.3;evil", "v1.2.3\n", "v1.2"):
+            with self.assertRaises(ValueError):
+                release.validate(version, 7, KEY)
+        for sequence in (0, -1, 2**64, True):
+            with self.assertRaises(ValueError):
+                release.validate("v1.2.3", sequence, KEY)
+        for key in ("not-base64", base64.b64encode(b"short").decode(), KEY + "\n"):
+            with self.assertRaises(ValueError):
+                release.validate("v1.2.3", 1, key)
+
+    def test_commands(self):
+        for goos, arch, filename in release.PLATFORMS:
+            command, env = release.build_command("v1.2.3", 9, KEY, goos, arch, Path(filename))
+            self.assertIn("-trimpath", command)
+            self.assertIn("-buildvcs=true", command)
+            flags = command[command.index("-ldflags") + 1]
+            self.assertIn("main.version=1.2.3", flags)
+            self.assertIn("main.updateSequence=9", flags)
+            self.assertIn("main.updatePublicKey=" + KEY, flags)
+            self.assertIn("main.previewBuild=true", flags)
+            self.assertIn("main.releaseMetadataRequired=true", flags)
+            self.assertEqual("-H=windowsgui" in flags, goos == "windows")
+            self.assertEqual((env["GOOS"], env["GOARCH"], env["CGO_ENABLED"]), (goos, arch, "0"))
+            self.assertEqual(env["GOPROXY"], "off")
+
+    def test_output_must_be_new_and_outside_checkout(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            repo = root / "repo"
+            repo.mkdir()
+            for output in (repo, repo / "dist", root):
+                with self.assertRaises(ValueError):
+                    release.output_path(repo, output)
+            self.assertEqual(release.output_path(repo, root / "new"), root / "new")
+
+    def test_dirty_source_refused(self):
+        with tempfile.TemporaryDirectory() as temp:
+            repo = Path(temp)
+            with patch.object(release, "git", side_effect=[str(repo), "?? untracked"]):
+                with self.assertRaisesRegex(ValueError, "untracked"):
+                    release.clean_head(repo)
+            with patch.object(release, "git", side_effect=[str(repo), " M app/main.go"]):
+                with self.assertRaisesRegex(ValueError, "tracked"):
+                    release.clean_head(repo)
+
+    def test_provenance_has_public_fields_and_content_hashes(self):
+        head = "a" * 40
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            repo = root / "repo"
+            repo.mkdir()
+            output = root / "release"
+            def run(command, **kwargs):
+                self.assertFalse(kwargs.get("shell", False))
+                if command[:2] == ["git", "clone"]:
+                    Path(command[-1]).mkdir()
+                if command[:2] == ["go", "build"]:
+                    Path(command[command.index("-o") + 1]).write_bytes(b"synthetic executable")
+            def inspect(command, **kwargs):
+                if command[:3] == ["go", "version", "-m"]:
+                    return f"build vcs.revision={head}\nbuild vcs.modified=false\n"
+                return "go version fixture linux/amd64\n"
+            with patch.object(release, "clean_head", return_value=head), patch.object(release.subprocess, "run", side_effect=run), patch.object(release.subprocess, "check_output", side_effect=inspect):
+                result = release.package(repo, output, "v1.2.3", 9, KEY)
+            manifest = json.loads((output / "provenance.json").read_text())
+            self.assertEqual(manifest, result)
+            self.assertEqual(manifest["commit"], head)
+            self.assertFalse(manifest["signed"])
+            self.assertFalse(manifest["published"])
+            self.assertEqual(len(manifest["assets"]), 3)
+            self.assertNotIn(str(root), json.dumps(manifest))
+            for asset in manifest["assets"]:
+                payload = (output / asset['name']).read_bytes()
+                self.assertEqual(asset['sha256'], hashlib.sha256(payload).hexdigest())
+                self.assertTrue(payload.endswith(release.METADATA_FOOTER))
+                end = len(payload) - len(release.METADATA_FOOTER) - 4
+                size = struct.unpack('>I', payload[end:end+4])[0]
+                metadata = json.loads(payload[end-size:end])
+                self.assertEqual(metadata['rawSHA256'], hashlib.sha256(b'synthetic executable').hexdigest())
+                self.assertEqual(metadata['vcsRevision'], head)
+                self.assertEqual(metadata['sequence'], 9)
+                self.assertEqual(metadata['publicKey'], KEY)
+                self.assertEqual(metadata['os'], asset['os'])
+                with self.assertRaisesRegex(ValueError, 'already contains'):
+                    release.append_metadata(output / asset['name'], 'v1.2.3', 9, KEY, asset['os'], asset['arch'], head)
+            self.assertEqual(len((output / "SHA256SUMS").read_text().splitlines()), 3)
+
+
+if __name__ == "__main__":
+    unittest.main()

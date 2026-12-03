@@ -20,7 +20,8 @@
     "sha1": "d1b8deabfec5a96bf38945665ffe203867612c1c",
     "gate": "",
     "rules": "CONTRIBUTING.md",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-11-30T16:48:46Z"
   },
   {
     "id": "geist-decompiled",
@@ -43,7 +44,8 @@
     "sha1": "6612f52ce6c50bb831ffddd5264b22973304f288",
     "gate": "",
     "rules": "CONTRIBUTING.md",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-11-30T03:14:33Z"
   },
   {
     "id": "fsa",
@@ -66,7 +68,8 @@
     "sha1": "d86b3d9f785566e34264035e140ef3daf3cc19f0",
     "gate": "python3 tools/gate.py",
     "rules": "CONTRIBUTING.md",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-11-28T09:33:53Z"
   },
   {
     "id": "rb3",
@@ -89,7 +92,8 @@
     "sha1": "189b001188a2f8ab769e72364440022407fe09d2",
     "gate": "",
     "rules": "CONTRIBUTING.md",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-11-29T02:37:48Z"
   },
   {
     "id": "egggame",
@@ -112,7 +116,8 @@
     "sha1": "69960dfc64faeec9cdded52aa71564ccd1c6996a",
     "gate": "",
     "rules": "",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-11-15T19:39:28Z"
   },
   {
     "id": "crashwoc-decomp-gc",
@@ -135,7 +140,8 @@
     "sha1": "c9cbd49a9eb0006f55533eb7d0fb5ebe2a73b72f",
     "gate": "",
     "rules": "",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-11-01T03:43:11Z"
   },
   {
     "id": "decomp",
@@ -158,7 +164,8 @@
     "sha1": "fba1ebd505bebf4c6e8b89eb2dca306310b53822",
     "gate": "",
     "rules": "CONTRIBUTING.md",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-11-14T07:19:34Z"
   },
   {
     "id": "nkhoit-fzgx",
@@ -181,7 +188,8 @@
     "sha1": "421c88106697d3275a3fc26fb7a01bf6d816b271",
     "gate": "",
     "rules": "CONTRIBUTING.md",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-10-23T05:01:36Z"
   },
   {
     "id": "fzgx",
@@ -204,7 +212,8 @@
     "sha1": "421c88106697d3275a3fc26fb7a01bf6d816b271",
     "gate": "",
     "rules": "CONTRIBUTING.md",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-09-16T20:40:33Z"
   },
   {
     "id": "ffcc",
@@ -227,7 +236,8 @@
     "sha1": "ba57add3e93ea97b0a93ed77037173217bc89eaa",
     "gate": "",
     "rules": "",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-11-26T01:21:37Z"
   },
   {
     "id": "fepor",
@@ -250,7 +260,8 @@
     "sha1": "9d00d7d407750b82cb1cfccc56f8aa8a89cc8851",
     "gate": "",
     "rules": "",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-11-29T04:09:27Z"
   },
   {
     "id": "gauntlet-dark-legacy",
@@ -274,7 +285,8 @@
     "sha1": "7cba77aa496eb0fc5ffec60efd9680aa9635d679",
     "gate": "",
     "rules": "",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-09-25T14:24:41Z"
   },
   {
     "id": "mkgp2",
@@ -297,7 +309,8 @@
     "sha1": "ea30f3b1cd90b133ce9affa3ffe3bb26408e7e65",
     "gate": "",
     "rules": "CONTRIBUTING.md",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-12-02T14:17:19Z"
   },
   {
     "id": "marioparty8",
@@ -320,7 +333,8 @@
     "sha1": "adfa8f211b9006297c53082b5778d52341752945",
     "gate": "",
     "rules": "",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-10-25T22:53:14Z"
   },
   {
     "id": "mhtri",
@@ -343,7 +357,8 @@
     "sha1": "bf4850739478caaedfe675949eb7c28595a7fde9",
     "gate": "",
     "rules": "",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-11-28T19:27:49Z"
   },
   {
     "id": "mvp2005",
@@ -367,7 +382,8 @@
     "sha1": "da6becdbea614d03c4b5eae9f8a0fb08e0a184dd",
     "gate": "",
     "rules": "CONTRIBUTING.md",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-12-02T14:16:05Z"
   },
   {
     "id": "pbr",
@@ -390,7 +406,8 @@
     "sha1": "ffcd539d239722b8bb27e45c9ad4aacc818c8933",
     "gate": "",
     "rules": "CONTRIBUTING.md",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-12-02T12:08:19Z"
   },
   {
     "id": "n100f",
@@ -414,7 +431,8 @@
     "sha1": "c77fb29d39b5898933e8ef4d1ccd2ddac404554e",
     "gate": "",
     "rules": "CONTRIBUTING.md",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-11-16T07:38:46Z"
   },
   {
     "id": "sdwiidecomp",
@@ -437,7 +455,8 @@
     "sha1": "b2df499fc3325ad5a11db613f62256888be9ead8",
     "gate": "",
     "rules": "",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2025-07-27T22:08:46Z"
   },
   {
     "id": "shsm",
@@ -460,7 +479,8 @@
     "sha1": "6a3964eaf1ebe8225283363e4161a793a03683d3",
     "gate": "",
     "rules": "",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-11-16T16:54:59Z"
   },
   {
     "id": "sonicheroes",
@@ -483,7 +503,8 @@
     "sha1": "9214426b8a3fb1d6fe3dcff09bcc1a959e1e04a8",
     "gate": "",
     "rules": "CONTRIBUTING.md",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-11-24T18:00:21Z"
   },
   {
     "id": "sms-english",
@@ -506,7 +527,8 @@
     "sha1": "a6782903ef79d4196c8489ecb1b57decb5b3728f",
     "gate": "",
     "rules": "",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-10-07T01:58:38Z"
   },
   {
     "id": "sms",
@@ -529,7 +551,8 @@
     "sha1": "9f5a8caf56f5356aeac9d3ed28bf8de976a03625",
     "gate": "",
     "rules": "",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-12-02T11:18:02Z"
   },
   {
     "id": "graffito",
@@ -552,7 +575,8 @@
     "sha1": "9f5a8caf56f5356aeac9d3ed28bf8de976a03625",
     "gate": "",
     "rules": "CONTRIBUTING.md",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-10-04T16:39:10Z"
   },
   {
     "id": "ssgs2",
@@ -575,7 +599,8 @@
     "sha1": "d89a0066a52e8140f11e0907879441a5836e00d5",
     "gate": "",
     "rules": "",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-11-26T22:48:43Z"
   },
   {
     "id": "incredibles",
@@ -598,7 +623,8 @@
     "sha1": "c7413be2fba5b8cc47b7506ecb7785677a4a1c12",
     "gate": "",
     "rules": "",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-11-25T18:00:25Z"
   },
   {
     "id": "thelaststorydecomp",
@@ -621,7 +647,8 @@
     "sha1": "d4275869483fbc681f2ce6eddfbd9742e40c6b64",
     "gate": "",
     "rules": "",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-12-02T10:47:52Z"
   },
   {
     "id": "sims2decomp",
@@ -644,7 +671,8 @@
     "sha1": "d15b7be1396544a15728f25f732db63a7cfcc877",
     "gate": "",
     "rules": "CONTRIBUTING.md",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-06-10T04:16:10Z"
   },
   {
     "id": "bustin-out",
@@ -667,7 +695,8 @@
     "sha1": "26f0bf319a5fd3ea3d3d86e6117fbc78e259231c",
     "gate": "",
     "rules": "",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-10-11T00:02:02Z"
   },
   {
     "id": "wiiplay",
@@ -690,7 +719,8 @@
     "sha1": "0da5e7e51135219f580ad011d1b635bc83569bb9",
     "gate": "",
     "rules": "",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-10-30T07:38:48Z"
   },
   {
     "id": "crackdown2",
@@ -714,7 +744,8 @@
     "sha1": "",
     "gate": "",
     "rules": "CONTRIBUTING.md",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-12-02T11:55:57Z"
   },
   {
     "id": "moh-frontline",
@@ -738,7 +769,8 @@
     "sha1": "",
     "gate": "",
     "rules": "CONTRIBUTING.md",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-12-02T11:57:59Z"
   },
   {
     "id": "moh-rising-sun",
@@ -762,7 +794,8 @@
     "sha1": "",
     "gate": "",
     "rules": "CONTRIBUTING.md",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-11-29T04:26:23Z"
   },
   {
     "id": "scott-pilgrim-switch",
@@ -786,7 +819,8 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-11-25T21:48:13Z"
   },
   {
     "id": "stretch-panic-usa",
@@ -810,7 +844,8 @@
     "sha1": "",
     "gate": "",
     "rules": "CONTRIBUTING.md",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-11-26T11:01:00Z"
   },
   {
     "id": "thps64",
@@ -834,7 +869,8 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-10-24T18:19:07Z"
   },
   {
     "id": "acnl",
@@ -858,7 +894,8 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-11-24T19:01:14Z"
   },
   {
     "id": "bw1",
@@ -882,7 +919,8 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-11-30T19:50:19Z"
   },
   {
     "id": "bof3",
@@ -906,7 +944,8 @@
     "sha1": "",
     "gate": "",
     "rules": "CONTRIBUTING.md",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-12-02T10:08:42Z"
   },
   {
     "id": "cmr2decomp",
@@ -930,7 +969,8 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-11-07T09:50:46Z"
   },
   {
     "id": "conkers-bfd",
@@ -954,7 +994,8 @@
     "sha1": "",
     "gate": "",
     "rules": "CONTRIBUTING.md",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-12-02T09:27:46Z"
   },
   {
     "id": "conker",
@@ -978,7 +1019,8 @@
     "sha1": "",
     "gate": "",
     "rules": "CONTRIBUTING.md",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-12-02T08:28:49Z"
   },
   {
     "id": "desktop-melee",
@@ -1002,7 +1044,8 @@
     "sha1": "",
     "gate": "",
     "rules": "CONTRIBUTING.md",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-11-09T04:13:40Z"
   },
   {
     "id": "dw4",
@@ -1026,7 +1069,8 @@
     "sha1": "",
     "gate": "",
     "rules": "CONTRIBUTING.md",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-11-24T12:22:10Z"
   },
   {
     "id": "emeraldff-romhack",
@@ -1050,7 +1094,8 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-11-20T10:49:25Z"
   },
   {
     "id": "ff7",
@@ -1074,7 +1119,8 @@
     "sha1": "",
     "gate": "",
     "rules": "CONTRIBUTING.md",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-11-15T10:08:34Z"
   },
   {
     "id": "germs",
@@ -1098,7 +1144,8 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-11-22T20:08:37Z"
   },
   {
     "id": "gex64decomp",
@@ -1122,7 +1169,8 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-09-03T02:38:33Z"
   },
   {
     "id": "glover",
@@ -1146,7 +1194,8 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-11-21T03:23:14Z"
   },
   {
     "id": "god-hand",
@@ -1170,7 +1219,8 @@
     "sha1": "",
     "gate": "",
     "rules": "CONTRIBUTING.md",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-12-01T19:18:10Z"
   },
   {
     "id": "gt4",
@@ -1194,7 +1244,8 @@
     "sha1": "",
     "gate": "",
     "rules": "CONTRIBUTING.md",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-11-28T14:46:02Z"
   },
   {
     "id": "gh3",
@@ -1218,7 +1269,8 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-10-25T16:45:56Z"
   },
   {
     "id": "halocea",
@@ -1242,7 +1294,8 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-08-20T08:18:37Z"
   },
   {
     "id": "homm3",
@@ -1266,7 +1319,8 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-12-02T13:52:59Z"
   },
   {
     "id": "katam",
@@ -1290,7 +1344,8 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-11-29T10:27:01Z"
   },
   {
     "id": "kl-eod",
@@ -1314,7 +1369,8 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-10-05T00:47:28Z"
   },
   {
     "id": "kknd",
@@ -1338,7 +1394,8 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-09-24T19:24:07Z"
   },
   {
     "id": "legaia2",
@@ -1362,7 +1419,8 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-11-28T12:09:56Z"
   },
   {
     "id": "lego-pirates-of-the-caribbean",
@@ -1386,7 +1444,8 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-11-25T04:25:38Z"
   },
   {
     "id": "lego-star-wars-ii-the-original-trilogy",
@@ -1410,7 +1469,8 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-11-19T21:15:51Z"
   },
   {
     "id": "legoland",
@@ -1434,7 +1494,8 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-09-26T18:30:27Z"
   },
   {
     "id": "lemball",
@@ -1458,7 +1519,8 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-11-17T10:55:39Z"
   },
   {
     "id": "lsd",
@@ -1482,7 +1544,8 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-11-15T02:55:13Z"
   },
   {
     "id": "bowsers-inside-story",
@@ -1506,7 +1569,8 @@
     "sha1": "",
     "gate": "",
     "rules": "CONTRIBUTING.md",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-10-26T10:04:48Z"
   },
   {
     "id": "mkds",
@@ -1530,7 +1594,8 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-07-24T05:47:35Z"
   },
   {
     "id": "medabots-expansion",
@@ -1554,7 +1619,8 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-12-01T00:17:18Z"
   },
   {
     "id": "ptitty12-mvp2005",
@@ -1578,7 +1644,8 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-12-02T14:11:05Z"
   },
   {
     "id": "miyoo64",
@@ -1602,7 +1669,8 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-12-02T13:58:19Z"
   },
   {
     "id": "nflstreet2",
@@ -1626,7 +1694,8 @@
     "sha1": "",
     "gate": "",
     "rules": "CONTRIBUTING.md",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-12-02T12:51:08Z"
   },
   {
     "id": "open-sinnoh",
@@ -1650,7 +1719,8 @@
     "sha1": "",
     "gate": "",
     "rules": "CONTRIBUTING.md",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-12-01T07:33:47Z"
   },
   {
     "id": "paperboy-n64",
@@ -1674,7 +1744,8 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-09-27T11:51:21Z"
   },
   {
     "id": "pokemontrinity",
@@ -1698,7 +1769,8 @@
     "sha1": "",
     "gate": "",
     "rules": "CONTRIBUTING.md",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-09-28T20:50:05Z"
   },
   {
     "id": "crystalosd",
@@ -1722,7 +1794,8 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-10-12T23:46:53Z"
   },
   {
     "id": "ps2-decomp-kit-windows",
@@ -1746,7 +1819,8 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-11-21T17:40:11Z"
   },
   {
     "id": "rac5-sm",
@@ -1770,7 +1844,8 @@
     "sha1": "",
     "gate": "",
     "rules": "CONTRIBUTING.md",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-12-02T14:15:43Z"
   },
   {
     "id": "rac3",
@@ -1794,7 +1869,8 @@
     "sha1": "",
     "gate": "",
     "rules": "CONTRIBUTING.md",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-12-02T13:24:15Z"
   },
   {
     "id": "rac4",
@@ -1818,7 +1894,8 @@
     "sha1": "",
     "gate": "",
     "rules": "CONTRIBUTING.md",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-11-21T21:07:16Z"
   },
   {
     "id": "recvx",
@@ -1842,7 +1919,8 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-11-06T18:26:39Z"
   },
   {
     "id": "tenchu",
@@ -1866,7 +1944,8 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-10-31T22:36:55Z"
   },
   {
     "id": "rb3-xenon",
@@ -1890,7 +1969,8 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-11-29T06:59:44Z"
   },
   {
     "id": "scarface",
@@ -1914,7 +1994,8 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-12-02T11:43:16Z"
   },
   {
     "id": "ss2decomp",
@@ -1938,7 +2019,8 @@
     "sha1": "",
     "gate": "",
     "rules": "CONTRIBUTING.md",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-11-26T06:13:41Z"
   },
   {
     "id": "sly2",
@@ -1962,7 +2044,8 @@
     "sha1": "",
     "gate": "",
     "rules": "CONTRIBUTING.md",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-12-02T12:11:19Z"
   },
   {
     "id": "sly1",
@@ -1986,7 +2069,8 @@
     "sha1": "",
     "gate": "",
     "rules": "CONTRIBUTING.md",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-11-26T04:27:19Z"
   },
   {
     "id": "sm64ds",
@@ -2010,7 +2094,8 @@
     "sha1": "",
     "gate": "",
     "rules": "CONTRIBUTING.md",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-12-01T21:28:29Z"
   },
   {
     "id": "tbg",
@@ -2034,7 +2119,8 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-12-02T13:14:19Z"
   },
   {
     "id": "botw",
@@ -2058,7 +2144,8 @@
     "sha1": "",
     "gate": "",
     "rules": "Contributing.md",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-11-30T22:16:21Z"
   },
   {
     "id": "sims-2-the",
@@ -2082,7 +2169,8 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-11-28T15:34:04Z"
   },
   {
     "id": "thug",
@@ -2106,7 +2194,8 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-11-15T00:03:02Z"
   },
   {
     "id": "topspin4",
@@ -2130,7 +2219,8 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-12-02T14:12:02Z"
   },
   {
     "id": "tt",
@@ -2154,7 +2244,8 @@
     "sha1": "",
     "gate": "",
     "rules": "CONTRIBUTING.md",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-11-27T00:55:43Z"
   },
   {
     "id": "xenogears",
@@ -2178,7 +2269,8 @@
     "sha1": "",
     "gate": "",
     "rules": "CONTRIBUTING.md",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-12-02T10:04:34Z"
   },
   {
     "id": "virtua-tennis",
@@ -2202,7 +2294,8 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-11-23T12:05:43Z"
   },
   {
     "id": "dbz-bt4-tag-team",
@@ -2226,7 +2319,8 @@
     "sha1": "",
     "gate": "",
     "rules": "CONTRIBUTING.md",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-12-01T23:23:48Z"
   },
   {
     "id": "zoidslegacydecomp",
@@ -2250,7 +2344,8 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": false
+    "finished": false,
+    "lastActivity": "2026-11-26T17:12:52Z"
   },
   {
     "id": "crashbandicootxs",
@@ -2274,7 +2369,8 @@
     "sha1": "",
     "gate": "",
     "rules": "CONTRIBUTING.md",
-    "finished": true
+    "finished": true,
+    "lastActivity": "2026-10-21T19:54:27Z"
   },
   {
     "id": "gba-beyblade-vforce",
@@ -2298,7 +2394,8 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": true
+    "finished": true,
+    "lastActivity": "2026-09-24T13:23:41Z"
   },
   {
     "id": "bfm",
@@ -2322,7 +2419,8 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": true
+    "finished": true,
+    "lastActivity": "2026-11-23T20:10:15Z"
   },
   {
     "id": "crashwoc-decomp-ps2",
@@ -2346,7 +2444,8 @@
     "sha1": "",
     "gate": "",
     "rules": "CONTRIBUTING.md",
-    "finished": true
+    "finished": true,
+    "lastActivity": "2026-11-15T11:17:56Z"
   },
   {
     "id": "fzero-gx",
@@ -2369,7 +2468,8 @@
     "sha1": "421c88106697d3275a3fc26fb7a01bf6d816b271",
     "gate": "",
     "rules": "CONTRIBUTING.md",
-    "finished": true
+    "finished": true,
+    "lastActivity": "2026-12-02T14:15:57Z"
   },
   {
     "id": "forecast",
@@ -2393,7 +2493,8 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": true
+    "finished": true,
+    "lastActivity": "2026-11-01T21:03:47Z"
   },
   {
     "id": "knidl",
@@ -2417,7 +2518,8 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": true
+    "finished": true,
+    "lastActivity": "2026-10-05T15:17:19Z"
   },
   {
     "id": "kleod",
@@ -2441,7 +2543,8 @@
     "sha1": "",
     "gate": "",
     "rules": "CONTRIBUTING.md",
-    "finished": true
+    "finished": true,
+    "lastActivity": "2026-12-01T04:53:58Z"
   },
   {
     "id": "lsddecomp",
@@ -2465,7 +2568,8 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": true
+    "finished": true,
+    "lastActivity": "2026-10-17T12:49:07Z"
   },
   {
     "id": "nagano-winter-olympics-98-n64",
@@ -2489,7 +2593,8 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": true
+    "finished": true,
+    "lastActivity": "2026-10-30T19:41:09Z"
   },
   {
     "id": "nfshs-psx",
@@ -2513,7 +2618,8 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": true
+    "finished": true,
+    "lastActivity": "2026-11-20T08:51:42Z"
   },
   {
     "id": "ttyd",
@@ -2536,7 +2642,8 @@
     "sha1": "cf559d97fef1b3efb8788126250aee88f0491410",
     "gate": "",
     "rules": "",
-    "finished": true
+    "finished": true,
+    "lastActivity": "2026-11-25T22:12:56Z"
   },
   {
     "id": "parasite-eve-2",
@@ -2560,7 +2667,8 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": true
+    "finished": true,
+    "lastActivity": "2026-11-17T13:24:08Z"
   },
   {
     "id": "pkmn-colosseum",
@@ -2583,7 +2691,8 @@
     "sha1": "870e8b9693ca780782d80f22a6a4572d8ba9458f",
     "gate": "",
     "rules": "CONTRIBUTING.md",
-    "finished": true
+    "finished": true,
+    "lastActivity": "2026-11-08T00:24:53Z"
   },
   {
     "id": "rac1",
@@ -2607,7 +2716,8 @@
     "sha1": "",
     "gate": "",
     "rules": "CONTRIBUTING.md",
-    "finished": true
+    "finished": true,
+    "lastActivity": "2026-11-15T16:04:49Z"
   },
   {
     "id": "rac2",
@@ -2631,7 +2741,8 @@
     "sha1": "",
     "gate": "",
     "rules": "CONTRIBUTING.md",
-    "finished": true
+    "finished": true,
+    "lastActivity": "2026-11-27T19:42:58Z"
   },
   {
     "id": "snowboardkids",
@@ -2655,7 +2766,8 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": true
+    "finished": true,
+    "lastActivity": "2026-10-31T14:12:32Z"
   },
   {
     "id": "snowboardkids2",
@@ -2679,7 +2791,8 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": true
+    "finished": true,
+    "lastActivity": "2026-10-23T00:58:57Z"
   },
   {
     "id": "sfa",
@@ -2702,7 +2815,8 @@
     "sha1": "e750e8e894707a52446118a4b84f1b58b677b269",
     "gate": "",
     "rules": "",
-    "finished": true
+    "finished": true,
+    "lastActivity": "2026-11-12T00:00:08Z"
   },
   {
     "id": "ssb-decomp-re",
@@ -2726,7 +2840,8 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": true
+    "finished": true,
+    "lastActivity": "2026-10-20T21:20:01Z"
   },
   {
     "id": "tw2004",
@@ -2750,7 +2865,8 @@
     "sha1": "bbbc55485e51973931dee169e7bf87bc7379223f",
     "gate": "",
     "rules": "CONTRIBUTING.md",
-    "finished": true
+    "finished": true,
+    "lastActivity": "2026-10-28T13:11:15Z"
   },
   {
     "id": "tokimemo-ps1",
@@ -2774,7 +2890,8 @@
     "sha1": "",
     "gate": "",
     "rules": "CONTRIBUTING.md",
-    "finished": true
+    "finished": true,
+    "lastActivity": "2026-11-03T16:00:32Z"
   },
   {
     "id": "eds",
@@ -2798,6 +2915,7 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": true
+    "finished": true,
+    "lastActivity": "2026-10-04T21:06:47Z"
   }
 ]

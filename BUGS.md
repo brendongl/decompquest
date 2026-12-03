@@ -1,5 +1,58 @@
 # Spare Cycles bugs
 
+## 2026-12-03: An expired older release blocked a valid update
+- **Symptom:** A client that skipped a release could not discover a newer valid signed update if an intermediate manifest had expired.
+- **Cause:** Confirmed by a failing isolated regression: discovery returned immediately on an unusable candidate, including after finding a valid higher sequence.
+- **Fix:** Continue checking the bounded release list, retain the highest independently verified unexpired candidate, and report rejection errors when no usable update exists. Signature, expiry, sequence and official-location checks remain mandatory for each candidate.
+- **Verified:** Original reproduction and app normal/race tests pass. Ten cases cover expired, unsigned, mismatched-version, foreign-location and unavailable candidates in both list orders. Rejected files are never installed.
+- **Watch for:** Actual Windows replacement is still unverified; this test covers discovery and does not establish Windows runtime support.
+
+## 2026-12-03: Fresh Docker owners were sent past setup
+- **Symptom:** A new Docker install opened the dashboard instead of the setup wizard, even with its correct private link.
+- **Cause:** Confirmed: the UI tested `!isRemote` instead of the server's `canConfigure` permission. Docker port forwarding makes the connection a network peer; keyed owners still have configuration permission.
+- **Fix:** Use `canConfigure` to enter initial setup. Keep anonymous viewers out, preserve the server's authorization checks, and refresh the offline shell cache. Add fresh-install Docker coverage to hosted CI.
+- **Verified:** The new isolated-container Playwright test fails against the previous image at the keyed-owner setup assertion. With the fix, both desktop and phone widths pass initial setup, provider-screen navigation and cookie-preserving reload; anonymous configuration remains forbidden. No login, AI request or real game data is used.
+- **Watch for:** Tests that start with `setupDone=true` or force the wizard cannot verify first-run routing.
+
+## 2026-12-03: A network client could impersonate localhost
+- **Symptom:** A separate disposable container without the control key received `canControl=true` and `canConfigure=true` by supplying a loopback Host header.
+- **Cause:** Confirmed in the running image: authorization classified requests by a client-controlled Host value without checking the connection peer when listening on the network.
+- **Fix:** Network-bound listeners require an actual loopback socket peer for implicit local trust; other callers require the private key, even through a Docker published localhost port. Forwarded headers never establish local trust. Empty configured keys fail closed. Native loopback-only listeners retain their desktop behavior.
+- **Verified:** Added a regression covering network/IPv6/malformed peers, positive keyed control and empty-key failure; it failed before the fix and passes afterward with the full race suite. A separate container repeating the original request now receives `canControl=false`, `canConfigure=false`. The rebuilt image also passes all 24 desktop/phone browser checks with explicit keyed access.
+- **Watch for:** Docker owners must open the keyed link printed in their container log; a keyless localhost browser is view-only. Do not weaken the boundary to accommodate an untrusted reverse proxy.
+
+## 2026-12-03: Zero settings silently disabled spending/storage caps
+- **Symptom:** Saving `moneyCap: 0` or `diskGB: 0` returned success and disabled the corresponding limit; malformed numeric types also reported success without applying the requested setting.
+- **Cause:** Confirmed via the previous Docker image and failing regression tests: only CPU/RAM/reserve were clamped, while worker/import guards interpreted non-positive caps as unlimited. JSON decode failures during config merge were silently discarded.
+- **Fix:** Validate patch types and positive finite money caps, bound disk limits, cap the settings request size, and fail closed before/during API work when a persisted spending cap is invalid. Reject bad patches without changing settings.
+- **Verified:** Original tests fail on the previous behavior, then pass with the fix; complete Go race suite and vet pass. Rebuilt Docker rejects zero/negative/null caps and malformed types without changing configuration; all 23 negative-path checks pass.
+- **Watch for:** This prevents disabling the spending gate; it does not make third-party billing or delayed usage accounting a guaranteed real-time spending cutoff.
+
+## 2026-12-03: Docker hid update failures and overstated resource limits
+- **Symptom:** Check for updates returned only Docker-manager instructions even when signing was unconfigured or the check failed. An unlimited container claimed a hard CPU/RAM cap was enforced.
+- **Cause:** Confirmed in the running previous image: `updateStatus` overwrote every result in Docker; `limitMethod` assumed the container environment implied configured runtime caps. Inspect showed zero Docker memory/CPU quotas while the UI claimed enforcement.
+- **Fix:** Preserve check outcomes and configuration errors, append Docker-specific installation guidance, and replace desktop restart instructions only when an update exists. Explain that hard caps must be configured in Docker and the in-app setting controls build jobs. Add public key/sequence build arguments for keyed container release builds.
+- **Verified:** Both regression tests failed before the fixes and pass afterward. Rebuilt Docker with a public key and deliberately blocked update network reports the actual connection failure plus Docker guidance. No-cap container no longer claims an enforced cap. Runtime binary hash matches the rebuilt image.
+- **Watch for:** No Docker socket or authority to change host limits is added. OS/manager limits and Windows runtime remain separate evidence.
+
+## 2026-12-02: Imports, retries and update preparation
+- **Symptom:** Requested multi-game folder import, useful progress after repeated near-matches, measured build times, and in-app updates.
+- **Cause:** Confirmed: imports reused extraction paths, a cancelled/bad replacement could lose an existing copy, partial source was discarded, and no signed updater existed. Review also reproduced stale cached disk usage allowing sequential imports past the configured allowance.
+- **Fix:** Private staging with rollback, exact-hash checks, bounded archive readers, cancellable imports/tool downloads, explicit confined folder scans and recent mismatch details. Fresh storage accounting replaces cached import allowances. Keep independently checked partial drafts separate from accepted work; invalidate drafts when the baseline changes. Explicit retry never starts a shift or bypasses limits. Build stages use their own previous successful duration. Added signed update discovery, staging and separate-process restart/rollback with a local signing tool.
+- **Verified:** ⚠️ Go race tests, synthetic import/archive/confinement/cancellation/rollback tests, desktop/mobile browser checks, Docker browser24 and PWA19 checks, and Windows cross-compilation pass. Linux real-app update/restart and failed-start rollback preserve configuration. No real game contents used in these tests. Production signing and actual Windows replacement remain missing evidence.
+- **Watch for:** 7z requires installed 7-Zip (included in Docker); Linux native and packaged decoder fixtures pass. Encrypted/multipart/nested archives remain unsupported. Network-filesystem stalls and external extractor disk enforcement are not hard OS-level guarantees. New-console adapters must retain their verification gate; no unsupported games were enabled.
+
+## 2026-12-02: Oversized sign-in output could block updates
+- **Cause:** Scanner stopped at its line limit without closing the pipe or stopping the child; sign-in and its update activity reference could remain active indefinitely.
+- **Fix:** Bound line and retained-output sizes, close the reader, stop the child on scan failure, and retain the activity reference only until the child exits.
+- **Verified:** A fake CLI emits an oversized line and waits; race-tested regression proves sign-in exits with an error and releases the update gate. No live account or credentials used.
+
+## 2026-12-02: Ambiguous paused pieces, repeated first-build text and invisible model defaults
+- **Symptom:** "Tricky, paused" while a shift continues, first-build text after completed attempts, unclear models and account usage.
+- **Cause:** Confirmed in code and owner screenshots: one generic `tricky` badge covered all unsuccessful attempts; `workOnce` repeats a hard-coded first-build label; provider commands omitted model flags; account quota was scaled against the reserve and labeled as game-only usage. Provider-process errors were not checked before candidate verification.
+- **Fix:** Distinguish no-match, set-aside and interrupted attempts; name the recurring clean-build stage. Add saved model selectors and an explained Auto heuristic, pass explicit CLI model flags and record the requested model per piece. Stop verification on provider error. Label weekly quota as account-wide, last reported, with observation time and unknown states; do not recycle old rollout files as new readings.
+- **Verified:** Partial until Windows runtime testing. Local Go and browser evidence is recorded in the conversation checkpoint. No guarantee of quota savings or model access; live account polling and additional quota windows remain unfinished.
+
 ## 2026-12-02: Setup navigation, misleading file progress and idle-gated Start
 - **Symptom:** Continue required scrolling through the entire game list; "Checking 100%" looked frozen; Start waited for 30 idle minutes.
 - **Cause:** Confirmed: navigation followed the full catalogue; upload-byte progress was displayed as verification progress (`webui/static/app.js`); `canWork` and `stopReason` used activity detection (`app/worker.go`).
@@ -41,3 +94,8 @@
 - **Fix:** Recreated the verified container with `0.0.0.0:16420→6420`, restart policy `unless-stopped`, and the same persistent `/data`; the link-key control gate remains enabled.
 - **Verified:** ⚠️ Server-side verified: LAN HTTP 200, keyed phone-sized browser gets control + Settings, anonymous browser is view-only, and restart persistence passes. Actual phone confirmation is still needed.
 - **Watch for:** A direct LAN `http://` URL can display/control the dashboard, but browser PWA installation and notifications require a secure context; those remain available on `http://localhost` or a future HTTPS phone link.
+## 2026-12-02: Two attempts permanently excluded a function
+- **Cause:** persisted attempt counters permanently filtered targets at two sessions; UI implied inherited match percentages were our progress.
+- **Fix:** six-hour cooldown instead of permanent exclusion, show starting percentage and session count; provider errors pause immediately and three consecutive empty sessions pause to protect quota. Explicit Start resets the empty-session guard.
+- **Verified:** Go race/unit tests cover cooldown expiry, interruption exceptions and the empty-session guard. Desktop/mobile browser tests cover cooldown labels, baseline copy and removal of the fixed two-try text.
+- **Remaining:** partial source recovery and real-provider retry testing are not implemented/proven by this change. A cooldown does not guarantee a solution.

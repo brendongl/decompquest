@@ -98,10 +98,13 @@ docker run -d --name sparecycles --init --restart unless-stopped \
   --cpus 4 --memory 8g \
   -p 127.0.0.1:6420:6420 \
   -v sparecycles:/data \
-  ghcr.io/OWNER/spare-cycles:preview
+  ghcr.io/brendongl/decompquest:preview
 ```
 
-Open `http://localhost:6420`. The `/data` volume keeps setup, downloaded tools and work across upgrades.
+Open the private keyed URL printed in the container log, using `localhost:6420`
+when Docker runs on your computer. Without the key, even a published localhost
+port is view-only: a proxy's Host header is not proof of who is connecting.
+The `/data` volume keeps setup, downloaded tools and work across upgrades.
 Change the CPU and memory values to the hard maximums you want Docker to enforce. Do not remove `127.0.0.1`
 unless you intentionally want the dashboard reachable from your network; use DecompQuest' private phone link
 for remote access.
@@ -110,7 +113,7 @@ For direct access from a phone on the same trusted LAN, publish `-p 16420:6420` 
 prefix) and open the keyed LAN URL printed in the container log. Without the key the page is view-only. Plain
 LAN HTTP is fine for viewing and control, but phone PWA installation and notifications require an HTTPS link.
 
-Replace `OWNER` with the GitHub account that published the image. Connect Claude or Codex from the setup screen. Their official login runs inside the container and is saved in
+Connect Claude or Codex from the setup screen. Their official login runs inside the container and is saved in
 the `/data` volume. Never bake a login file into an image. For a temporary migration, mount the tool's login
 directory at runtime only; a read-only mount cannot refresh an expired login.
 

@@ -66,6 +66,20 @@ def main():
                         page.wait_for_selector("#file", state="attached")
                         assert page.locator("h1").inner_text() == "Add your copy of the games"
                         print(f"PASS {width}px: Continue enabled on selection and reachable at top/middle/bottom")
+                        library = data / f"library-{width}"
+                        library.mkdir()
+                        (library / "synthetic.dol").write_bytes(b"not a real game")
+                        page.locator('#library-path').fill(str(library))
+                        page.locator('[data-act="libraryscan"]').click()
+                        page.wait_for_function("W.library && !W.library.running && W.library.checked === 1", timeout=15000)
+                        assert page.evaluate("W.library.matched") == 0
+                        assert 'Scan finished' in page.locator('#app').inner_text()
+                        assert (library / 'synthetic.dol').read_bytes() == b'not a real game'
+                        assert page.evaluate("W.library.problems.length > 0")
+                        page.locator('summary', has_text='Recent files that did not match').click()
+                        assert 'synthetic.dol' in page.locator('details').inner_text()
+                        assert '.rar' in page.locator('#file').get_attribute('accept')
+                        print(f"PASS {width}px: real folder scan rejects wrong game and preserves original")
 
                         # Explicit transport fixture: browser upload progress is not disc-verification progress.
                         page.evaluate("""() => {
@@ -101,13 +115,79 @@ def main():
                         # Exercise the actual upload/check endpoint with a synthetic, invalid DOL.
                         page.locator("#file").set_input_files({"name": "invalid.dol", "mimeType": "application/octet-stream", "buffer": b"not a real game"})
                         page.wait_for_function("Object.values(W.games).every(g => !g.busy) && Object.values(W.games).some(g => g.name === 'invalid.dol')")
+                        page.locator(".game-error").wait_for(state="visible")
                         assert page.locator(".game-error").is_visible()
                         assert "Correct version" not in page.locator("#app").inner_text()
                         assert "100%" not in page.locator("#app").inner_text()
                         print(f"PASS {width}px: transfer/check stages and real invalid-file rejection")
                         page.evaluate("W.forceWizard = false; modal = settingsModal; render()")
+                        assert page.locator('[data-act="checkupdate"]').count() == 1
                         assert page.locator("#s_idleMinutes").count() == 0
                         assert "Only when you press Start" in page.locator(".modal").inner_text()
+                        page.locator("#s_timeFormat").select_option("12h")
+                        page.wait_for_timeout(3300)
+                        assert page.locator("#s_timeFormat").input_value() == "12h"
+                        page.locator('[data-act="savesettings"]').click()
+                        page.wait_for_function("S.config.timeFormat === '12h'")
+                        page.reload(wait_until="networkidle")
+                        assert page.evaluate("S.config.timeFormat") == "12h"
+                        assert page.evaluate("formatClock(new Date(2026, 0, 1, 23, 10))") == "11:10 PM"
+                        page.evaluate("async () => { await setCfg({timeFormat:'24h'}); }")
+                        assert page.evaluate("formatClock(new Date(2026, 0, 1, 23, 10))") == "23:10"
+                        assert page.evaluate("formatClock(new Date(2026, 0, 1, 0, 0))") == "00:00"
+                        page.evaluate("async () => { await setCfg({timeFormat:'bad'}); }")
+                        assert page.evaluate("S.config.timeFormat") == "24h"
+                        assert page.evaluate("sortedProjects([{id:'a',game:'A'},{id:'b',game:'B',lastActivity:'2026-01-01T00:00:00Z'},{id:'c',game:'C',lastActivity:'2026-02-01T00:00:00Z'}]).map(p=>p.id)") == ['c','b','a']
+                        assert page.evaluate("activityLabel({lastActivity:'invalid'})") == 'Last code push: not known'
+                        assert page.evaluate("copyETA({etaSeconds:20,progressAt:Date.now()})") == 'About 20s remaining'
+                        assert page.evaluate("copyETA({etaSeconds:20,progressAt:Date.now()-11000})") == 'Estimating time remaining…'
+                        print(f"PASS {width}px: time format survives refresh/save, midnight, activity ordering and ETA expiry")
+                        page.evaluate("modal = settingsModal; render()")
+                        page.locator('#s_aiModel').select_option('sonnet')
+                        page.wait_for_timeout(3300)
+                        assert page.locator('#s_aiModel').input_value() == 'sonnet'
+                        page.locator('[data-act="savesettings"]').click()
+                        page.wait_for_function("S.config.claudeModel === 'sonnet'")
+                        page.reload(wait_until='networkidle')
+                        assert page.evaluate('S.config.claudeModel') == 'sonnet'
+                        page.evaluate("async () => { await setCfg({provider:'codex', codexModel:'gpt-6.2-sol'}); }")
+                        page.evaluate("modal = settingsModal; render()")
+                        assert page.locator('#s_aiModel').input_value() == 'gpt-6.2-sol'
+                        # Read-only provider payload fixture: never query the tester's actual account.
+                        page.route('**/api/usage/refresh', lambda route: route.fulfill(json={
+                            'provider':'codex', 'observedAt':'2026-01-01T00:00:00Z', 'weeklyPercent':16,
+                            'windows':[{'bucket':'codex','window':'secondary','usedPercent':16,'windowDurationMins':10080,'resetsAt':0}],
+                        }))
+                        page.locator('[data-act="refreshquota"]').click()
+                        page.wait_for_function('W.quota && !W.quotaBusy')
+                        assert '84% remaining' in page.locator('.modal').inner_text()
+                        page.unroute('**/api/usage/refresh')
+                        page.locator('#s_aiModel').select_option('auto')
+                        page.locator('[data-act="savesettings"]').click()
+                        page.wait_for_function("S.config.codexModel === 'auto'")
+                        rejected = page.evaluate("async () => { try { await api('api/config',{claudeModel:'--help'}); return false; } catch(e) { return true; } }")
+                        assert rejected
+                        assert 'Resting · will revisit' in page.evaluate("statusPill({status:'tricky', attempts:2, updated:new Date().toISOString(), note:'The AI did not change anything'})")
+                        assert 'No match yet' in page.evaluate("statusPill({status:'tricky', attempts:20, updated:new Date(Date.now()-7*3600000).toISOString(), note:'No match'})")
+                        retry_note = page.evaluate("pieceNote({status:'tricky', attempts:3, startMatch:99.5, match:99.6, gainPct:0.01, note:'Not finished'}, 'Game')")
+                        assert 'Started at 99.50% before our work' in retry_note and 'of 2' not in retry_note and 'six hours' in retry_note
+                        assert 'No match yet' in page.evaluate("statusPill({status:'tricky', attempts:1})")
+                        assert 'Resting' not in page.evaluate("statusPill({status:'tricky', attempts:3, improved:true, updated:new Date().toISOString()})")
+                        assert 'Resting' not in page.evaluate("statusPill({status:'tricky', attempts:3, retryRequested:true, updated:new Date().toISOString()})")
+                        eta = page.evaluate("""() => {
+                            const oldLive = S.live, oldShift = S.shift;
+                            S.shift = {...oldShift, active:true};
+                            S.live = {mode:'setup',buildStage:'ninja',buildStarted:new Date(Date.now()-10000).toISOString(),buildEstimate:60};
+                            const result = liveInfo().sub;
+                            S.live = oldLive; S.shift = oldShift; return result;
+                        }""")
+                        assert 'remaining for this stage' in eta and 'previous successful run' in eta
+                        assert 'Attempt interrupted' in page.evaluate("statusPill({status:'tricky', note:'Paused before it finished'})")
+                        page.evaluate("S.usage.weeklyPct = 16; S.usage.observedAt = new Date().toISOString(); render()")
+                        assert '84% · last reported' in page.locator('#app').inner_text()
+                        assert 'Leftover used for games' not in page.locator('#app').inner_text()
+                        page.evaluate("async () => { await setCfg({provider:'claude', claudeModel:'auto'}); }")
+                        print(f"PASS {width}px: model settings, invalid-name rejection, clear outcomes and account quota labels")
                         assert not errors, errors
                         page.close()
                 finally:

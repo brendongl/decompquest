@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"archive/zip"
 	"compress/gzip"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -109,7 +110,14 @@ func getInstall(key string) InstallState {
 var httpc = &http.Client{Timeout: 30 * time.Minute}
 
 func githubAsset(repo string, match func(string) bool) (string, string, error) {
-	req, _ := http.NewRequest("GET", "https://api.github.com/repos/"+repo+"/releases/latest", nil)
+	return githubAssetContext(context.Background(), repo, match)
+}
+
+func githubAssetContext(ctx context.Context, repo string, match func(string) bool) (string, string, error) {
+	req, err := http.NewRequestWithContext(ctx, "GET", "https://api.github.com/repos/"+repo+"/releases/latest", nil)
+	if err != nil {
+		return "", "", err
+	}
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("User-Agent", "SpareCycles")
 	resp, err := httpc.Do(req)
@@ -117,6 +125,9 @@ func githubAsset(repo string, match func(string) bool) (string, string, error) {
 		return "", "", err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", "", fmt.Errorf("release lookup failed: %s", resp.Status)
+	}
 	var rel struct {
 		Assets []struct {
 			Name string `json:"name"`
@@ -135,8 +146,17 @@ func githubAsset(repo string, match func(string) bool) (string, string, error) {
 }
 
 func download(url, dst string) error {
-	_ = os.MkdirAll(filepath.Dir(dst), 0o755)
-	req, _ := http.NewRequest("GET", url, nil)
+	return downloadContext(context.Background(), url, dst)
+}
+
+func downloadContext(ctx context.Context, url, dst string) error {
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
+	if err != nil {
+		return err
+	}
 	req.Header.Set("User-Agent", "SpareCycles")
 	resp, err := httpc.Do(req)
 	if err != nil {
@@ -146,16 +166,22 @@ func download(url, dst string) error {
 	if resp.StatusCode != 200 {
 		return fmt.Errorf("download failed: %s", resp.Status)
 	}
-	f, err := os.Create(dst + ".part")
+	f, err := os.CreateTemp(filepath.Dir(dst), ".tool-download-")
 	if err != nil {
 		return err
 	}
+	defer os.Remove(f.Name())
 	if _, err := io.Copy(f, resp.Body); err != nil {
 		f.Close()
 		return err
 	}
-	f.Close()
-	return os.Rename(dst+".part", dst)
+	if err := f.Close(); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), dst)
 }
 
 // extract unpacks .zip or .tar.gz into dir.

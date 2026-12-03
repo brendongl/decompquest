@@ -11,15 +11,18 @@ import (
 
 // Config is everything the user chose in the wizard. Stored as JSON in the app data folder.
 type Config struct {
-	SetupDone bool `json:"setupDone"`
+	SetupDone  bool   `json:"setupDone"`
+	TimeFormat string `json:"timeFormat"` // "12h" or "24h"
 
 	// AI
-	Provider  string  `json:"provider"`  // "claude" | "codex" | "api"
-	APIVendor string  `json:"apiVendor"` // openrouter | anthropic | openai | google | deepseek | custom
-	APIKey    string  `json:"apiKey,omitempty"`
-	APIBase   string  `json:"apiBase,omitempty"` // custom OpenAI-compatible URL
-	APIModel  string  `json:"apiModel"`
-	MoneyCap  float64 `json:"moneyCap"` // USD per week, API keys only
+	Provider    string  `json:"provider"` // "claude" | "codex" | "api"
+	ClaudeModel string  `json:"claudeModel"`
+	CodexModel  string  `json:"codexModel"`
+	APIVendor   string  `json:"apiVendor"` // openrouter | anthropic | openai | google | deepseek | custom
+	APIKey      string  `json:"apiKey,omitempty"`
+	APIBase     string  `json:"apiBase,omitempty"` // custom OpenAI-compatible URL
+	APIModel    string  `json:"apiModel"`
+	MoneyCap    float64 `json:"moneyCap"` // USD per week, API keys only
 
 	// Leftover rules
 	IdleMinutes int `json:"idleMinutes"` // legacy setting; ignored, shifts are manually controlled
@@ -71,6 +74,9 @@ func defaultConfig() Config {
 	hw := scanHardware("")
 	disk := 20
 	return Config{
+		TimeFormat:  "24h",
+		ClaudeModel: "auto",
+		CodexModel:  "auto",
 		Provider:    "claude",
 		APIVendor:   "openrouter",
 		APIModel:    "anthropic/claude-sonnet-4.5",
@@ -105,6 +111,7 @@ func loadConfig() {
 	// Migrate the old idle gate even for existing installs that saved 30 minutes.
 	cfg.IdleMinutes = 0
 	cfg.ShiftActive = false
+	cfg.TimeFormat = normalizeTimeFormat(cfg.TimeFormat)
 	if a, err := filepath.Abs(cfg.WorkDir); err == nil && cfg.WorkDir != "" {
 		cfg.WorkDir = a
 	}
@@ -113,6 +120,13 @@ func loadConfig() {
 		cfg.LinkCode, cfg.LinkSecret = "owl-"+strings.ToUpper(randCode(8)), randCode(32)
 		_ = saveConfigLocked()
 	}
+}
+
+func normalizeTimeFormat(value string) string {
+	if value == "12h" {
+		return "12h"
+	}
+	return "24h"
 }
 
 func saveConfigLocked() error {

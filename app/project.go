@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/sha1"
 	_ "embed"
 	"encoding/hex"
@@ -21,29 +22,30 @@ import (
 
 // Project is one entry of the public project list (built by the scanner).
 type Project struct {
-	ID          string  `json:"id"`
-	Game        string  `json:"game"`
-	Console     string  `json:"console"`
-	Region      string  `json:"region"`
-	Repo        string  `json:"repo"`   // owner/name
-	Branch      string  `json:"branch"` // default branch to work from
-	Version     string  `json:"version"`
-	Revision    string  `json:"revision,omitempty"` // required retail disc revision, when known
-	Emoji       string  `json:"emoji"`
-	Color       string  `json:"color"`
-	AIPolicy    string  `json:"aiPolicy"` // "welcomes" | "assisted"
-	AIEvidence  string  `json:"aiEvidence"`
-	ProgressPct float64 `json:"progressPct"`
-	Template    string  `json:"template"` // "dtk" (decomp-toolkit template)
-	Supported   bool    `json:"supported"`
-	SupportNote string  `json:"supportNote,omitempty"`
-	Report      string  `json:"report"`  // path of objdiff report.json after a build
-	OrigDir     string  `json:"origDir"` // where the extracted disc goes
-	DolPath     string  `json:"dolPath"` // main.dol path inside the repo
-	SHA1        string  `json:"sha1"`    // expected main.dol SHA-1
-	Gate        string  `json:"gate"`    // optional project gate command
-	Rules       string  `json:"rules"`   // contribution rules file
-	Finished    bool    `json:"finished"`
+	ID           string  `json:"id"`
+	Game         string  `json:"game"`
+	Console      string  `json:"console"`
+	Region       string  `json:"region"`
+	Repo         string  `json:"repo"`                   // owner/name
+	Branch       string  `json:"branch"`                 // default branch to work from
+	LastActivity string  `json:"lastActivity,omitempty"` // GitHub last code push, not discussion activity
+	Version      string  `json:"version"`
+	Revision     string  `json:"revision,omitempty"` // required retail disc revision, when known
+	Emoji        string  `json:"emoji"`
+	Color        string  `json:"color"`
+	AIPolicy     string  `json:"aiPolicy"` // "welcomes" | "assisted"
+	AIEvidence   string  `json:"aiEvidence"`
+	ProgressPct  float64 `json:"progressPct"`
+	Template     string  `json:"template"` // "dtk" (decomp-toolkit template)
+	Supported    bool    `json:"supported"`
+	SupportNote  string  `json:"supportNote,omitempty"`
+	Report       string  `json:"report"`  // path of objdiff report.json after a build
+	OrigDir      string  `json:"origDir"` // where the extracted disc goes
+	DolPath      string  `json:"dolPath"` // main.dol path inside the repo
+	SHA1         string  `json:"sha1"`    // expected main.dol SHA-1
+	Gate         string  `json:"gate"`    // optional project gate command
+	Rules        string  `json:"rules"`   // contribution rules file
+	Finished     bool    `json:"finished"`
 }
 
 //go:embed projects.json
@@ -160,7 +162,10 @@ func fileSHA1(p string) string {
 
 // ---------- the user's game file ----------
 
-func ensureDTK() (string, error) {
+func ensureDTK(ctx context.Context) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	if p := filepath.Join(toolsDir(), "bin", exe("dtk")); fileExists(p) {
 		return p, nil
 	}
@@ -173,12 +178,12 @@ func ensureDTK() (string, error) {
 	if runtime.GOOS == "windows" {
 		want += ".exe"
 	}
-	name, url, err := githubAsset("encounter/decomp-toolkit", func(n string) bool { return n == want })
+	name, url, err := githubAssetContext(ctx, "encounter/decomp-toolkit", func(n string) bool { return n == want })
 	if err != nil {
 		return "", err
 	}
 	dst := filepath.Join(toolsDir(), "bin", exe("dtk"))
-	if err := download(url, dst); err != nil {
+	if err := downloadContext(ctx, url, dst); err != nil {
 		return "", fmt.Errorf("%s: %v", name, err)
 	}
 	_ = os.Chmod(dst, 0o755)

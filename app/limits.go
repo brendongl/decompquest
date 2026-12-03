@@ -71,7 +71,7 @@ func hasSystemdUser() bool {
 func limitMethod() string {
 	switch {
 	case os.Getenv("SPARECYCLES_CONTAINER") == "1":
-		return "hard cap enforced by Docker; jobs follow this setting"
+		return "hard CPU/RAM caps must be set in Docker; this app setting controls build jobs, not Docker's limits"
 	case runtime.GOOS == "linux" && hasSystemdUser():
 		return "enforced by Linux (systemd)"
 	case runtime.GOOS == "windows":

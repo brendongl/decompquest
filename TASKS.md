@@ -36,3 +36,24 @@
 - [x] T23 (MD-16) Add an honest Now / Next / Later roadmap and links to the preview, source and contribution paths.
 - [x] T24 (MD-16) Add automated source checks and a pinned GitHub Pages deployment from reviewed `main`.
 - [x] T25 (MD-16) Verify desktop/mobile rendering, keyboard access, links, deployed content and privacy boundaries.
+
+## Experience and library milestones — issue #24
+
+- [x] Saved 12/24-hour setting: migration, API, rendering and browser regression.
+- [x] Latest code activity: scanner metadata, refreshed catalogue, deterministic ranking, unknown dates.
+- [x] ETA: measured file-copy estimate, honest unknown stages, separate build-stage measurement.
+- [x] Discord game presence: future roadmap only.
+- [ ] Folder libraries: explicit host roots, multiple selected games, cancellation and per-file results.
+- [ ] Archives: bounded extraction, traversal/symlink/encryption/multipart handling and format fixtures.
+- [ ] OTA: authenticated release manifest, paused install/restart, replacement and rollback tests.
+- [ ] Docker update notice without Docker socket access.
+- [ ] Console adapters: inventory missing build/check support, implement and verify each independently.
+- [ ] Full regression, protected review/CI, release and delivery. No unsupported-platform claims.
+
+Local progress, not a release claim: folder scanning and ZIP/RAR/7z/TAR/gzip imports have
+synthetic/browser tests; Windows runtime and stalled-network evidence remain missing.
+Signed OTA core, preview discovery and local signing tooling have automated tests;
+Linux real-app replacement and rollback pass; production signing provisioning/publication
+and Windows restart/rollback remain pending. Installed 7-Zip is required outside Docker.
+Partial retry drafts and explicit retry preserve exact verification and usage limits.
+The 65 unfinished unsupported catalogue entries still need real adapter/build evidence.
