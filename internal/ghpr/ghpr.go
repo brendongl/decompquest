@@ -64,6 +64,7 @@ type Submission struct {
 	Title      string
 	Body       string
 	Message    string
+	Refresh    bool // the title and body describe everything on the branch: rewrite them on an open PR
 }
 
 type Result struct {
@@ -157,6 +158,12 @@ func (c *Client) Submit(s Submission) (Result, error) {
 	}
 	_ = c.do("GET", "repos/"+s.Upstream+"/pulls?state=open&head="+owner+":"+s.Branch, nil, &open)
 	if len(open) > 0 {
+		if s.Refresh {
+			if err := c.do("PATCH", fmt.Sprintf("repos/%s/pulls/%d", s.Upstream, open[0].Number),
+				map[string]any{"title": s.Title, "body": s.Body}, nil); err != nil {
+				return Result{}, err
+			}
+		}
 		return Result{PRURL: open[0].HTMLURL, PRNumber: open[0].Number, Fork: fork.FullName}, nil
 	}
 	var pr struct {

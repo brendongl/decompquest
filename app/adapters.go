@@ -17,6 +17,9 @@ import (
 var adapterAsmRe = regexp.MustCompile(`(?i)\b(?:INCLUDE_ASM|INCLUDE_RODATA|GLOBAL_ASM)\b`)
 
 func applyProjectRecipe(p Project) Project {
+	if dd, ok := ddApply(p); ok {
+		return dd
+	}
 	if r, ok := recipes.Lookup(p.Repo); ok {
 		p.Template, p.Console, p.Version, p.Region = r.ID, r.Console, r.Version, r.Region
 		p.DolPath, p.SHA1, p.OrigDir, p.Report = r.Input, r.InputSHA1, filepath.ToSlash(filepath.Dir(r.Input)), r.Report

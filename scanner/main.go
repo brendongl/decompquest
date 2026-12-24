@@ -66,8 +66,9 @@ var seeds = []string{
 	"SMGCommunity/Petari",
 	"pmret/papermario",
 	"Ketbome/gh3-decomp",
-	"chasem-dev/sms-english", // independent AI-assisted fork; GitHub marks it as a fork
-	"Teraunce/Gex64Decomp",   // independently reviewed AI-assisted fork, not the parent project's policy
+	"chasem-dev/sms-english",       // independent AI-assisted fork; GitHub marks it as a fork
+	"Teraunce/Gex64Decomp",         // independently reviewed AI-assisted fork, not the parent project's policy
+	"ensapra/champions-of-norrath", // decompdecomp save with a reviewed adapter
 }
 
 var searchQueries = []string{
@@ -507,6 +508,8 @@ type policy struct {
 	Bans     []string // every refusing sentence (for the log)
 }
 
+const norrathAIEvidence = "README.md: \"AI agents have worked on the decompilation; C attempts are kept as matches only when they pass decompdecomp's byte-for-byte comparison.\""
+
 const gexForkAIEvidence = "The fork author's commit f551c66706fab742625ec1049588e211544d82d9 explicitly identifies their own reconstruction as made using Claude and Ghidra: https://github.com/Teraunce/Gex64Decomp/commit/f551c66706fab742625ec1049588e211544d82d9"
 
 func classify(repo string, docs map[string]string, agentFiles []string) policy {
@@ -566,6 +569,9 @@ func classify(repo string, docs map[string]string, agentFiles []string) policy {
 		// Primary evidence belongs to this exact fork; its parent merely
 		// linking here is not equivalent. A live explicit ban above wins.
 		p.Kind, p.Evidence = "assisted", gexForkAIEvidence
+	case strings.EqualFold(repo, "ensapra/champions-of-norrath"):
+		// Reviewed: the README says AI agents did this work. A live explicit ban above wins.
+		p.Kind, p.Evidence = "assisted", norrathAIEvidence
 	case len(agentFiles) > 0:
 		p.Kind, p.Evidence = "assisted", "Repo includes AI agent briefs: "+strings.Join(agentFiles, ", ")
 	case assisted != "":
@@ -833,6 +839,11 @@ func applyReviewedCatalogueDetails(p *Project) {
 		}
 	}
 	switch strings.ToLower(p.Repo) {
+	case "ensapra/champions-of-norrath":
+		p.Game, p.Console, p.Version, p.Region = "Champions of Norrath", "PS2", "SLUS_205.65", "USA"
+		p.Template, p.DolPath, p.SHA1 = "decompdecomp", "game.path", "89fc400cf533d3eacca4264c8c315ad30d9fd735"
+		p.OrigDir, p.Report, p.Gate, p.Supported = "", "", "", false
+		p.SupportNote = "A newer DecompQuest supports this project on Linux x86-64. Update the app and add your own disc image."
 	case "matty45/crackdown2-decomp":
 		p.Console, p.Supported = "Xbox 360", false
 		p.SupportNote = "This project needs Windows, your own Xbox 360 XDK 9328 compiler and the TU5 game executable. DecompQuest has not verified its custom build and checking workflow yet."

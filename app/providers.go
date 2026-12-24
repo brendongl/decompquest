@@ -77,12 +77,40 @@ func installClaude() error {
 	return nil
 }
 
+var (
+	claudeIsolationOnce  sync.Once
+	claudeIsolationFlags []string
+)
+
+// claudeIsolation keeps the contributor's own instructions, hooks, plugins, settings and connected
+// services out of work sessions, and stops a downloaded project from granting itself permissions.
+func claudeIsolation() []string {
+	claudeIsolationOnce.Do(func() {
+		out, _ := exec.Command(claudeBin(), "--help").Output()
+		claudeIsolationFlags = isolationFlags(string(out))
+	})
+	return claudeIsolationFlags
+}
+
+func isolationFlags(help string) []string {
+	var flags []string
+	for _, f := range [][]string{{"--safe-mode"}, {"--setting-sources", ""}, {"--strict-mcp-config"},
+		{"--no-session-persistence"}, {"--tools", "Read,Edit,Write,Glob,Grep,Bash"}} {
+		if strings.Contains(help, f[0]+" ") || strings.Contains(help, f[0]+"\n") {
+			flags = append(flags, f...)
+		}
+	}
+	return flags
+}
+
 // Claude's stream-json output includes rate_limit_event lines with the weekly utilization.
 func runClaude(ctx context.Context, dir, prompt, check, model string, onLine func(string)) RunResult {
 	r := RunResult{WeeklyPct: -1}
 	// The agent may read and edit, and run exactly one command: the app's check script (outside the
 	// project folder, so it can't be changed). No general shell, no python -c, no network tools.
-	allowed := fmt.Sprintf(`Read,Edit,Write,Glob,Grep,Bash(python "%[1]s"),Bash(python "%[1]s":*),Bash(python %[1]s),Bash(python %[1]s:*)`, check)
+	// Reading and (with acceptEdits) editing are allowed inside the working folder without being listed.
+	// Listing Read or Edit here would open every file on the computer to the session.
+	allowed := fmt.Sprintf(`Bash(python "%[1]s"),Bash(python "%[1]s":*),Bash(python %[1]s),Bash(python %[1]s:*)`, check)
 	if runtime.GOOS == "windows" {
 		// Without Git Bash, Claude Code on Windows runs commands through its PowerShell tool.
 		allowed += fmt.Sprintf(`,PowerShell(python "%[1]s"),PowerShell(python "%[1]s" *),PowerShell(python %[1]s)`, check)
@@ -90,6 +118,7 @@ func runClaude(ctx context.Context, dir, prompt, check, model string, onLine fun
 	args := []string{"-p", prompt, "--output-format", "stream-json", "--verbose",
 		"--permission-mode", "acceptEdits", "--allowedTools", allowed,
 		"--disallowedTools", "WebFetch,WebSearch,Task"}
+	args = append(args, claudeIsolation()...)
 	if model != "" {
 		args = append(args, "--model", model)
 	}
