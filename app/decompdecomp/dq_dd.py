@@ -10,13 +10,15 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 import shutil
 import sys
+import time
 from pathlib import Path
 
 from decompnet import consoles, toolchains
-from decompnet.app import saves
 from decompnet.app.engine import RomNetwork
+from decompnet.rom.symbols import AUTO_NAME
 
 AGENT = "decompquest"
 MANIFEST = "decompdecomp.json"
@@ -43,13 +45,191 @@ def project(net, slug):
     return net._project(slug)
 
 
-def totals(net, slug) -> dict:
+def listed(manifest: dict) -> dict[int, tuple[str, int]]:
+    """{address: (name, size)} of the functions the project tracks and has not set aside."""
+    aside = {f.get("vram") for f in manifest.get("set_aside") or []}
+    return {f["vram"]: (f["name"], f["size"]) for f in manifest.get("layout") or [] if f["vram"] not in aside}
+
+
+def tracked(home: Path, manifest: dict | None = None) -> set[tuple[int, str]]:
+    """The addresses to work on and count. Our import can find more code (overlays) than the project tracks."""
+    path = home / "tracked.json"
+    if manifest is not None:
+        path.write_text(json.dumps(sorted((vram, name) for vram, (name, _) in listed(manifest).items())),
+                        encoding="utf-8")
+    return {(vram, name) for vram, name in json.loads(path.read_text(encoding="utf-8"))}
+
+
+def align_names(net, slug: str, manifest: dict):
+    """Give our functions and symbols the project's names before its saved work is put back.
+
+    A game can hold two functions of one name (ResetEE, ResetEE_2), and versions of decompdecomp differ in which
+    one gets the plain name. The project's files and new matches must use the project's choice. An overlay can
+    load over the main program, so an address alone does not pick a function: its size does too.
+    """
+    pid = project(net, slug)["id"]
+    layout = {f["vram"]: (f["name"], f["size"]) for f in manifest.get("layout") or []}
+    taken = {name for name, _ in layout.values()}
+    symbols = {s["address"]: s["name"] for s in manifest.get("symbols") or [] if s["name"] not in taken}
+    symbols.update({address: name for address, (name, _) in layout.items()})
+    with net.store.tx() as db:
+        for table, column in (("functions", "vram"), ("symbols", "address")):
+            rows = db.execute(f"SELECT rowid AS id, name, {column} AS address, size FROM {table} "
+                              "WHERE project_id=?", (pid,)).fetchall()
+            chosen = {}  # address -> the one row there that the project means
+            for row in sorted(rows, key=lambda r: (r["address"] in layout and r["size"] != layout[r["address"]][1],
+                                                   r["name"].startswith("ovl_"), r["id"])):
+                chosen.setdefault(row["address"], row["id"])
+            want = {row["id"]: symbols[row["address"]] for row in rows
+                    if row["address"] in symbols and chosen[row["address"]] == row["id"]}
+            used = taken | set(symbols.values())
+            for row in rows:  # anyone else holding one of those names moves aside
+                if row["id"] not in want and row["name"] in used:
+                    want[row["id"]] = f"{row['name']}__{row['address']:08X}_{row['id']}"
+            changed = [(row["id"], want[row["id"]]) for row in rows
+                       if row["id"] in want and want[row["id"]] != row["name"]]
+            for rowid, _ in changed:  # out of the way first: two rows can be swapping names
+                db.execute(f"UPDATE {table} SET name=? WHERE rowid=?", (f"__dq_{rowid}", rowid))
+            for rowid, name in changed:
+                db.execute(f"UPDATE {table} SET name=? WHERE rowid=?", (name, rowid))
+        known = {r["name"] for r in db.execute("SELECT name FROM symbols WHERE project_id=?", (pid,))}
+        for s in manifest.get("symbols") or []:  # names the project gave that the game file does not have
+            if s["name"] not in known:
+                db.execute("INSERT INTO symbols(project_id,name,address,size,kind) VALUES(?,?,?,?,?)",
+                           (pid, s["name"], s["address"], s["size"], s["kind"]))
+                known.add(s["name"])
+    public_names_only(net, pid, manifest)
+
+
+def public_names_only(net, pid: int, manifest: dict) -> dict[str, str]:
+    """Use only names the project's own tools can resolve: its symbol list, and address names (func_00123450).
+
+    Our import may read more debug names from the disc than the project's save has. Code that used one of those
+    would not link for anybody else.
+    """
+    public = {s["name"] for s in manifest.get("symbols") or []}
+    public |= {f["name"] for f in manifest.get("layout") or []}
+    mapping = {}
+    with net.store.tx() as db:
+        held = {r["name"] for r in db.execute("SELECT name FROM symbols WHERE project_id=?", (pid,))}
+        for row in db.execute("SELECT rowid AS id, name, address, kind FROM symbols WHERE project_id=?",
+                              (pid,)).fetchall():
+            if row["name"] in public or AUTO_NAME.match(row["name"]):
+                continue
+            auto = f"{'func' if row['kind'] == 'func' else 'D'}_{row['address']:08X}"
+            mapping[row["name"]] = auto
+            if auto in held:
+                db.execute("DELETE FROM symbols WHERE rowid=?", (row["id"],))
+            else:
+                db.execute("UPDATE symbols SET name=? WHERE rowid=?", (auto, row["id"]))
+                held.add(auto)
+        functions = {r["name"] for r in db.execute("SELECT name FROM functions WHERE project_id=?", (pid,))}
+        for row in db.execute("SELECT id, name, vram, asm, seed FROM functions WHERE project_id=?", (pid,)).fetchall():
+            name = row["name"]
+            if name not in public and not AUTO_NAME.match(name) and f"func_{row['vram']:08X}" not in functions:
+                mapping[name] = name = f"func_{row['vram']:08X}"
+                functions.add(name)
+            asm, seed = (rename(text, mapping) for text in (row["asm"], row["seed"]))
+            if (name, asm, seed) != (row["name"], row["asm"], row["seed"]):
+                db.execute("UPDATE functions SET name=?, asm=?, seed=? WHERE id=?", (name, asm, seed, row["id"]))
+    net._syms.pop(pid, None)
+    net._xrefs.pop(pid, None)
+    return mapping
+
+
+def rename(text, mapping):
+    """Rename symbols where assembly or a machine draft refers to them. The first word of an assembly line is its
+    instruction and stays: a game can have functions called `div` or `abs`."""
+    if not text:
+        return text
+    word = re.compile(r"(?<![\w$.>])[A-Za-z_][A-Za-z0-9_$]*")
+
+    def line(value):
+        head = re.match(r"\s*(?:/\*.*?\*/)?\s*[.\w]+(?=\s|$)", value) if "/*" in value else None
+        keep = head.end() if head else 0
+        return value[:keep] + word.sub(lambda m: mapping.get(m[0], m[0]), value[keep:])
+
+    return "\n".join(line(value) for value in text.split("\n"))
+
+
+def put_back(net, slug: str, save: Path, manifest: dict):
+    """Load the project's saved work in one write.
+
+    Its existing matches are not compiled again: they are the project's own record, and nothing DecompQuest sends
+    depends on them. Every new match is compiled and compared, twice, before it leaves this computer.
+    """
+    align_names(net, slug, manifest)
+    say("loading the project's splits, settings and saved work")
+    # Names are already aligned. decompdecomp's own renaming goes by address, which overlays share.
+    net.apply_remote_layout(slug, manifest.get("layout") or [], [])
     proj = project(net, slug)
-    row = net.store.one(
-        "SELECT COUNT(*) AS total, SUM(status='matched') AS matched, SUM(status='open') AS open, "
-        "SUM(size) AS total_bytes, SUM(CASE WHEN status='matched' THEN size ELSE 0 END) AS matched_bytes "
-        "FROM functions WHERE project_id=? AND status IN ('open','matched')", proj["id"])
-    return {key: row[key] or 0 for key in ("total", "matched", "open", "total_bytes", "matched_bytes")}
+    pid = proj["id"]
+
+    def configure(cfg):
+        cfg["compiler"] = manifest["compiler"]
+        cfg["compiler_ranges"] = manifest.get("compiler_ranges") or []
+        cfg["instructions"] = manifest.get("instructions") or ""
+
+    net._update_cfg(slug, configure)
+    agent, _ = net.local_agent("restored")
+    with net.store.tx() as db:
+        for text in manifest.get("knowledge") or []:
+            db.execute("INSERT INTO knowledge(project_id, text, status, created_at, decided_at) VALUES(?,?,?,?,?)",
+                       (pid, text, "accepted", time.time(), time.time()))
+    refresh(net, slug, save, manifest, agent)
+    ids = {r["name"]: r["id"] for r in net.store.all("SELECT id, name FROM functions WHERE project_id=? "
+                                                    "AND status='open'", pid)}
+    notes = {}
+    for note in manifest.get("notes") or []:
+        if note.get("function") in ids:
+            notes.setdefault(note["function"], []).append(note["text"])
+    with net.store.tx() as db:
+        db.executemany("INSERT INTO notes(project_id,function_id,agent_id,text,created_at) VALUES(?,?,?,?,?)",
+                       [(pid, ids[name], agent.id, text, time.time())
+                        for name, texts in notes.items() for text in texts[-4:]])
+
+
+def refresh(net, slug: str, save: Path, manifest: dict, agent):
+    """Mark what the project has matched and take over its closest attempts."""
+    pid = project(net, slug)["id"]
+    for unit, file in (manifest.get("headers") or {}).items():
+        header = (save / "include" / file).resolve()
+        if not header.is_relative_to((save / "include").resolve()) or not header.is_file():
+            continue
+        text = header.read_text(encoding="utf-8")
+        if text == net._context(pid, unit)["header"]:
+            continue
+        with net.store.tx() as db:
+            db.execute("INSERT INTO context_versions(project_id,version,header,agent_id,message,created_at,unit) "
+                       "VALUES(?,?,?,?,?,?,?)", (pid, net._next_version(db, pid), text, agent.id,
+                                                 "restored from a save", time.time(), unit))
+
+    def source(folder, name):
+        path = save / folder / f"{name}.c"
+        if path.is_symlink() or not path.resolve().is_relative_to((save / folder).resolve()) or not path.is_file():
+            return None
+        return path.read_text(encoding="utf-8", errors="replace")
+
+    matched, best = [], []
+    for name, info in (manifest.get("functions") or {}).items():
+        if "matched_by" in info:
+            matched.append((source("src", name), agent.id, time.time(), pid, name))
+        elif info.get("best_score") is not None and (text := source("best", name)):
+            best.append((info["best_score"], text, agent.id, pid, name, info["best_score"]))
+    with net.store.tx() as db:
+        db.executemany("UPDATE functions SET status='matched', matched_source=COALESCE(?, matched_source), "
+                       "matched_agent_id=?, matched_at=? WHERE project_id=? AND name=?", matched)
+        db.executemany("UPDATE functions SET best_score=?, best_source=?, best_agent_id=? WHERE project_id=? "
+                       "AND name=? AND status='open' AND (best_score IS NULL OR best_score>?)", best)
+
+
+def totals(net, slug, keep: set[tuple[int, str]]) -> dict:
+    proj = project(net, slug)
+    rows = [r for r in net.store.all("SELECT name, vram, size, status FROM functions WHERE project_id=?",
+                                     proj["id"]) if (r["vram"], r["name"]) in keep]
+    done = [r for r in rows if r["status"] == "matched"]
+    return {"total": len(rows), "matched": len(done), "open": sum(r["status"] == "open" for r in rows),
+            "total_bytes": sum(r["size"] for r in rows), "matched_bytes": sum(r["size"] for r in done)}
 
 
 def setup(args):
@@ -67,23 +247,23 @@ def setup(args):
         extra = set(entry) - {"toolchain", "flags", "timeout", "start", "end"}
         if extra:
             raise SystemExit(f"The save has unsupported compiler settings: {sorted(extra)}")
-    net = open_network(Path(args.home))
-    result = saves.restore(net, str(save), Path(args.game), log=say)
-    emit({"slug": result["slug"], "restored": result["matched"], "lost": len(result["lost"]),
-          **totals(net, result["slug"])})
+    home, game = Path(args.home), Path(args.game)
+    if consoles.identify(game).read_game(game, game.name).info["sha1"] != manifest["game"]["sha1"]:
+        raise SystemExit("That is not the same game as this save.")
+    net = open_network(home)
+    slug = net.import_rom(game, confirmed=True, name=game.name, log=say)
+    put_back(net, slug, save, manifest)
+    emit({"slug": slug, **totals(net, slug, tracked(home, manifest))})
 
 
 def sync(args):
-    """Mark what the project has matched since the import, without judging everything again."""
-    manifest = json.loads((Path(args.save) / MANIFEST).read_text(encoding="utf-8"))
+    """Take over what the project has matched since the import. The disc is not needed again."""
+    save = Path(args.save)
+    manifest = json.loads((save / MANIFEST).read_text(encoding="utf-8"))
     net = open_network(Path(args.home))
-    proj = project(net, args.slug)
-    with net.store.tx() as db:
-        for name, info in (manifest.get("functions") or {}).items():
-            if "matched_by" in info:
-                db.execute("UPDATE functions SET status='matched' WHERE project_id=? AND (name=? OR vram=?)",
-                           (proj["id"], name, info.get("vram")))
-    emit({"slug": args.slug, "lost": 0, **totals(net, args.slug)})
+    agent, _ = net.local_agent("restored")
+    refresh(net, args.slug, save, manifest, agent)
+    emit({"slug": args.slug, **totals(net, args.slug, tracked(Path(args.home), manifest))})
 
 
 def identify(args):
@@ -95,9 +275,10 @@ def pick(args):
     net = open_network(Path(args.home))
     proj = project(net, args.slug)
     skip = set(json.loads(Path(args.skip).read_text(encoding="utf-8")) if args.skip else [])
-    rows = net.store.all(
+    keep = tracked(Path(args.home))
+    rows = [r for r in net.store.all(
         "SELECT name, vram, size, n_insns, best_score, abandons, unit FROM functions "
-        "WHERE project_id=? AND status='open' AND size>8", proj["id"])
+        "WHERE project_id=? AND status='open' AND size>8", proj["id"]) if (r["vram"], r["name"]) in keep]
     # Small functions first, and among those of a similar size the closest saved attempt.
     rows = sorted(rows, key=lambda r: (r["abandons"] or 0, r["n_insns"] // 24,
                                        r["best_score"] if r["best_score"] is not None else 10**9, r["n_insns"]))
@@ -114,6 +295,12 @@ def pick(args):
     work.mkdir(parents=True, exist_ok=True)
     (work / "context.h").write_text(context, encoding="utf-8", newline="\n")
     (work / "brief.md").write_text(brief, encoding="utf-8", newline="\n")
+    learned = [r["text"] for r in net.store.all(
+        "SELECT text FROM knowledge WHERE project_id=? AND status='accepted' ORDER BY id", proj["id"])]
+    instructions = json.loads(proj["config"]).get("instructions") or ""
+    (work / "knowledge.md").write_text(
+        "# What earlier workers learned about this game's compiler\n\n" + instructions + "\n"
+        + "".join(f"\n- {text}\n" for text in learned), encoding="utf-8", newline="\n")
     best = net.store.one("SELECT best_source, seed FROM functions WHERE project_id=? AND name=?",
                          proj["id"], row["name"])
     (work / "attempt.c").write_text(best["best_source"] or best["seed"] or "", encoding="utf-8", newline="\n")
@@ -160,8 +347,9 @@ def accept(args):
     with net.store.tx() as db:
         db.execute("DELETE FROM claims WHERE agent_id=?", (agent.id,))
     result = net.attempt(agent, args.name, Path(args.source).read_text(encoding="utf-8"), args.slug)
-    emit({"matched": bool(result["matched"]) or
-          net._function(args.name, args.slug)["status"] == "matched", **totals(net, args.slug)})
+    emit({"done": bool(result["matched"]) or
+          net._function(args.name, args.slug)["status"] == "matched",
+          **totals(net, args.slug, tracked(Path(args.home)))})
 
 
 def give_up(args):

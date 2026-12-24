@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"reflect"
 	"testing"
 )
@@ -26,5 +27,19 @@ func TestClaudeIsolationUsesOnlyFlagsTheCLIHas(t *testing.T) {
 	want := []string{"--safe-mode", "--setting-sources", ""}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %q", got)
+	}
+}
+
+// The helper's replies are decoded into structs: a flag must not share a name with a count.
+func TestDecompdecompReplyKeysDoNotClash(t *testing.T) {
+	var rec struct {
+		Done bool `json:"done"`
+		ddTotals
+	}
+	if err := json.Unmarshal([]byte(`{"done":true,"total":3,"matched":2,"open":1,"total_bytes":8,"matched_bytes":4}`), &rec); err != nil {
+		t.Fatal(err)
+	}
+	if !rec.Done || rec.Matched != 2 {
+		t.Fatalf("%+v", rec)
 	}
 }

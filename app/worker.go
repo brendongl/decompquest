@@ -15,6 +15,7 @@ import (
 
 // Piece = one function the AI worked on, shown on the dashboard in plain words.
 type Piece struct {
+	Segment        string    `json:"segment,omitempty"` // overlay the function is in, for hand-in notes
 	ID             string    `json:"id"`
 	Project        string    `json:"project"`
 	Unit           string    `json:"unit"`

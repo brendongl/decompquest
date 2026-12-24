@@ -25,7 +25,7 @@ const (
 	ddTemplate = "decompdecomp"
 	// The revision the save's own verifier pins. Changing it needs an application release.
 	ddRevision = "4edd17e11987ba2ac03ebdd6b226cc8b799b081b"
-	ddBatch    = 20 // matches per hand-in: these maintainers merge big batches, not a stream of small ones
+	ddBatch    = 10 // matches per hand-in: these maintainers merge big batches, not a stream of small ones
 )
 
 //go:embed decompdecomp/dq_dd.py
@@ -196,6 +196,59 @@ func ddRecordTotals(p Project, t ddTotals) {
 	})
 }
 
+// ddHeaders lists the shared headers the save says it is compiled with.
+func ddHeaders(p Project) []string {
+	var m struct {
+		Headers map[string]string `json:"headers"`
+	}
+	b, _ := os.ReadFile(filepath.Join(baseDir(p.ID), "decompdecomp.json"))
+	_ = json.Unmarshal(b, &m)
+	var names []string
+	for _, name := range m.Headers {
+		if ddName.MatchString(name) && !strings.Contains(name, "..") {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
+// ddRestoreHeaders puts back a shared header that the project's latest commit lost. Without it nothing
+// compiles the way the project compiles it. The last version in the project's own history is used, and
+// it is included in the next hand-in, which says so.
+func ddRestoreHeaders(p Project, commit string) (bool, error) {
+	restored := false
+	for _, name := range ddHeaders(p) {
+		path := filepath.Join(baseDir(p.ID), "include", name)
+		if fileExists(path) {
+			continue
+		}
+		b, err := githubAPI("GET", "repos/"+p.Repo+"/commits?sha="+commit+"&per_page=1&path=include/"+name, nil, getConfig().GitHubToken)
+		if err != nil {
+			return false, err
+		}
+		var commits []struct {
+			Parents []struct {
+				SHA string `json:"sha"`
+			} `json:"parents"`
+		}
+		if err := json.Unmarshal(b, &commits); err != nil || len(commits) == 0 || len(commits[0].Parents) == 0 {
+			return false, fmt.Errorf("the project is missing include/%s and its history has no earlier copy", name)
+		}
+		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+			return false, err
+		}
+		if err := download("https://raw.githubusercontent.com/"+p.Repo+"/"+commits[0].Parents[0].SHA+"/include/"+name, path); err != nil {
+			return false, fmt.Errorf("could not recover include/%s: %w", name, err)
+		}
+		if err := os.WriteFile(filepath.Join(projDir(p.ID), "restored-"+name), []byte(commits[0].Parents[0].SHA), 0600); err != nil {
+			return false, err
+		}
+		logf("%s: include/%s is missing from the latest code; using the copy from %s", p.ID, name, commits[0].Parents[0].SHA[:8])
+		restored = true
+	}
+	return restored, nil
+}
+
 // ddPrepare downloads the latest save and imports it once. Later upstream changes only update
 // which functions are already done, so the disc is not needed again.
 func ddPrepare(ctx context.Context, p Project) (ddState, error) {
@@ -207,21 +260,23 @@ func ddPrepare(ctx context.Context, p Project) (ddState, error) {
 		}
 	}
 	commit := manifestCommit(p.ID)
-	if s.Slug != "" && s.Commit == commit {
+	restored, err := ddRestoreHeaders(p, commit)
+	if err != nil {
+		return s, err
+	}
+	if s.Slug != "" && s.Commit == commit && !restored {
 		return s, nil
 	}
 	var res struct {
 		Slug string `json:"slug"`
-		Lost int    `json:"lost"`
 		ddTotals
 	}
-	var err error
 	if s.Slug == "" {
 		disc := ddDisc(p)
 		if !fileExists(disc) {
 			return s, fmt.Errorf("your game file for %s is missing, add it again", p.Game)
 		}
-		setLive("setup", "First run: checking every saved function against your disc (this takes a while)")
+		setLive("setup", "First run: reading your disc and loading the project's saved work")
 		_ = os.RemoveAll(ddHome(p.ID))
 		err = ddRun(ctx, p, &res, "setup", "--home", ddHome(p.ID), "--save", baseDir(p.ID), "--game", disc)
 		s.Slug = res.Slug
@@ -237,9 +292,6 @@ func ddPrepare(ctx context.Context, p Project) (ddState, error) {
 	}
 	s.Commit = commit
 	ddRecordTotals(p, res.ddTotals)
-	if res.Lost > 0 {
-		logf("%s: %d saved functions no longer match on this computer", p.ID, res.Lost)
-	}
 	b, _ := json.Marshal(s)
 	return s, writeFileAtomic(ddStatePath(p.ID), b)
 }
@@ -303,7 +355,7 @@ func ddWorkOnce(ctx context.Context, p Project) error {
 		}
 	}
 	stMu.Unlock()
-	var names []string
+	names := []string{}
 	for n := range skip {
 		names = append(names, n)
 	}
@@ -319,7 +371,7 @@ func ddWorkOnce(ctx context.Context, p Project) error {
 	var t struct {
 		Name string `json:"name"`
 		Size int    `json:"size"`
-		Unit string `json:"unit"`
+		Unit string `json:"unit"` // the overlay or program part the function is in
 	}
 	if err := ddRun(ctx, p, &t, "pick", "--home", ddHome(p.ID), "--slug", s.Slug, "--work", work, "--skip", skipFile); err != nil {
 		return err
@@ -335,7 +387,7 @@ func ddWorkOnce(ctx context.Context, p Project) error {
 	if !ddName.MatchString(t.Name) || strings.Contains(t.Name, "..") {
 		return fmt.Errorf("the project has a function with an unsafe name")
 	}
-	return ddAttempt(ctx, p, s, t.Name, t.Size)
+	return ddAttempt(ctx, p, s, t.Name, t.Size, t.Unit)
 }
 
 func ddCheckScript(p Project, slug, name string) (string, error) {
@@ -353,6 +405,7 @@ Goal: write C or C++ for ONE function, %s, that compiles to exactly the original
 
 Everything you need is in this folder:
 - brief.md: the target assembly, the closest earlier attempt or machine draft, and notes from earlier work.
+- knowledge.md: compiler quirks that earlier workers proved on this game. Read it before writing code.
 - context.h: the shared header the function is compiled with. Read what you need from it; you cannot change it.
 - attempt.c: your file. Only this file counts. It is compiled after context.h.
 
@@ -382,7 +435,7 @@ func ddSource(p Project) ([]byte, error) {
 	return os.ReadFile(path)
 }
 
-func ddAttempt(ctx context.Context, p Project, s ddState, name string, size int) error {
+func ddAttempt(ctx context.Context, p Project, s ddState, name string, size int, segment string) error {
 	key := p.ID + "|" + name + "|" + name
 	piece := &Piece{ID: randCode(8), Project: p.ID, Unit: name, Source: "src/" + name + ".c", Function: name, Pretty: name,
 		Title: friendlyName(name), Emoji: "🧩", Size: size, Status: "working", Started: time.Now(), Updated: time.Now()}
@@ -399,7 +452,7 @@ func ddAttempt(ctx context.Context, p Project, s ddState, name string, size int)
 				break
 			}
 		}
-		piece.Attempts = st.Tried[key]
+		piece.Attempts, piece.Segment = st.Tried[key], segment
 		piece.Improved, piece.RetryRequested = false, false
 		if !reused {
 			st.Pieces = append(st.Pieces, piece)
@@ -474,11 +527,12 @@ func ddAttempt(ctx context.Context, p Project, s ddState, name string, size int)
 		return err
 	}
 	var rec struct {
-		Matched bool `json:"matched"`
+		Done bool `json:"done"`
 		ddTotals
 	}
 	if v.Percent > 0 { // keeps the closest attempt for next time, and marks a match as done
 		if err := ddRun(ctx, p, &rec, append([]string{"accept"}, target...)...); err != nil {
+			finishPiece(piece, "tricky", v.Percent, "The result could not be saved. Nothing was accepted.")
 			return err
 		}
 	}
@@ -498,6 +552,20 @@ func ddAttempt(ctx context.Context, p Project, s ddState, name string, size int)
 	finishPiece(piece, "ready", 100, "Perfect match, ready to hand in")
 	go sendStats()
 	return nil
+}
+
+// ddOverlayNote warns reviewers about functions in an overlay that loads over the main program.
+func ddOverlayNote(pieces []*Piece) string {
+	var names []string
+	for _, pc := range pieces {
+		if strings.HasPrefix(pc.Segment, "ovl_") {
+			names = append(names, "`"+pc.Function+"`")
+		}
+	}
+	if len(names) == 0 {
+		return ""
+	}
+	return "\n\n**Note on overlay functions:** " + strings.Join(names, ", ") + " are in the `ovl_ntgui2` overlay, which loads at the same addresses as the main program. `tools/verify_functions.py` compares names without an `ovl_` prefix against the main program's bytes, so it reports these as mismatches. They match the overlay's bytes, which is what decompdecomp compares."
 }
 
 // ddSubmission builds the pull request on the project's newest code: the matched files, the removed
@@ -546,7 +614,10 @@ func ddSubmission(ctx context.Context, p Project, ready []*Piece) (ghpr.Submissi
 			return sub, nil, err
 		}
 		if !v.Matched {
-			return sub, nil, fmt.Errorf("%s no longer matches; nothing was sent", pc.Function)
+			withState(func() {
+				pc.Status, pc.Note, pc.Updated = "tricky", "No longer matches with the project's latest code; not sent", time.Now()
+			})
+			continue
 		}
 		names[pc.Function] = 0
 	}
@@ -565,6 +636,22 @@ func ddSubmission(ctx context.Context, p Project, ready []*Piece) (ghpr.Submissi
 	if err := ddRun(ctx, p, &res, "manifest", "--manifest", upstream, "--names", namesFile, "--out", out, "--who", who); err != nil {
 		return sub, nil, err
 	}
+	headerNote := ""
+	var restoredHeaders []string
+	for _, name := range ddHeaders(p) {
+		if !fileExists(filepath.Join(projDir(p.ID), "restored-"+name)) {
+			continue
+		}
+		// Only when the newest code still lacks it.
+		if _, err := githubAPI("GET", "repos/"+p.Repo+"/contents/include/"+name+"?ref="+head.SHA, nil, token); err == nil {
+			continue
+		} else if !strings.Contains(err.Error(), "404") {
+			return sub, nil, err
+		}
+		restoredHeaders = append(restoredHeaders, name)
+		from, _ := os.ReadFile(filepath.Join(projDir(p.ID), "restored-"+name))
+		headerNote += fmt.Sprintf("\n**Also restores `include/%s`**, copied unchanged from %s. The latest commit on `%s` removed it, and without it neither decompdecomp nor `tools/verify_functions.py` can compile any function. The new matches were checked with it. That commit also removed many `src/` files; this pull request does not touch those.\n", name, from, p.Branch)
+	}
 	wanted := map[string]bool{}
 	for _, n := range res.Names {
 		wanted[n] = true
@@ -572,6 +659,9 @@ func ddSubmission(ctx context.Context, p Project, ready []*Piece) (ghpr.Submissi
 	files := map[string]*string{}
 	var sending []*Piece
 	for _, pc := range all {
+		if _, verified := names[pc.Function]; !verified {
+			continue
+		}
 		if !wanted[pc.Function] {
 			withState(func() {
 				pc.Status, pc.Note, pc.Updated = "declined", "Somebody else matched it first", time.Now()
@@ -598,6 +688,14 @@ func ddSubmission(ctx context.Context, p Project, ready []*Piece) (ghpr.Submissi
 	}
 	text := string(data)
 	files["decompdecomp.json"] = &text
+	for _, name := range restoredHeaders {
+		header, err := os.ReadFile(filepath.Join(baseDir(p.ID), "include", name))
+		if err != nil {
+			return sub, nil, err
+		}
+		h := string(header)
+		files["include/"+name] = &h
+	}
 	var lines []string
 	for _, pc := range sending {
 		lines = append(lines, fmt.Sprintf("- `%s` (%d bytes)", pc.Function, pc.Size))
@@ -608,17 +706,19 @@ func ddSubmission(ctx context.Context, p Project, ready []*Piece) (ghpr.Submissi
 %s
 
 **Files:** for each one, `+"`src/<function>.c`"+` is added, its old `+"`best/<function>.c`"+` is removed if there was one, and
-`+"`decompdecomp.json`"+` says `+"`matched_by: \"%s\"`"+`. Nothing else changes.
-
+`+"`decompdecomp.json`"+` says `+"`matched_by: \"%s\"`"+`.
+%s
 **Checked before sending:** each file was compiled with the save's compiler settings and compared byte for byte
-with my own copy of the game (decompdecomp %s). No inline assembly or pragmas. Game behaviour was not tested.
-Happy to have this closed if it doesn't fit the project.`, len(sending), projectHome, providerLabel(c), strings.Join(lines, "\n"), who, ddRevision[:7])
+with my own copy of the game by decompdecomp's judge (%s). No inline assembly or pragmas. Game behaviour was not
+tested. %s
+Happy to have this closed if it doesn't fit the project.`, len(sending), projectHome, providerLabel(c), strings.Join(lines, "\n"), who, headerNote, ddRevision[:7], ddOverlayNote(sending))
 	sub = ghpr.Submission{
 		Upstream: p.Repo, BaseBranch: p.Branch, BaseCommit: head.SHA,
 		Branch: "decompquest/" + branchSafe(who) + "-" + head.SHA[:8], Files: files,
 		Title:   fmt.Sprintf("Match %d function(s) via DecompQuest", len(sending)),
 		Body:    body,
 		Message: fmt.Sprintf("Match %d function(s)\n\nContributed via DecompQuest (AI-assisted).", len(sending)),
+		Refresh: true,
 	}
 	return sub, sending, nil
 }

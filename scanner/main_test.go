@@ -224,3 +224,11 @@ func TestCommittedCatalogueReviewedDetailsAndMirror(t *testing.T) {
 		}
 	}
 }
+
+func TestDecompdecompSaveKeepsReviewedIdentity(t *testing.T) {
+	p := Project{Repo: "ensapra/champions-of-norrath", AIPolicy: "assisted", Supported: true}
+	applyReviewedCatalogueDetails(&p)
+	if p.Template != "decompdecomp" || p.Supported || p.SHA1 != "89fc400cf533d3eacca4264c8c315ad30d9fd735" {
+		t.Fatalf("older clients must not be offered this adapter: %+v", p)
+	}
+}
