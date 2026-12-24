@@ -107,7 +107,11 @@ func projectAvailable(p Project) bool {
 	if r, ok := recipes.Lookup(p.Repo); ok && (!r.PolicyVerified || !r.HostSupported(runtime.GOOS, runtime.GOARCH) || (p.AIPolicy != "welcomes" && p.AIPolicy != "assisted")) {
 		return false
 	}
-	if p.Template != "" && p.Template != "dtk" {
+	if isDD(p) {
+		if _, ok := ddRepos[strings.ToLower(p.Repo)]; !ok || !ddHostSupported() {
+			return false
+		}
+	} else if p.Template != "" && p.Template != "dtk" {
 		if r, ok := recipes.Lookup(p.Repo); !ok || r.ID != p.Template {
 			return false
 		}

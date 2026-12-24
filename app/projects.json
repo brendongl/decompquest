@@ -2942,5 +2942,30 @@
     "rules": "",
     "finished": true,
     "lastActivity": "2026-10-04T21:06:47Z"
+  },
+  {
+    "id": "champions-of-norrath",
+    "game": "Champions of Norrath",
+    "console": "PS2",
+    "region": "USA",
+    "repo": "ensapra/champions-of-norrath",
+    "branch": "main",
+    "version": "SLUS_205.65",
+    "emoji": "⚔️",
+    "color": "#8d6e63",
+    "aiPolicy": "welcomes",
+    "aiEvidence": "README.md: \"AI agents have worked on the decompilation; C attempts are kept as matches only when they pass decompdecomp's byte-for-byte comparison.\"",
+    "progressPct": 67,
+    "template": "decompdecomp",
+    "supported": false,
+    "supportNote": "A newer DecompQuest supports this project on Linux x86-64. Update the app and add your own disc image.",
+    "report": "",
+    "origDir": "",
+    "dolPath": "game.path",
+    "sha1": "89fc400cf533d3eacca4264c8c315ad30d9fd735",
+    "gate": "",
+    "rules": "README.md",
+    "finished": false,
+    "lastActivity": "2026-10-31T15:23:23Z"
   }
 ]

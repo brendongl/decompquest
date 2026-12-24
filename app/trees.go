@@ -242,6 +242,9 @@ func checkGameFileContext(ctx context.Context, p Project, path string) GameCheck
 		return GameCheck{Title: "File could not be opened", Message: "DecompQuest could not open that file. It may have moved, or the browser may have lost access to it. Choose the file again and retry."}
 	}
 	gc := GameCheck{Name: filepath.Base(path), SizeMB: int(st.Size() >> 20)}
+	if isDD(p) {
+		return ddCheckGame(ctx, p, path, gc)
+	}
 	if _, adapted := recipes.Lookup(p.Repo); adapted {
 		return checkAdapterGameFile(ctx, p, path, gc)
 	}
@@ -678,26 +681,7 @@ func attempt(ctx context.Context, p Project, base *Report, t FnInfo) error {
 	withState(func() { piece.Model, piece.ModelReason = model, why })
 	setLive("working", "AI is working on: "+piece.Title)
 	res := runAI(ctx, src, buildPrompt(p, t, check)+resume, check, model, c.Provider, func(ln string) { liveLog(summarizeEvent(ln)) })
-	withState(func() {
-		if res.WeeklyPct >= 0 {
-			st.WeeklyPct = res.WeeklyPct
-			st.UsageAt, st.UsageProvider = time.Now(), c.Provider
-			st.ResetAt = res.ResetAt
-		}
-		if !res.ResetAt.IsZero() {
-			st.ResetAt = res.ResetAt
-		}
-		if res.LimitHit {
-			until := res.ResetAt
-			if until.IsZero() || until.Before(time.Now()) {
-				until = time.Now().Add(time.Hour)
-			}
-			st.LimitUntil = until
-			st.LimitProvider = c.Provider
-		}
-		st.SpendWeek += res.CostUSD
-		piece.CostUSD += res.CostUSD
-	})
+	noteUsage(c, piece, res)
 	if title, emoji := readTitle(src); title != "" {
 		withState(func() { piece.Title, piece.Emoji = title, emoji })
 	}
@@ -761,6 +745,30 @@ func attempt(ctx context.Context, p Project, base *Report, t FnInfo) error {
 	finishPiece(piece, "ready", 100, "Perfect match, ready to hand in")
 	go sendStats()
 	return nil
+}
+
+// noteUsage records the provider's quota and spend after one AI session.
+func noteUsage(c Config, piece *Piece, res RunResult) {
+	withState(func() {
+		if res.WeeklyPct >= 0 {
+			st.WeeklyPct = res.WeeklyPct
+			st.UsageAt, st.UsageProvider = time.Now(), c.Provider
+			st.ResetAt = res.ResetAt
+		}
+		if !res.ResetAt.IsZero() {
+			st.ResetAt = res.ResetAt
+		}
+		if res.LimitHit {
+			until := res.ResetAt
+			if until.IsZero() || until.Before(time.Now()) {
+				until = time.Now().Add(time.Hour)
+			}
+			st.LimitUntil = until
+			st.LimitProvider = c.Provider
+		}
+		st.SpendWeek += res.CostUSD
+		piece.CostUSD += res.CostUSD
+	})
 }
 
 // ---------- verification: the app's own check, never the AI's word ----------

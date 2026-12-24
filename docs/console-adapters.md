@@ -55,6 +55,17 @@ single usable, redistributable matching-build pipeline:
 Their rows explain the specific missing prerequisite. They are not enabled merely by changing a label.
 Other PS2 and N64 repositories likewise need their own adapters and contribution-policy review.
 
+## decompdecomp saves
+
+A decompdecomp save holds one C file per function and no build system, so the adapter drives decompdecomp's own
+library (pinned to the revision the save's verifier uses). `app/decompdecomp/dq_dd.py` imports the player's disc
+once, hands out one function at a time, judges the AI's file in decompdecomp's bubblewrap sandbox and writes the
+save's `decompdecomp.json` for hand-in. The AI session can only see its own work folder. Only repositories listed
+in `app/decompdecomp.go` are enabled, and both repository and game fingerprint must match.
+
+Not covered: game behaviour is not tested, and a save that needs non EE-GCC compilers or another console needs
+its own review.
+
 ## Primary sources
 
 - [Stretch Panic pinned source and instructions](https://github.com/Harskov/stretch-panic-usa/tree/c15ef04dd7e702d4c1dfb7b31e2a1f75d7208684)

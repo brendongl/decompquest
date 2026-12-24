@@ -135,6 +135,11 @@ builds have not yet been verified here. The app requires your own exact game fil
 whole-game byte check before starting AI work. See [console adapters](docs/console-adapters.md) for evidence
 and limitations. Other projects stay visible with the specific build/check support they need.
 
+Projects shared as a [decompdecomp](https://github.com/n-delic/decompdecomp) save can be supported one reviewed
+repository at a time. The first is **Champions of Norrath (PS2, USA)**. It needs Linux x86-64 with bubblewrap and
+your own disc image. Each function is compiled with the game's original compilers and compared byte for byte,
+so there is no whole-game build. Matches are handed in as one pull request per batch from your own GitHub account.
+
 ## For project maintainers
 
 DecompQuest checks decomp.fun, the broader unbaked.games catalogue and GitHub, then only lists projects whose

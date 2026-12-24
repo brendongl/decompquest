@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -45,7 +46,11 @@ func maybeHandIn(p Project) {
 		}
 	}
 	stMu.Unlock()
-	if len(ready) == 0 || (len(ready) < batchSize && time.Since(oldest) < 12*time.Hour) {
+	batch := batchSize
+	if isDD(p) {
+		batch = ddBatch
+	}
+	if len(ready) == 0 || (len(ready) < batch && time.Since(oldest) < 12*time.Hour) {
 		return
 	}
 	if time.Now().Before(handRetry[p.ID]) {
@@ -63,6 +68,23 @@ func handIn(p Project, ready []*Piece) error {
 		return fmt.Errorf("hand-in disabled: verified work stays local")
 	}
 	c := getConfig()
+	if isDD(p) {
+		if c.HandIn != "github" || c.GitHubToken == "" {
+			return fmt.Errorf("sign in to GitHub to hand in work for %s", p.Game)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+		defer cancel()
+		sub, sending, err := ddSubmission(ctx, p, ready)
+		if err != nil {
+			return err
+		}
+		res, err := (&ghpr.Client{Token: c.GitHubToken}).Submit(sub)
+		if err != nil {
+			return err
+		}
+		markSent(sending, res.PRURL)
+		return nil
+	}
 	b, err := os.ReadFile(manifestPath(p.ID))
 	if err != nil {
 		return err
@@ -118,12 +140,16 @@ gate/CI as usual. Happy to have this closed if it doesn't fit the project.`, len
 	if err != nil {
 		return err
 	}
+	markSent(ready, res.PRURL)
+	return nil
+}
+
+func markSent(pieces []*Piece, url string) {
 	withState(func() {
-		for _, pc := range ready {
-			pc.Status, pc.PRURL, pc.Note, pc.Updated = "sent", res.PRURL, "Sent, waiting for the team to review", time.Now()
+		for _, pc := range pieces {
+			pc.Status, pc.PRURL, pc.Note, pc.Updated = "sent", url, "Sent, waiting for the team to review", time.Now()
 		}
 	})
-	return nil
 }
 
 func providerLabel(c Config) string {

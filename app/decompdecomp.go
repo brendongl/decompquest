@@ -1,0 +1,624 @@
+package main
+
+// Support for projects shared as a decompdecomp save (https://github.com/n-delic/decompdecomp):
+// one C file per function under src/ and best/, plus decompdecomp.json. There is no whole-game
+// build. Each function is compiled with the game's original compiler and compared with the player's
+// own copy, by decompdecomp's judge running in a bubblewrap sandbox.
+
+import (
+	"context"
+	_ "embed"
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"strings"
+	"time"
+
+	"github.com/sparecycles/sparecycles/internal/ghpr"
+)
+
+const (
+	ddTemplate = "decompdecomp"
+	// The revision the save's own verifier pins. Changing it needs an application release.
+	ddRevision = "4edd17e11987ba2ac03ebdd6b226cc8b799b081b"
+	ddBatch    = 20 // matches per hand-in: these maintainers merge big batches, not a stream of small ones
+)
+
+//go:embed decompdecomp/dq_dd.py
+var ddHelper []byte
+
+// ddRepos are the reviewed saves. Both the repository and the game fingerprint must match.
+var ddRepos = map[string]string{
+	"ensapra/champions-of-norrath": "89fc400cf533d3eacca4264c8c315ad30d9fd735",
+}
+
+var ddName = regexp.MustCompile(`^[A-Za-z0-9_$.]{1,200}$`)
+
+func isDD(p Project) bool { return p.Template == ddTemplate }
+
+func ddHostSupported() bool {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		return false
+	}
+	_, err := exec.LookPath("bwrap")
+	return err == nil
+}
+
+// ddApply turns a catalogue entry for a reviewed save into a selectable project.
+func ddApply(p Project) (Project, bool) {
+	sha, ok := ddRepos[strings.ToLower(p.Repo)]
+	if !ok {
+		return p, false
+	}
+	p.Template, p.SHA1, p.DolPath, p.OrigDir, p.Report = ddTemplate, sha, "game.path", "", ""
+	p.Supported = (p.AIPolicy == "welcomes" || p.AIPolicy == "assisted") && ddHostSupported()
+	p.SupportNote = "Linux x86-64 with bubblewrap. Your own disc image is read once; every function is checked byte for byte."
+	if !ddHostSupported() {
+		p.SupportNote = "This project needs Linux x86-64 with bubblewrap (bwrap) installed."
+	}
+	return p, true
+}
+
+func ddRoot() string   { return filepath.Join(toolsDir(), "adapters", ddTemplate) }
+func ddPython() string { return filepath.Join(ddRoot(), "venv", "bin", "python") }
+func ddEnv() []string {
+	return []string{"XDG_DATA_HOME=" + filepath.Join(ddRoot(), "data"), "PYTHONDONTWRITEBYTECODE=1"}
+}
+func ddHelperPath(id string) string { return filepath.Join(scDir(id), "dq_dd.py") }
+func ddHome(id string) string       { return filepath.Join(projDir(id), "home") }
+func ddWork(id string) string       { return filepath.Join(projDir(id), "work") }
+func ddStatePath(id string) string  { return filepath.Join(projDir(id), "decompdecomp-state.json") }
+
+type ddState struct {
+	Slug   string `json:"slug"`
+	Commit string `json:"commit"`
+}
+
+func ddLoadState(id string) ddState {
+	var s ddState
+	b, err := os.ReadFile(ddStatePath(id))
+	if err == nil {
+		_ = json.Unmarshal(b, &s)
+	}
+	return s
+}
+
+func ddTools(ctx context.Context, p Project) error {
+	if !ddHostSupported() {
+		return fmt.Errorf("%s needs Linux x86-64 with bubblewrap (bwrap) installed", p.Game)
+	}
+	if err := ensureBuildTools(); err != nil {
+		return err
+	}
+	stamp := filepath.Join(ddRoot(), "revision")
+	if got, err := os.ReadFile(stamp); err != nil || string(got) != ddRevision || !fileExists(ddPython()) {
+		uv := filepath.Join(toolsDir(), "bin", exe("uv"))
+		venv := filepath.Join(ddRoot(), "venv")
+		for _, args := range [][]string{
+			{uv, "venv", "--clear", "--python", venvBin("python"), venv},
+			{uv, "pip", "install", "--python", ddPython(), "decompnet @ git+https://github.com/n-delic/decompdecomp.git@" + ddRevision},
+		} {
+			out, err := runCaptured(limitedCmd(ctx, "", ddEnv(), args[0], args[1:]...))
+			if err != nil {
+				return fmt.Errorf("could not install decompdecomp: %w\n%s", err, tail(out, 800))
+			}
+		}
+		if err := os.WriteFile(stamp, []byte(ddRevision), 0600); err != nil {
+			return err
+		}
+	}
+	if err := os.MkdirAll(scDir(p.ID), 0755); err != nil {
+		return err
+	}
+	return os.WriteFile(ddHelperPath(p.ID), ddHelper, 0600)
+}
+
+// ddRun runs one helper command and decodes its result line.
+func ddRun(ctx context.Context, p Project, out any, args ...string) error {
+	cmd := limitedCmd(ctx, scDir(p.ID), ddEnv(), ddPython(), append([]string{"-I", ddHelperPath(p.ID)}, args...)...)
+	text, err := runCaptured(cmd)
+	if err != nil {
+		return fmt.Errorf("decompdecomp %s failed: %v\n%s", args[0], err, tail(text, 1200))
+	}
+	lines := strings.Split(text, "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		if rest, ok := strings.CutPrefix(lines[i], "DQ-JSON "); ok {
+			return json.Unmarshal([]byte(rest), out)
+		}
+	}
+	return fmt.Errorf("decompdecomp %s returned no result\n%s", args[0], tail(text, 1200))
+}
+
+// ddCheckGame accepts the player's disc image or program file and remembers where it is.
+func ddCheckGame(ctx context.Context, p Project, path string, gc GameCheck) GameCheck {
+	if err := os.MkdirAll(gameDir(p.ID), 0755); err != nil {
+		return importFailure(gc, err)
+	}
+	if err := ddTools(ctx, p); err != nil {
+		gc.Title, gc.Message = "The disc-reading tools are not ready", tail(err.Error(), 300)
+		return gc
+	}
+	var got struct {
+		SHA1 string `json:"sha1"`
+	}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return importFailure(gc, err)
+	}
+	if err := ddRun(ctx, p, &got, "identify", "--game", abs); err != nil {
+		gc.Title, gc.Message = "This file could not be read as a PlayStation 2 game", "Choose a full .iso of your own copy and try again. "+tail(err.Error(), 200)
+		return gc
+	}
+	if !strings.EqualFold(got.SHA1, p.SHA1) {
+		gc.Title, gc.Message = wrongGameVersion(p, "", -1)
+		return gc
+	}
+	// An uploaded or unpacked copy inside the work folder is removed by the importer: keep it until setup.
+	if rel, err := filepath.Rel(projDir(p.ID), abs); err == nil && filepath.IsLocal(rel) && filepath.Dir(abs) != gameDir(p.ID) {
+		kept := filepath.Join(gameDir(p.ID), "disc"+strings.ToLower(filepath.Ext(abs)))
+		_ = os.Remove(kept)
+		if err := os.Link(abs, kept); err != nil {
+			return importFailure(gc, err)
+		}
+		abs = kept
+	}
+	if err := os.WriteFile(filepath.Join(gameDir(p.ID), p.DolPath), []byte(abs), 0600); err != nil {
+		return importFailure(gc, err)
+	}
+	gc.OK, gc.Message = true, "Correct version"
+	return gc
+}
+
+func ddDisc(p Project) string {
+	b, _ := os.ReadFile(filepath.Join(gameDir(p.ID), p.DolPath))
+	return strings.TrimSpace(string(b))
+}
+
+type ddTotals struct {
+	Total        int   `json:"total"`
+	Matched      int   `json:"matched"`
+	Open         int   `json:"open"`
+	TotalBytes   int64 `json:"total_bytes"`
+	MatchedBytes int64 `json:"matched_bytes"`
+}
+
+func ddRecordTotals(p Project, t ddTotals) {
+	if t.TotalBytes == 0 {
+		return
+	}
+	withState(func() {
+		st.ProjectPct[p.ID] = float64(t.MatchedBytes) * 100 / float64(t.TotalBytes)
+		st.ProjectCode[p.ID] = float64(t.TotalBytes)
+	})
+}
+
+// ddPrepare downloads the latest save and imports it once. Later upstream changes only update
+// which functions are already done, so the disc is not needed again.
+func ddPrepare(ctx context.Context, p Project) (ddState, error) {
+	s := ddLoadState(p.ID)
+	if !fileExists(manifestPath(p.ID)) || !fileExists(filepath.Join(baseDir(p.ID), "decompdecomp.json")) {
+		setLive("setup", "Downloading "+p.Game)
+		if _, err := fetchProject(ctx, p); err != nil {
+			return s, err
+		}
+	}
+	commit := manifestCommit(p.ID)
+	if s.Slug != "" && s.Commit == commit {
+		return s, nil
+	}
+	var res struct {
+		Slug string `json:"slug"`
+		Lost int    `json:"lost"`
+		ddTotals
+	}
+	var err error
+	if s.Slug == "" {
+		disc := ddDisc(p)
+		if !fileExists(disc) {
+			return s, fmt.Errorf("your game file for %s is missing, add it again", p.Game)
+		}
+		setLive("setup", "First run: checking every saved function against your disc (this takes a while)")
+		_ = os.RemoveAll(ddHome(p.ID))
+		err = ddRun(ctx, p, &res, "setup", "--home", ddHome(p.ID), "--save", baseDir(p.ID), "--game", disc)
+		s.Slug = res.Slug
+		if err == nil && filepath.Dir(disc) == gameDir(p.ID) {
+			_ = os.Remove(disc) // our own copy; the import keeps what it needs
+		}
+	} else {
+		setLive("setup", "Catching up with the project's latest work")
+		err = ddRun(ctx, p, &res, "sync", "--home", ddHome(p.ID), "--slug", s.Slug, "--save", baseDir(p.ID))
+	}
+	if err != nil {
+		return s, err
+	}
+	s.Commit = commit
+	ddRecordTotals(p, res.ddTotals)
+	if res.Lost > 0 {
+		logf("%s: %d saved functions no longer match on this computer", p.ID, res.Lost)
+	}
+	b, _ := json.Marshal(s)
+	return s, writeFileAtomic(ddStatePath(p.ID), b)
+}
+
+// ddClaimed lists functions that already have an open pull request, so two people never send the same one.
+func ddClaimed(p Project) (map[string]bool, error) {
+	token, out := getConfig().GitHubToken, map[string]bool{}
+	b, err := githubAPI("GET", "repos/"+p.Repo+"/pulls?state=open&per_page=30", nil, token)
+	if err != nil {
+		return nil, err
+	}
+	var prs []struct {
+		Number int `json:"number"`
+	}
+	if err := json.Unmarshal(b, &prs); err != nil {
+		return nil, err
+	}
+	for _, pr := range prs {
+		for page := 1; page <= 10; page++ {
+			b, err := githubAPI("GET", fmt.Sprintf("repos/%s/pulls/%d/files?per_page=100&page=%d", p.Repo, pr.Number, page), nil, token)
+			if err != nil {
+				return nil, err
+			}
+			var files []struct {
+				Filename string `json:"filename"`
+			}
+			if err := json.Unmarshal(b, &files); err != nil {
+				return nil, err
+			}
+			for _, f := range files {
+				if strings.HasPrefix(f.Filename, "src/") {
+					out[strings.TrimSuffix(filepath.Base(f.Filename), ".c")] = true
+				}
+			}
+			if len(files) < 100 {
+				break
+			}
+		}
+	}
+	return out, nil
+}
+
+func ddWorkOnce(ctx context.Context, p Project) error {
+	setLive("setup", "Getting build tools ready")
+	if err := ddTools(ctx, p); err != nil {
+		return err
+	}
+	s, err := ddPrepare(ctx, p)
+	if err != nil {
+		return err
+	}
+	skip, err := ddClaimed(p)
+	if err != nil {
+		logf("open pull requests could not be read: %v", err)
+		skip = map[string]bool{}
+	}
+	stMu.Lock()
+	for _, pc := range st.Pieces {
+		if pc.Project == p.ID && (pc.Status == "ready" || pc.Status == "sent" || retryCoolingDown(pc, time.Now())) {
+			skip[pc.Function] = true
+		}
+	}
+	stMu.Unlock()
+	var names []string
+	for n := range skip {
+		names = append(names, n)
+	}
+	b, _ := json.Marshal(names)
+	skipFile := filepath.Join(scDir(p.ID), "skip.json")
+	if err := os.WriteFile(skipFile, b, 0600); err != nil {
+		return err
+	}
+	work := ddWork(p.ID)
+	if err := os.RemoveAll(work); err != nil {
+		return err
+	}
+	var t struct {
+		Name string `json:"name"`
+		Size int    `json:"size"`
+		Unit string `json:"unit"`
+	}
+	if err := ddRun(ctx, p, &t, "pick", "--home", ddHome(p.ID), "--slug", s.Slug, "--work", work, "--skip", skipFile); err != nil {
+		return err
+	}
+	if t.Name == "" {
+		setLive("waiting", "No open pieces right now for "+p.Game)
+		select {
+		case <-ctx.Done():
+		case <-time.After(10 * time.Minute):
+		}
+		return nil
+	}
+	if !ddName.MatchString(t.Name) || strings.Contains(t.Name, "..") {
+		return fmt.Errorf("the project has a function with an unsafe name")
+	}
+	return ddAttempt(ctx, p, s, t.Name, t.Size)
+}
+
+func ddCheckScript(p Project, slug, name string) (string, error) {
+	args := []string{ddPython(), "-I", ddHelperPath(p.ID), "try", "--home", ddHome(p.ID), "--slug", slug, "--name", name, "--source", "attempt.c"}
+	a, _ := json.Marshal(args)
+	data, _ := json.Marshal(filepath.Join(ddRoot(), "data"))
+	script := fmt.Sprintf("# DecompQuest check: compiles attempt.c and compares it with the game.\nimport os, subprocess, sys\nos.environ.update(XDG_DATA_HOME=%s, PYTHONDONTWRITEBYTECODE=\"1\")\nsys.exit(subprocess.call(%s))\n", data, a)
+	path := filepath.Join(scDir(p.ID), "check.py")
+	return path, os.WriteFile(path, []byte(script), 0600)
+}
+
+func ddPrompt(p Project, name, check string) string {
+	return fmt.Sprintf(`You are helping the %s decompilation project (%s, %s) through DecompQuest.
+Goal: write C or C++ for ONE function, %s, that compiles to exactly the original bytes.
+
+Everything you need is in this folder:
+- brief.md: the target assembly, the closest earlier attempt or machine draft, and notes from earlier work.
+- context.h: the shared header the function is compiled with. Read what you need from it; you cannot change it.
+- attempt.c: your file. Only this file counts. It is compiled after context.h.
+
+Check your work any time with exactly this command:  python "%s"
+It prints the instruction differences and MATCH nn%%.
+
+Rules (the app compiles your file again itself and throws the work away if any is broken):
+- Keep the function's exact name. Put any helper declarations in attempt.c.
+- No inline assembly, no asm include macros, no #pragma, no fake matches. Write natural, readable code.
+- Make one small change at a time. Stop when it matches, or when you are clearly stuck: handing back is fine.
+
+Finally write ONE line to title.txt: an emoji, a space, then a short plain-English description of what
+this function does in the game for a non-programmer (max 9 words).
+`, p.Game, p.Console, p.Version, name, check)
+}
+
+// ddSource reads the AI's file without following links out of its folder.
+func ddSource(p Project) ([]byte, error) {
+	path := filepath.Join(ddWork(p.ID), "attempt.c")
+	info, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() || info.Size() > 200<<10 {
+		return nil, fmt.Errorf("attempt.c is not an ordinary source file")
+	}
+	return os.ReadFile(path)
+}
+
+func ddAttempt(ctx context.Context, p Project, s ddState, name string, size int) error {
+	key := p.ID + "|" + name + "|" + name
+	piece := &Piece{ID: randCode(8), Project: p.ID, Unit: name, Source: "src/" + name + ".c", Function: name, Pretty: name,
+		Title: friendlyName(name), Emoji: "🧩", Size: size, Status: "working", Started: time.Now(), Updated: time.Now()}
+	withState(func() {
+		if total := st.ProjectCode[p.ID]; total > 0 {
+			piece.GainPct = float64(size) * 100 / total
+		}
+		st.Tried[key]++
+		reused := false
+		for _, old := range st.Pieces {
+			if old.Project == p.ID && old.Function == name && old.Status == "tricky" {
+				old.Status, old.Note, old.Updated = "working", "", time.Now()
+				piece, reused = old, true
+				break
+			}
+		}
+		piece.Attempts = st.Tried[key]
+		piece.Improved, piece.RetryRequested = false, false
+		if !reused {
+			st.Pieces = append(st.Pieces, piece)
+		}
+		live.PieceID, live.Log = piece.ID, nil
+	})
+	check, err := ddCheckScript(p, s.Slug, name)
+	if err != nil {
+		return err
+	}
+	c := getConfig()
+	stMu.Lock()
+	used := st.WeeklyPct
+	if st.UsageProvider != c.Provider {
+		used = -1
+	}
+	stMu.Unlock()
+	model, why := chooseModel(c, size, piece.Attempts, used)
+	withState(func() { piece.Model, piece.ModelReason = model, why })
+	setLive("working", "AI is working on: "+piece.Title)
+	res := runAI(ctx, ddWork(p.ID), ddPrompt(p, name, check), check, model, c.Provider, func(ln string) { liveLog(summarizeEvent(ln)) })
+	noteUsage(c, piece, res)
+	if b, err := os.ReadFile(filepath.Join(ddWork(p.ID), "title.txt")); err == nil && len(b) < 400 {
+		parts := strings.SplitN(strings.TrimSpace(strings.Split(string(b), "\n")[0]), " ", 2)
+		if len(parts) == 2 && len(parts[0]) <= 8 && len(parts[1]) <= 90 {
+			withState(func() { piece.Emoji, piece.Title = parts[0], parts[1] })
+		}
+	}
+	if ctx.Err() != nil || res.LimitHit {
+		note := "Paused before it finished"
+		if res.LimitHit {
+			note = "Ran out of AI usage mid-way; will retry"
+		}
+		withState(func() { st.Tried[key]-- })
+		finishPiece(piece, "tricky", piece.Match, note)
+		return nil
+	}
+	if res.Err != nil {
+		withState(func() { st.Tried[key]--; piece.Attempts = st.Tried[key] })
+		finishPiece(piece, "tricky", piece.Match, "The AI session failed before verification. No work from this attempt was accepted.")
+		stopShift("The AI session failed. Paused to protect your usage. Check sign-in and model access in Settings, then press Start.")
+		return nil
+	}
+
+	setLive("verifying", "Double-checking the AI's work")
+	source, err := ddSource(p)
+	if err != nil || len(strings.TrimSpace(string(source))) == 0 {
+		finishPiece(piece, "tricky", 0, "The AI didn't change anything")
+		if recordEmptySession(true) {
+			stopShift("Three sessions in a row returned no code. Paused to protect your usage.")
+		}
+		return ddRun(ctx, p, &struct{}{}, "give-up", "--home", ddHome(p.ID), "--slug", s.Slug, "--name", name)
+	}
+	recordEmptySession(false)
+	// Judge a private copy, so nothing can change it between the check and the hand-in.
+	stage := filepath.Join(projDir(p.ID), "stage", name+".c")
+	_ = os.RemoveAll(filepath.Dir(stage))
+	if err := os.MkdirAll(filepath.Dir(stage), 0755); err != nil {
+		return err
+	}
+	if err := os.WriteFile(stage, source, 0644); err != nil {
+		return err
+	}
+	target := []string{"--home", ddHome(p.ID), "--slug", s.Slug, "--name", name, "--source", stage}
+	var v struct {
+		Matched bool    `json:"matched"`
+		Percent float64 `json:"percent"`
+		Report  string  `json:"report"`
+	}
+	if err := ddRun(ctx, p, &v, append([]string{"verify"}, target...)...); err != nil {
+		finishPiece(piece, "tricky", 0, "The check could not run. Nothing was accepted.")
+		return err
+	}
+	var rec struct {
+		Matched bool `json:"matched"`
+		ddTotals
+	}
+	if v.Percent > 0 { // keeps the closest attempt for next time, and marks a match as done
+		if err := ddRun(ctx, p, &rec, append([]string{"accept"}, target...)...); err != nil {
+			return err
+		}
+	}
+	if !v.Matched {
+		if v.Percent > piece.BestMatch {
+			withState(func() { piece.Improved, piece.BestMatch = true, v.Percent })
+		}
+		finishPiece(piece, "tricky", v.Percent, fmt.Sprintf("Got to %s; the AI tried and handed it back", pctText(v.Percent)))
+		return ddRun(ctx, p, &struct{}{}, "give-up", "--home", ddHome(p.ID), "--slug", s.Slug, "--name", name)
+	}
+	ddRecordTotals(p, rec.ddTotals)
+	var dels []string
+	if best := "best/" + name + ".c"; fileExists(filepath.Join(baseDir(p.ID), filepath.FromSlash(best))) {
+		dels = append(dels, best)
+	}
+	saveAccepted(p.ID, map[string]string{"src/" + name + ".c": stage}, dels)
+	finishPiece(piece, "ready", 100, "Perfect match, ready to hand in")
+	go sendStats()
+	return nil
+}
+
+// ddSubmission builds the pull request on the project's newest code: the matched files, the removed
+// attempts and decompdecomp.json with those functions credited. Every file is compiled and compared
+// again here before it leaves this computer.
+func ddSubmission(ctx context.Context, p Project, ready []*Piece) (ghpr.Submission, []*Piece, error) {
+	var sub ghpr.Submission
+	if err := ddTools(ctx, p); err != nil {
+		return sub, nil, err
+	}
+	s := ddLoadState(p.ID)
+	if s.Slug == "" {
+		return sub, nil, fmt.Errorf("the project has not been imported")
+	}
+	token := getConfig().GitHubToken
+	b, err := githubAPI("GET", "repos/"+p.Repo+"/commits/"+p.Branch, nil, token)
+	if err != nil {
+		return sub, nil, err
+	}
+	var head struct {
+		SHA string `json:"sha"`
+	}
+	if err := json.Unmarshal(b, &head); err != nil || head.SHA == "" {
+		return sub, nil, fmt.Errorf("could not read the project's latest version")
+	}
+	upstream := filepath.Join(projDir(p.ID), "upstream.json")
+	if err := download("https://raw.githubusercontent.com/"+p.Repo+"/"+head.SHA+"/decompdecomp.json", upstream); err != nil {
+		return sub, nil, err
+	}
+	// Pieces already in our open pull request stay in the file we rewrite.
+	all := append([]*Piece(nil), ready...)
+	stMu.Lock()
+	for _, pc := range st.Pieces {
+		if pc.Project == p.ID && pc.Status == "sent" {
+			all = append(all, pc)
+		}
+	}
+	stMu.Unlock()
+	names := map[string]int{}
+	for _, pc := range all {
+		source := filepath.Join(acceptedDir(p.ID), filepath.FromSlash(pc.Source))
+		var v struct {
+			Matched bool `json:"matched"`
+		}
+		if err := ddRun(ctx, p, &v, "verify", "--home", ddHome(p.ID), "--slug", s.Slug, "--name", pc.Function, "--source", source); err != nil {
+			return sub, nil, err
+		}
+		if !v.Matched {
+			return sub, nil, fmt.Errorf("%s no longer matches; nothing was sent", pc.Function)
+		}
+		names[pc.Function] = 0
+	}
+	nb, _ := json.Marshal(names)
+	namesFile, out := filepath.Join(projDir(p.ID), "names.json"), filepath.Join(projDir(p.ID), "decompdecomp.json")
+	if err := os.WriteFile(namesFile, nb, 0600); err != nil {
+		return sub, nil, err
+	}
+	who := getConfig().GitHubUser
+	if who == "" {
+		who = branchSafe(getConfig().Nickname)
+	}
+	var res struct {
+		Names []string `json:"names"`
+	}
+	if err := ddRun(ctx, p, &res, "manifest", "--manifest", upstream, "--names", namesFile, "--out", out, "--who", who); err != nil {
+		return sub, nil, err
+	}
+	wanted := map[string]bool{}
+	for _, n := range res.Names {
+		wanted[n] = true
+	}
+	files := map[string]*string{}
+	var sending []*Piece
+	for _, pc := range all {
+		if !wanted[pc.Function] {
+			withState(func() {
+				pc.Status, pc.Note, pc.Updated = "declined", "Somebody else matched it first", time.Now()
+			})
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(acceptedDir(p.ID), filepath.FromSlash(pc.Source)))
+		if err != nil {
+			return sub, nil, err
+		}
+		text := string(data)
+		files[pc.Source] = &text
+		if readDeleted(p.ID)["best/"+pc.Function+".c"] {
+			files["best/"+pc.Function+".c"] = nil
+		}
+		sending = append(sending, pc)
+	}
+	if len(sending) == 0 {
+		return sub, nil, fmt.Errorf("nothing new to hand in")
+	}
+	data, err := os.ReadFile(out)
+	if err != nil {
+		return sub, nil, err
+	}
+	text := string(data)
+	files["decompdecomp.json"] = &text
+	var lines []string
+	for _, pc := range sending {
+		lines = append(lines, fmt.Sprintf("- `%s` (%d bytes)", pc.Function, pc.Size))
+	}
+	c := getConfig()
+	body := fmt.Sprintf(`Matched %d function(s), contributed via [DecompQuest](%s) (AI-assisted, %s).
+
+%s
+
+**Files:** for each one, `+"`src/<function>.c`"+` is added, its old `+"`best/<function>.c`"+` is removed if there was one, and
+`+"`decompdecomp.json`"+` says `+"`matched_by: \"%s\"`"+`. Nothing else changes.
+
+**Checked before sending:** each file was compiled with the save's compiler settings and compared byte for byte
+with my own copy of the game (decompdecomp %s). No inline assembly or pragmas. Game behaviour was not tested.
+Happy to have this closed if it doesn't fit the project.`, len(sending), projectHome, providerLabel(c), strings.Join(lines, "\n"), who, ddRevision[:7])
+	sub = ghpr.Submission{
+		Upstream: p.Repo, BaseBranch: p.Branch, BaseCommit: head.SHA,
+		Branch: "decompquest/" + branchSafe(who) + "-" + head.SHA[:8], Files: files,
+		Title:   fmt.Sprintf("Match %d function(s) via DecompQuest", len(sending)),
+		Body:    body,
+		Message: fmt.Sprintf("Match %d function(s)\n\nContributed via DecompQuest (AI-assisted).", len(sending)),
+	}
+	return sub, sending, nil
+}

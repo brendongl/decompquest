@@ -322,7 +322,11 @@ func tick() {
 		return
 	}
 	defer endUpdateActivity()
-	if err := workOnce(ctx, p); err != nil {
+	work := workOnce
+	if isDD(p) {
+		work = ddWorkOnce
+	}
+	if err := work(ctx, p); err != nil {
 		liveLog("Problem: " + err.Error())
 		logf("work error: %v", err)
 		setLive("waiting", "DecompQuest could not finish this piece. Nothing was handed in. It will try again in one minute. You do not need to do anything unless this message keeps returning.")
