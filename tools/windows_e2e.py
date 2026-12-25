@@ -249,21 +249,26 @@ def install_ai_tools(app, data, env):
 
 
 def codex_sandbox(codex, data, env):
-    """The app asks Codex for its no-administrator sandbox. Check commands really run and write inside it."""
+    """The app starts Codex read-only, in the sandbox that needs no administrator. Check it really holds."""
     python = data / "tools" / "venv" / "Scripts" / "python.exe"
-    with tempfile.TemporaryDirectory(dir=Path.home()) as folder, tempfile.TemporaryDirectory(dir=Path.home()) as outside:
-        def attempt(target):
-            command = [str(codex), "-c", 'windows.sandbox="unelevated"', "sandbox", "--permission-profile", ":workspace", "--",
-                       str(python), "-c", f"open({target!r},'w').write('ok'); print('SANDBOX_OK')"]
-            out = subprocess.run(command, cwd=folder, env=env, capture_output=True, text=True, timeout=180,
-                                 creationflags=subprocess.CREATE_NO_WINDOW)  # how the app starts it
-            print("codex sandbox:", out.returncode, out.stdout[-500:], out.stderr[-1500:])
-            return "SANDBOX_OK" in out.stdout
+    with tempfile.TemporaryDirectory(dir=Path.home()) as folder:
+        command = [str(codex), "-c", 'windows.sandbox="unelevated"', "sandbox", "--permission-profile", ":read-only", "--",
+                   str(python), "-c", "print('STARTED', flush=True); open('made.txt','w').write('x'); print('WROTE')"]
+        out = subprocess.run(command, cwd=folder, env=env, capture_output=True, text=True, timeout=180,
+                             creationflags=subprocess.CREATE_NO_WINDOW)  # how the app starts it
+        need("STARTED" in out.stdout and "WROTE" not in out.stdout and not (Path(folder) / "made.txt").exists(),
+             "codex: the no-administrator sandbox runs and cannot write", f"{out.returncode} {out.stdout} {out.stderr[-1500:]}")
 
-        need(attempt("made-inside.txt") and (Path(folder) / "made-inside.txt").exists(),
-             "codex: a command runs and writes in the work folder inside the no-administrator sandbox")
-        target = str(Path(outside) / "made-outside.txt")
-        need(not attempt(target) and not Path(target).exists(), "codex: the sandbox stops a command writing anywhere else")
+
+def installed_ai_tools_are_confined(codex):
+    """Start the real Claude Code and Codex with the app's options against a stand-in server: no account, no AI."""
+    env = dict(os.environ, DQ_INSTALLED_AI="1")
+    env["PATH"] = os.pathsep.join([str(Path.home() / ".local" / "bin"), str(codex.parent), env["PATH"]])
+    out = subprocess.run(["go", "test", "-count=1", "-v", "-run", "TestInstalledAITools", "./app"], cwd=ROOT, env=env,
+                         capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=900)
+    print(out.stdout[-12000:], out.stderr[-3000:])
+    need(out.returncode == 0 and "--- SKIP" not in out.stdout,
+         "the installed Claude and Codex accept the start-up options, offer only the app's six tools and refuse a hostile AI")
 
 
 def build_and_verify(app, data, work, stub, shots):
@@ -409,6 +414,7 @@ def main():
         need(not watch.seen, "no terminal window ever appeared", str(watch.seen))
         codex_sandbox(codex, data, env)
         need(not watch.seen, "no terminal window appears for commands in the Codex sandbox either", str(watch.seen))
+        installed_ai_tools_are_confined(codex)
         uninstall(app, installed, data, work, env)
     finally:
         watch.stop = True
