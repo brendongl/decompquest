@@ -46,7 +46,13 @@ function html() {
   return problem + page;
 }
 let lastPage = '';
+// Redrawing between press and release would swallow the click, so a redraw waits for the release.
+let pressedAt = -1e9;
+document.addEventListener('pointerdown', () => { pressedAt = performance.now(); }, true);
+document.addEventListener('click', () => { pressedAt = -1e9; }, true);
+document.addEventListener('pointerup', () => setTimeout(() => { if (pressedAt > 0) { pressedAt = -1e9; render(); } }), true);
 function render() {
+  if (performance.now() - pressedAt < 1000) return;
   const app = $('#app'), next = html();
   if (step === 'first' && next === lastPage) return; // let the first screen's animation finish
   lastPage = next;
@@ -240,8 +246,7 @@ function wFiles() {
     let pill;
     if (g.busy) pill = `<span class="pill warn big-pill" role="status">${g.phase === 'checking' ? `Checking disc… ${Math.max(0, Math.floor((Date.now() - g.checkStarted) / 1000))}s` : `Copying file… ${g.pct || 0}%`}</span>`;
     else if (p.gameOk) pill = '<span class="pill ok big-pill">✓ Correct version</span>';
-    else if (g.msg) pill = '';
-    else pill = `<button class="btn ghost sm" data-act="choosefile" data-id="${esc(p.id)}">Choose file</button>`;
+    else pill = `<button class="btn ghost sm" data-act="choosefile" data-id="${esc(p.id)}">${g.msg ? 'Choose another file' : 'Choose file'}</button>`;
     const file = g.name || p.gameFile;
     const checking = g.busy ? (g.phase === 'checking' ? '<small class="check-explanation">File copied. Now opening the disc and checking its exact version. Keep this page open. No result is known yet.</small>' : `<small class="check-explanation">${copyETA(g)} for the copy. The disc is checked after that.</small>`) : '';
     const problem = g.msg ? `<div class="game-error" role="alert"><b>${esc(g.title || 'This file cannot be used')}</b><span>${esc(g.msg)}</span></div>` : '';
