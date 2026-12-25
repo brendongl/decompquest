@@ -1,4 +1,4 @@
-"""Run file-confined Claude workers with structured output and no command tools."""
+"""Run confined Claude and Codex workers with structured output."""
 
 from __future__ import annotations
 
@@ -80,6 +80,10 @@ class UsageLimit(AgentError):
     """The AI account is out of usage: nothing is wrong with the item being worked on."""
 
 
+class SandboxError(AgentError):
+    """The worker environment could not start."""
+
+
 # Which CLI runs the workers; the controller sets this from its config.
 ENGINE = {"name": "claude", "model": ""}
 
@@ -88,7 +92,7 @@ def _go_env(name: str) -> str:
     go = shutil.which("go")
     if not go:
         return ""
-    return subprocess.run([go, "env", name], text=True, stdout=subprocess.PIPE).stdout.strip()
+    return subprocess.run([go, "env", name], text=True, stdout=subprocess.PIPE, timeout=30, check=True).stdout.strip()
 
 
 def _cli_package(real: Path) -> str:
@@ -97,52 +101,105 @@ def _cli_package(real: Path) -> str:
     return str(next((parent for parent in real.parents if parent.name == "@openai"), real))
 
 
+def _worker_unit(checkout: Path, root: Path, reads: set[str], editing: bool, timeout: int) -> list[str]:
+    """Start outside the controller's mount namespace, with a fresh, allowlisted filesystem."""
+    home = Path.home()
+    command = [
+        "/usr/bin/systemd-run", "--user", "--pipe", "--wait", "--quiet", "--collect",
+        "--property=PartOf=spare-cycles-maintainer.service", f"--property=RuntimeMaxSec={timeout}",
+        "--property=NoNewPrivileges=yes", "--property=LockPersonality=yes", "--property=Nice=10",
+        "--", "/usr/bin/bwrap", "--die-with-parent", "--unshare-user", "--unshare-pid",
+        "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--tmpfs", "/var/tmp",
+        "--clearenv", "--setenv", "HOME", str(home), "--setenv", "PATH", os.environ["PATH"],
+    ]
+    for path in ("/usr", "/bin", "/lib", "/lib64", "/etc", "/run/systemd/resolve", *sorted(reads)):
+        command += ["--ro-bind-try", path, path]
+    # The CLI needs its own login and output directory. Neither is in the model's profile.
+    return command + [
+        "--bind", str(home / ".codex"), str(home / ".codex"),
+        "--bind", str(root), str(root),
+        "--bind" if editing else "--ro-bind", str(checkout), str(checkout),
+        "--chdir", str(checkout), "--",
+    ]
+
+
+def _codex_command(checkout: Path, root: Path, editing: bool, timeout: int, *, probe: bool = False) -> list[str]:
+    codex = os.environ.get("SPARE_CYCLES_CODEX") or shutil.which("codex") or "codex"
+    cache = root / "gocache"
+    cache.mkdir()
+    reads = {_cli_package(Path(codex).resolve())}
+    if editing:
+        reads.update(path for path in (_go_env("GOROOT"), _go_env("GOMODCACHE")) if path)
+    rules = ['":minimal"="read"', '":workspace_roots"={"."="%s"}' % ("write" if editing else "read")]
+    rules += [f'{json.dumps(path)}="read"' for path in sorted(reads)]
+    if editing:
+        rules.append(f'{json.dumps(str(cache))}="write"')
+    command = _worker_unit(checkout, root, reads, editing, timeout) if os.environ.get("SPARE_CYCLES_CODEX_SERVICE") else []
+    command += [codex, "sandbox" if probe else "exec", "-c", 'default_permissions="sc"',
+                "-c", "permissions.sc.filesystem={" + ",".join(rules) + "}"]
+    if probe:
+        # Only fixed commands in an empty, controller-created checkout. No model call.
+        if editing:
+            return command + ["--", "/usr/bin/tee", "probe", str(cache / "probe")]
+        return command + ["--", "/usr/bin/cat", "probe"]
+    return command + [
+        "--skip-git-repo-check", "--ignore-user-config", "--ignore-rules", "--ephemeral",
+        "-C", str(checkout), "-c", 'model_reasoning_effort="high"', "-c", "project_doc_max_bytes=0",
+        "-c", 'shell_environment_policy.inherit="core"',
+        "-c", "shell_environment_policy.set={GOCACHE=%s,GOFLAGS=\"-mod=readonly\",GOPROXY=\"off\"}" % json.dumps(str(cache)),
+    ]
+
+
 def preflight() -> None:
-    """Fail the run, not the item, when Codex cannot build its sandbox here."""
+    """Exercise both worker profiles before any queue or budget changes."""
     if ENGINE["name"] != "codex":
         return
-    codex = os.environ.get("SPARE_CYCLES_CODEX") or shutil.which("codex") or "codex"
-    completed = subprocess.run([codex, "sandbox", "-c", 'default_permissions=":read-only"', "--", "true"],
-                               text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=120)
-    if completed.returncode != 0:
-        raise AgentError("the Codex sandbox cannot start here: " + completed.stderr.strip()[-400:])
+    for editing in (False, True):
+        profile = "editing" if editing else "read-only"
+        try:
+            with tempfile.TemporaryDirectory(prefix="sparecycles-probe-") as work, \
+                    tempfile.TemporaryDirectory(prefix="sparecycles-codex-") as temporary:
+                checkout = Path(work).resolve() / "repo"
+                checkout.mkdir()
+                root = Path(temporary).resolve()
+                marker = checkout / "probe"
+                marker.write_text("read", encoding="utf-8")
+                command = _codex_command(checkout, root, editing, 120, probe=True)
+                completed = subprocess.run(command, cwd=checkout, env=_safe_env(), input="write", text=True,
+                                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=120)
+                if completed.returncode:
+                    raise SandboxError(f"Codex {profile} sandbox failed: {completed.stderr.strip()[-400:]}")
+                if editing:
+                    if any(path.read_text() != "write" for path in (marker, root / "gocache/probe")):
+                        raise SandboxError("Codex could not write to the disposable checkout and Go cache")
+                elif completed.stdout.strip() != "read":
+                    raise SandboxError("Codex could not read the disposable checkout")
+        except (OSError, subprocess.SubprocessError) as error:
+            raise SandboxError(f"Codex {profile} sandbox could not start: {error}") from error
 
 
 def run_codex(checkout: Path, prompt: str, schema: dict[str, object], *, editing: bool, timeout: int = 2400) -> dict:
     """Codex in its own sandbox: reads the checkout (and Go's toolchain), writes only when editing, no network."""
-    codex = os.environ.get("SPARE_CYCLES_CODEX") or shutil.which("codex") or "codex"
     with tempfile.TemporaryDirectory(prefix="sparecycles-codex-") as temporary:
-        root = Path(temporary)
+        root = Path(temporary).resolve()
         schema_path, answer_path = root / "schema.json", root / "answer.json"
         schema_path.write_text(json.dumps(schema), encoding="utf-8")
-        cache = root / "gocache"
-        cache.mkdir()
-        reads = {_cli_package(Path(codex).resolve())}
-        writes = {str(cache)} if editing else set()
-        if editing:
-            reads.update(path for path in (_go_env("GOROOT"), _go_env("GOMODCACHE")) if path)
-        rules = ['":minimal"="read"', '":workspace_roots"={"."="%s"}' % ("write" if editing else "read")]
-        rules += [f"{json.dumps(path)}=\"read\"" for path in sorted(reads)]
-        rules += [f"{json.dumps(path)}=\"write\"" for path in sorted(writes)]
-        command = [
-            codex, "exec", "--skip-git-repo-check", "--ignore-user-config", "--ignore-rules", "--ephemeral",
-            "-C", str(checkout.resolve()), "-c", 'default_permissions="sc"',
-            "-c", "permissions.sc.filesystem={" + ",".join(rules) + "}",
-            "-c", 'model_reasoning_effort="high"', "-c", "project_doc_max_bytes=0",
-            "-c", 'shell_environment_policy.inherit="core"',
-            "-c", "shell_environment_policy.set={GOCACHE=%s,GOFLAGS=\"-mod=readonly\",GOPROXY=\"off\"}" % json.dumps(str(cache)),
-            "--output-schema", str(schema_path), "-o", str(answer_path),
-        ]
-        if ENGINE["model"]:
-            command += ["--model", ENGINE["model"]]
-        completed = subprocess.run(
-            [*command, "-"], input=prompt, cwd=checkout, env=_safe_env(), text=True,
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout,
-        )
+        try:
+            command = _codex_command(checkout.resolve(), root, editing, timeout)
+            command += ["--output-schema", str(schema_path), "-o", str(answer_path)]
+            if ENGINE["model"]:
+                command += ["--model", ENGINE["model"]]
+            completed = subprocess.run(
+                [*command, "-"], input=prompt, cwd=checkout, env=_safe_env(), text=True,
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout,
+            )
+        except (OSError, subprocess.CalledProcessError) as error:
+            raise SandboxError(f"Codex could not start: {error}") from error
         if completed.returncode != 0:
             detail = (completed.stderr + completed.stdout).strip()[-1000:]
             if "usage limit" in detail.lower():
                 raise UsageLimit(detail)
+            preflight()  # Confirm a late sandbox outage independently of untrusted worker output.
             raise AgentError(f"confined agent exited {completed.returncode}: {detail}")
         try:
             result = json.loads(answer_path.read_text(encoding="utf-8"))
@@ -150,6 +207,9 @@ def run_codex(checkout: Path, prompt: str, schema: dict[str, object], *, editing
             raise AgentError(f"invalid structured agent response: {error}") from error
         if not isinstance(result, dict):
             raise AgentError("invalid structured agent response: not an object")
+        if result.get("result") == "blocked":
+            # The CLI can return a valid answer even when its tools failed to start.
+            preflight()
         return result
 
 

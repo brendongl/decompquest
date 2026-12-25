@@ -52,12 +52,8 @@ def main() -> None:
         config.setdefault("engine", "codex")
     config_path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
     config_path.chmod(0o600)
-    # Codex builds its own sandbox for every worker, which the kernel refuses inside a service that already has
-    # a private filesystem view. Claude workers have no shell and keep the service-level limits.
-    hardening = "" if config.get("engine") == "codex" else (
-        f"PrivateTmp=yes\nProtectSystem=strict\nReadWritePaths={state_dir} -{home / '.claude'} -{home / '.codex'}\n"
-        "ProtectHome=read-only\n"
-    )
+    # PrivateTmp is invisible to the separate Codex unit. Share only job directories
+    # from a private runtime directory, removed when the controller exits.
     service = f"""[Unit]
 Description=Spare Cycles bounded public maintainer
 After=network-online.target
@@ -68,10 +64,18 @@ ExecStart=/usr/bin/python3 {install_dir / 'controller.py'} --config {config_path
 Environment=PYTHONDONTWRITEBYTECODE=1
 Environment=SPARE_CYCLES_CLAUDE={claude}
 Environment=SPARE_CYCLES_CODEX={Path(codex).resolve() if codex else 'codex'}
+Environment=SPARE_CYCLES_CODEX_SERVICE=1
+RuntimeDirectory=spare-cycles-maintainer
+RuntimeDirectoryMode=0700
+Environment=TMPDIR=%t/spare-cycles-maintainer
 Environment=PATH={os.environ.get('PATH', '/usr/local/bin:/usr/bin:/bin')}
 Nice=10
 NoNewPrivileges=yes
-{hardening}LockPersonality=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ReadWritePaths={state_dir} -{home / '.claude'} -{home / '.codex'}
+ProtectHome=read-only
+LockPersonality=yes
 TimeoutStartSec=3h
 """
     timer = f"""[Unit]

@@ -14,6 +14,7 @@ import re
 import shutil
 import sys
 import time
+from itertools import chain
 from pathlib import Path
 
 from decompnet import consoles, toolchains
@@ -300,8 +301,9 @@ def claim_first(net, agent, slug, candidates):
     for row in candidates:
         try:
             return row, net.claim(agent, slug, row["name"])
-        except NetworkError as error:
-            if "is claimed by" not in str(error):
+        except NetworkError:
+            # Let claim handle expiry and races. Only skip a confirmed competing owner.
+            if not net.store.one("SELECT 1 FROM claims WHERE function_id=? AND agent_id<>?", row["id"], agent.id):
                 raise
     return None, None
 
@@ -312,17 +314,22 @@ def pick(args):
     skip = set(json.loads(Path(args.skip).read_text(encoding="utf-8")) if args.skip else [])
     keep = tracked(Path(args.home))
     rows = [r for r in net.store.all(
-        "SELECT name, vram, size, n_insns, best_score, abandons, unit, asm FROM functions "
+        "SELECT id, name, vram, size, n_insns, best_score, abandons, unit, asm FROM functions "
         "WHERE project_id=? AND status='open' AND size>8", proj["id"]) if (r["vram"], r["name"]) in keep]
     # Small functions first, and among those of a similar size the closest saved attempt.
     rows = sorted(rows, key=lambda r: (r["abandons"] or 0, r["n_insns"] // 24,
                                        r["best_score"] if r["best_score"] is not None else 10**9, r["n_insns"]))
-    candidates = [r for r in rows if r["name"] not in skip and not fragment(r["asm"])
-                  and not misfiled(r["name"], r["unit"])]
+    candidates = (r for r in rows if r["name"] not in skip and not misfiled(r["name"], r["unit"])
+                  and not fragment(r["asm"]))
+    first = next(candidates, None)
+    if first is None:
+        emit({"name": ""})
+        return
     agent, _ = net.local_agent(args.agent or AGENT)
     with net.store.tx() as db:  # each worker has one name, so an old claim is left over from an interrupted run
-        db.execute("DELETE FROM claims WHERE agent_id=?", (agent.id,))
-    row, brief = claim_first(net, agent, args.slug, candidates)
+        db.execute("DELETE FROM claims WHERE agent_id=? AND function_id IN "
+                   "(SELECT id FROM functions WHERE project_id=?)", (agent.id, proj["id"]))
+    row, brief = claim_first(net, agent, args.slug, chain((first,), candidates))
     if row is None:
         emit({"name": ""})
         return
@@ -389,8 +396,9 @@ def accept(args):
     """Record a verified match in the app's own database, so it is never handed out again."""
     net = open_network(Path(args.home))
     agent, _ = net.local_agent(args.agent or AGENT)
+    fn = net._function(args.name, args.slug)
     with net.store.tx() as db:
-        db.execute("DELETE FROM claims WHERE agent_id=?", (agent.id,))
+        db.execute("DELETE FROM claims WHERE agent_id=? AND function_id=?", (agent.id, fn["id"]))
     result = net.attempt(agent, args.name, Path(args.source).read_text(encoding="utf-8"), args.slug)
     emit({"done": bool(result["matched"]) or
           net._function(args.name, args.slug)["status"] == "matched",
@@ -402,7 +410,7 @@ def give_up(args):
     agent, _ = net.local_agent(args.agent or AGENT)
     fn = net._function(args.name, args.slug)
     with net.store.tx() as db:
-        db.execute("DELETE FROM claims WHERE agent_id=?", (agent.id,))
+        db.execute("DELETE FROM claims WHERE agent_id=? AND function_id=?", (agent.id, fn["id"]))
         db.execute("UPDATE functions SET abandons = abandons + 1 WHERE id=?", (fn["id"],))
     emit({"ok": True})
 
