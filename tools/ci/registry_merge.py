@@ -48,7 +48,7 @@ def by_repo(rows: list[dict], what: str) -> dict[str, dict]:
         if key in out:
             raise ValueError(f"{what}: {key} appears twice")
         out[key] = row
-    if len({row.get("id") for row in rows}) != len(rows) and what != "submissions":
+    if len({row.get("id") for row in rows}) != len(rows) and what in ("projects", "launch"):
         raise ValueError(f"{what}: an id appears twice")
     return out
 

@@ -27,7 +27,7 @@ OTHER_PIN = {"repo": "some/other", "repoId": 8, "commit": PIN, "scripts": SCRIPT
 
 
 def state(listed: bool = True) -> dict:
-    return copy.deepcopy({"projects": [OTHER] + [PROJECT] * listed, "pins": [OTHER_PIN], "rules": [OTHER_RULES] + [RULES] * listed, "subs": [SUB] * listed, "reviews": []})
+    return copy.deepcopy({"projects": [OTHER] + [PROJECT] * listed, "pins": [OTHER_PIN, {**OTHER_PIN, "repo": "third/one", "repoId": 9}], "rules": [OTHER_RULES] + [RULES] * listed, "subs": [SUB] * listed, "reviews": [{"repo": "third/one", "scripts": "e" * 64}, {"repo": "fourth/one", "scripts": "e" * 64}]})
 
 
 class Test(unittest.TestCase):
@@ -73,7 +73,7 @@ class Test(unittest.TestCase):
         held = self.edit(lambda d: d["pins"][0].update(held="The build scripts changed.", waiting="d" * 64))
         self.assertTrue(self.judge(state(), held)["safe"])
         reviewed = state()
-        reviewed["reviews"] = [{"repo": "some/other", "scripts": "d" * 64}]
+        reviewed["reviews"] += [{"repo": "some/other", "scripts": "d" * 64}]
         after = copy.deepcopy(reviewed)
         move(after, scripts="d" * 64, how="review")
         self.assertTrue(self.judge(reviewed, after, after)["safe"])

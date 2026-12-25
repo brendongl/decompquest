@@ -105,7 +105,17 @@
       "repoId": 1346672009,
       "commit": "e8ed64f5d24f68144965730340dff9be804e0ebc",
       "scripts": "d552dc444b581f6e4c8ad85ea9c2dfbbe5c2b84953a6feaedf5bae1c112b2350",
-      "how": "starting point, not read by a person"
+      "how": "starting point, not read by a person",
+      "held": "The build scripts changed.",
+      "waiting": "4e879088e6f1f296a899593e21aa56a9254f5214df11351339c4e33aac3ec383",
+      "look": [
+        "tools/download_tool.py differs from the public template.",
+        "tools/project.py differs from the public template.",
+        "configure.py, line 16: it loads extra Python code.",
+        "configure.py, line 17: it loads extra Python code.",
+        "configure.py, line 18: it loads extra Python code.",
+        "and more"
+      ]
     },
     {
       "repo": "LLCOOLT/ttyd",
