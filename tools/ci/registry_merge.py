@@ -23,6 +23,7 @@ import sys
 from pathlib import Path
 
 FILES = ("registry/submissions.json", "registry/projects.json", "app/projects.json", "registry/launch.json", "registry/pins.json")
+REVIEWED = "internal/projcheck/reviewed.json"  # written by the owner only, never by the job
 START = "starting point, not read by a person"  # projcheck.ByStart; only a person adds those
 MOVING = ("progressPct", "lastActivity")  # numbers that change between two runs and steer nothing
 MAX_CHANGED = 25
@@ -95,7 +96,7 @@ def check(base: Path, head: Path, again: Path | None, changed: list[str]) -> dic
     old_subs = by_repo(load(base, FILES[0])["projects"], "submissions")
     subs_file = load(head, FILES[0])
     subs = by_repo(subs_file["projects"], "submissions")
-    reviews = by_repo(load(base, "internal/projcheck/reviewed.json")["projects"], "reviewed")
+    reviews = by_repo(load(base, REVIEWED)["projects"], "reviewed")
     if new_file.get("schema") != 1 or subs_file.get("schema") != 1:
         problems.append("unknown file version")
 
