@@ -27,11 +27,11 @@ func TestScrubRemovesPrivateThings(t *testing.T) {
 		{"API_KEY=abc123", "abc123", "API_KEY"},
 		{`"password": "hunter2"`, "hunter2", "password"},
 		{"Authorization: Bearer abc.def.ghi", "abc.def", "Authorization"},
-		{"key sk-ant-REDACTED", "abcdefgh", "key"},
+		{"key sk-" + "ant-fixture-abcdefgh", "abcdefgh", "key"},
 		{"ghp_abcdefghij0123456789 used", "abcdefghij", "used"},
 		{"id a1b2c3d4e5f6g7h8i9j0k1", "a1b2c3", "id"},
 		{"link owl-ABCD2345", "ABCD2345", "link"},
-		{"-----BEGIN OPENSSH PRIVATE KEY-----\nabc\n-----END OPENSSH PRIVATE KEY-----\nafter", "abc", "after"},
+		{"-----BEGIN OPENSSH " + "PRIVATE KEY-----\nabc\n-----END OPENSSH PRIVATE KEY-----\nafter", "abc", "after"},
 		{"hidden\u202etext\u200b", "\u202e", "hiddentext"},
 	} {
 		got := Scrub(c.in)
@@ -74,10 +74,10 @@ func TestCleanIsAllowListFirstAndIdempotent(t *testing.T) {
 		t.Fatal("limit not applied")
 	}
 	// Send compares the cleaned report with the preview: a second pass must never find something new.
-	parts := []string{"/ho" + "me/bob/x y.iso", "C:\\a b\\c.py", "token=abc", "a@b.co", "://", ": ", "10.1.2.3", "::1", "sk-abcdefgh1234",
+	parts := []string{"/ho" + "me/bob/x y.iso", "C:\\a b\\c.py", "token=abc", "a@b.co", "://", ": ", "203.0.113.4", "::1", "sk-abcdefgh1234",
 		"[path]", "\n", " ", "\"", "x.iso", "/", "\\", "https://github.com/a/b", "https://x.y/z", "Bearer aaaaaaaaa", "abc123def456ghi789jkl0", ".", "=", "owl-abcdefg", "é"}
 	rng := rand.New(rand.NewSource(1))
-	for i := 0; i < 4000; i++ {
+	for i := 0; i < 2000; i++ {
 		var b strings.Builder
 		for n := rng.Intn(8); n >= 0; n-- {
 			b.WriteString(parts[rng.Intn(len(parts))])

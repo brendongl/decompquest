@@ -349,6 +349,23 @@ func TestStatusFollowsTheIssue(t *testing.T) {
 	}
 }
 
+func TestClosedProblemDoesNotSwallowReportsForever(t *testing.T) {
+	gh := &fakeGitHub{login: "owner"}
+	s, c := testService(t, gh)
+	send(t, s, "198.51.100.1", report.Report{Error: "Boom"})
+	s.fileWaiting()
+	gh.issues[0]["state"], gh.issues[0]["state_reason"] = "closed", "not_planned"
+	s.follow()
+	joined := send(t, s, "198.51.100.1", report.Report{Error: "Boom"})
+	c.t = c.t.Add(15 * 24 * time.Hour)
+	fresh := send(t, s, "198.51.100.1", report.Report{Error: "Boom"})
+	a, _ := s.statusOf(joined)
+	b, _ := s.statusOf(fresh)
+	if a.State != stateClosed || b.State != "received" {
+		t.Fatalf("%+v %+v", a, b)
+	}
+}
+
 func TestFilingSurvivesFailuresWithoutDuplicates(t *testing.T) {
 	gh := &fakeGitHub{login: "owner", fail: 1}
 	s, _ := testService(t, gh)

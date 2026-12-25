@@ -117,6 +117,13 @@ func TestDraftHasNothingPrivateAndSendsNothing(t *testing.T) {
 		!strings.Contains(d.Report.Log, "ninja failed: exit status 1 | app.NetworkError:") || !strings.Contains(d.Report.Log, "app started") {
 		t.Fatalf("draft lost useful parts: %+v", d.Report)
 	}
+	if r := draftReport(""); r.Error != "" {
+		t.Fatalf("an old error was attached to a new complaint: %q", r.Error)
+	}
+	setLive("waiting", "DecompQuest could not finish this piece. Nothing was handed in.")
+	if r := draftReport(""); !strings.HasPrefix(r.Error, "the AI session failed.") {
+		t.Fatalf("the error on screen is missing: %q", r.Error)
+	}
 	postLocal(t, "/api/report/check", d.Report, nil)
 	if got := seen(); len(got) != 0 {
 		t.Fatalf("something was sent before Send: %+v", got)

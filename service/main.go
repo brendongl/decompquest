@@ -213,7 +213,7 @@ var statusTmpl = template.Must(template.New("status").Parse(pageStyle + `<title>
 <ol>{{range .Steps}}<li class="{{if .On}}on{{end}}{{if .Now}} now{{end}}">{{.Name}}</li>{{end}}</ol>
 {{if gt .S.Reports 1}}<p class="q">{{.S.Reports}} reports describe this problem.</p>{{end}}
 {{if .S.Issue}}<p><a href="{{.S.Issue}}">Follow the work on GitHub</a></p>{{end}}
-<p class="q">Sent on {{.S.Received.Format "2 January 2006"}}. Keep this link: it is the only way back to this page.</p></main>`))
+<p class="q">Sent on {{.S.Received.Format "2 January 2006"}}. You can find this link again in DecompQuest under Settings.</p></main>`))
 
 var missingTmpl = template.Must(template.New("missing").Parse(pageStyle + `<title>No report here · DecompQuest</title><main>
 <h1>There is no report with this link</h1><p>Check that the whole link was copied. You can find it again in DecompQuest under Settings.</p></main>`))

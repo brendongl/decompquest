@@ -65,10 +65,10 @@
         <textarea class="field mono" aria-label="${n}" data-part="${k}" rows="${rows}" spellcheck="false" maxlength="${k === 'error' ? 600 : 2000}">${esc(F.now[k])}</textarea>`).join('')}
       ${facts.length || F.now.error || F.now.log ? '' : '<small>Nothing. Only your own words will be sent.</small>'}
       <p style="margin-top:14px"><small>Names, folders, game files, keys and addresses are taken out for you. ${F.service ? 'The report becomes a public page on GitHub, without your name, so leave out anything private.' : 'Anything you post on GitHub is public.'}</small></p>
-      ${F.note ? `<div class="note ${F.bad ? 'bad' : ''}" role="alert">${esc(F.note)}</div>` : ''}
+      <div class="end">${F.note ? `<div class="note ${F.bad ? 'bad' : ''}" role="alert">${esc(F.note)}</div>` : ''}
       <div class="foot"><button class="btn ghost" data-act="report-close">Cancel</button><div class="row">
         ${F.service && !F.bad ? '' : `<button class="btn ghost" data-act="report-copy">Copy the report</button>${F.offline ? '' : `<button class="btn ${F.service ? 'ghost' : ''}" data-act="report-github">Post on GitHub ↗</button>`}`}
-        ${F.service ? `<button class="btn" data-act="report-send" ${F.busy ? 'disabled' : ''}>${F.busy ? 'Sending…' : F.bad ? 'Try again' : 'Send'}</button>` : ''}</div></div>`;
+        ${F.service ? `<button class="btn" data-act="report-send" ${F.busy ? 'disabled' : ''}>${F.busy ? 'Sending…' : F.bad ? 'Try again' : 'Send'}</button>` : ''}</div></div></div>`;
   }
 
   function sentView() {
@@ -77,11 +77,12 @@
       <div class="foot"><button class="btn ghost" data-act="report-copylink">Copy link</button><button class="btn" data-act="report-close">Done</button></div>`;
   }
 
-  function show(note, bad) { F.note = note; F.bad = !!bad; F.busy = false; draw(); const n = box.querySelector('.note'); if (n) n.scrollIntoView({ block: 'nearest' }); }
+  function show(note, bad) { F.note = note; F.bad = !!bad; F.busy = false; draw(); }
 
   // The cleaned text replaces the text on screen first, so what is sent is always what was shown.
   function showCleaned(r) {
-    F.what = r.what || ''; F.now = { ...EMPTY, ...r, what: undefined };
+    const { what = '', ...rest } = r;
+    F.what = what; F.now = { ...EMPTY, ...rest };
     show('Something that looked private was taken out, or the text was shortened. Check the report, then press the button again.');
   }
   async function checked() {

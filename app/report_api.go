@@ -160,7 +160,12 @@ func rememberReport(link string) {
 
 func draftReport(shown string) report.Report {
 	log, lastError := recentLog()
-	if shown = strings.TrimSpace(shown); shown == "" {
+	stMu.Lock()
+	stuck := live.Mode == "waiting" && strings.HasPrefix(live.Reason, "DecompQuest could not finish this piece")
+	stMu.Unlock()
+	// Reports with the same error are joined, so an old error must not be attached to an unrelated complaint. It is
+	// still visible in the log part.
+	if shown = strings.TrimSpace(shown); shown == "" && stuck {
 		shown = lastError
 	}
 	return report.Report{

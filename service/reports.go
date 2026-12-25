@@ -150,7 +150,7 @@ func (s *service) handleReport(w http.ResponseWriter, r *http.Request) {
 }
 
 // sameProblem finds the problem a new report belongs to. It counts as a new problem when the old one was fixed in a
-// version the reporter already has, or was closed a while ago without a change.
+// version the reporter already has, or is old and was closed without a change or without a known version.
 func (s *service) sameProblem(fp, version string) (problem, bool) {
 	var best problem
 	s.problems.each(func(_ string, p problem) {
@@ -158,7 +158,8 @@ func (s *service) sameProblem(fp, version string) (problem, bool) {
 			best = p
 		}
 	})
-	if best.ID == "" || (best.State == stateClosed && s.now().Sub(best.Created) > 14*24*time.Hour) {
+	settled := best.State == stateClosed || (best.State == stateFixed && best.FixedIn == "")
+	if best.ID == "" || (settled && s.now().Sub(best.Created) > 14*24*time.Hour) {
 		return problem{}, false
 	}
 	if best.State == stateFixed && best.FixedIn != "" && version != "" && !olderVersion(version, best.FixedIn) {
