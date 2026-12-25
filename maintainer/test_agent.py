@@ -26,6 +26,12 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(agent._cli_package(Path("/x/node_modules/@openai/codex/bin/codex.js")),
                          "/x/node_modules/@openai")
 
+    def test_codex_reviewers_are_told_to_read_the_checkout(self) -> None:
+        with mock.patch.dict(agent.ENGINE, {"name": "codex"}):
+            self.assertIn("read-only shell commands", agent._tools())
+        with mock.patch.dict(agent.ENGINE, {"name": "claude"}):
+            self.assertIn("no command", agent._tools())
+
 
 if __name__ == "__main__":
     unittest.main()
