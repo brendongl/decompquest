@@ -215,7 +215,8 @@ def describe(one: dict[str, Any], info: dict[str, Any], folder: Path) -> tuple[s
         body = text(most)
         if len(body) < 60_000:
             break
-    return title.replace("@", "(at)"), body
+    # A name must not skip checks ("[skip ci]") or close an issue ("fixes #1") when the request is merged.
+    return re.sub(r"[\[\]#<>]", "", title.replace("@", "(at)")), body
 
 
 def info_sha(info: dict[str, Any], side: str, path: str) -> str:
@@ -341,10 +342,11 @@ def refresh(hub: Hub, root: Path, collect: Collector, today: str = "") -> list[s
                 continue
             day = data.get("day") or str(pull.get("created_at", today))[:10]
             text = approval(root, owner, data, day)
+            head = pull["head"]["sha"]
             if not up_to_date(hub, pull, main, text):
-                write_branch(hub, main, branch, text, pull["title"], there=True)
+                head = write_branch(hub, main, branch, text, pull["title"], there=True)
                 said.append(f"moved #{pull['number']} to the newest main")
-            hub.start_checks(branch, hub.get(f"pulls/{pull['number']}")["head"]["sha"])
+            hub.start_checks(branch, head)
         except HubError as error:
             said.append(f"#{pull['number']}: {error}")
     order = first + [branch for branch in want if branch not in first]
@@ -374,8 +376,8 @@ def refresh(hub: Hub, root: Path, collect: Collector, today: str = "") -> list[s
             hub.add_labels(pull["number"], PERSON, STOP)
             hub.call("POST", f"issues/{pull['number']}/assignees", {"assignees": [owner]})
             hub.start_checks(branch, head)
-        except (HubError, subprocess.SubprocessError, OSError, ValueError, KeyError) as error:
-            said.append(f"{one['repo']}: {error}")
+        except Exception as error:  # one strange project must not keep the others waiting
+            said.append(f"{one['repo']}: {type(error).__name__}: {str(error)[:300]}")
     return said
 
 

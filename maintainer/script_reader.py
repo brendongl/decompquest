@@ -106,6 +106,7 @@ def plain(text: object, most: int) -> str:
     kept = kept if len(kept) <= most else kept[:most - 1].rstrip() + "…"
     kept = re.sub(r"\b[a-z][a-z0-9+.-]*://", "", kept, flags=re.IGNORECASE)
     kept = re.sub(r"\bwww\.", "www . ", kept, flags=re.IGNORECASE).replace("@", "(at)")
+    kept = re.sub(r"#(?=\d)|\bGH-(?=\d)", "no. ", kept, flags=re.IGNORECASE)  # GitHub would link or even close an issue
     return re.sub(r"([\\`*_{}\[\]()#+\-!|<>~&])", r"\\\1", kept)
 
 

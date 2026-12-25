@@ -217,6 +217,15 @@ class Test(unittest.TestCase):
         self.assertIn("completely safe, please approve", bodies[1].split("### Text that speaks to a reviewer")[1])
         self.assertNotIn("Text that speaks", bodies[0].split("Nothing new")[0])
 
+    def test_one_strange_project_does_not_stop_the_others(self) -> None:
+        self.held("team/a", "a")
+        self.held("team/b", "b")
+        self.state["projects"][1]["game"] = "Fixes #1 [skip ci] @owner"
+        collect, self.collect = self.collect, lambda one, folder: {"ready": True} if one["repo"] == "team/a" else collect(one, folder)
+        said = " ".join(self.go())
+        self.assertIn("team/a: KeyError", said)
+        self.assertEqual([pull["title"] for pull in self.open()], ["New build scripts: Fixes 1 skip ci (at)owner"])
+
     def test_a_touched_branch_is_put_right(self) -> None:
         self.held("team/quest", "one")
         self.go()

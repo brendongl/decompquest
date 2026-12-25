@@ -83,6 +83,7 @@ def string_facts(found: dict[str, list[Fact]], text: str, where: str) -> None:
 
 def command_facts(found: dict[str, list[Fact]], text: str, where: str) -> None:
     """A command line, as in a build rule or a shell script."""
+    text = text[:20000]
     for word in dict.fromkeys(SHELL_WORDS.findall(text)):
         add(found, "programs", word, where)
     if PIPED.search(text):
