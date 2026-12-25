@@ -178,7 +178,7 @@ func noGameReason() string {
 	}
 	for _, it := range libraryState.Import.Items {
 		if it.Status == "failed" {
-			return "Your game could not be copied in"
+			return "Your game could not be copied in. Choose Add another game to try again"
 		}
 	}
 	return "Pick a game and add your copy of it"

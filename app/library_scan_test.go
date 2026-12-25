@@ -269,7 +269,7 @@ func TestImportChecksAgainAndUnlocksTheGame(t *testing.T) {
 	if s := waitLibrary(t); s.Import.Items[0].Status != "failed" || getConfig().Projects[0].GameOK {
 		t.Fatalf("%+v", s.Import)
 	}
-	if noGameReason() != "Your game could not be copied in" {
+	if !strings.HasPrefix(noGameReason(), "Your game could not be copied in") {
 		t.Fatal(noGameReason())
 	}
 }

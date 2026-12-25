@@ -114,6 +114,9 @@ func loadConfig() {
 	cfg.IdleMinutes = 0
 	cfg.ShiftActive = false
 	cfg.TimeFormat = normalizeTimeFormat(cfg.TimeFormat)
+	if !cfg.SetupDone && cfg.HandIn == "bot" {
+		cfg.HandIn = "later" // the old default was saved before anybody chose it
+	}
 	if a, err := filepath.Abs(cfg.WorkDir); err == nil && cfg.WorkDir != "" {
 		cfg.WorkDir = a
 	}
