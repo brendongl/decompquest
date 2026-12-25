@@ -168,9 +168,8 @@ Split them, or the bot would inherit the owner's trust, or the owner would lose 
    give it a `from-app` label and exclude that label here, with a test.
 7. **Commits.** Use `APP-SLUG[bot]` and `BOT_USER_ID+APP-SLUG[bot]@users.noreply.github.com`. The present email
    belongs to GitHub Actions and credits the wrong bot.
-8. **Leave a trace of approval.** Before merging, post `N confined reviews ran against commit \`SHA\`. Approved.` with
-   the reviewers' summaries. The website already reads that wording. Today approvals exist only in the private log. This
-   does not depend on the App and is worth doing first.
+8. **Trace of approvals and merges.** Done, see "Public record". It looks for its own comments under the account
+   `auth_preflight()` signed in as (`self.login`), so keep setting that to the bot's name as the REST API writes it.
 9. **Tests:** wrong identity stops the run; bot issue without the owner's request is not trusted; an outsider's
    `agent/issue-N` branch is not trusted; the token never appears in the log or a worker's environment; an expired token
    is renewed between reviews; an approval comment comes before the merge.
@@ -217,7 +216,7 @@ An agent can do the rest: the code change, the config values, the dry run and th
 
 ### Order, and how to go back
 
-1. Approval comments (item 8), with the current login.
+1. Approval comments (item 8), with the current login. Done.
 2. Owner's steps 1 to 3. Merge the code change with the App switched off, which is the default without `app_id`.
 3. Stop the timer, set the config, run `controller.py --dry-run`, then one documentation issue from report to merge.
    Check on GitHub that the push, comments and merge all show the bot, and that a `.github/` change is refused.

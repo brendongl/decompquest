@@ -176,19 +176,17 @@ def facts(record: dict[str, Any]) -> list[tuple[str, str, str]]:
         note += f", and reviewing agents have sent work back {count(back, 'time')}." if back else "."
     rows.append(("Written by the maintainer agent, from an issue", f"{len(pipeline)} of {total}", note))
 
-    approvals = any(review["result"] == "approved" for change in changes for review in change["reviews"])
     rows.append(("Have reviews by AI agents on record", f"{len(reviewed)} of {total}",
-                 "Counted from review comments. " + (
-                     "Early approvals left no comment, so they are missing from this count." if approvals else
-                     "The maintainer comments only when its reviewers want changes, so an approval leaves nothing to count.")))
+                 "Counted from review comments. Early approvals left no comment, so they are missing from this count."))
 
     rows.append(("Passed the automatic checks", f"{len(passed)} of {total}",
                  "The result GitHub shows for the last version of each change."))
 
     if by_controller:
         rows.append(("Merged by the agent controller", f"{len(by_controller)} of {total}",
-                     f"Merged from the controller's own account. For the other {total - len(by_controller)}, GitHub shows "
-                     "a different account, so the page does not claim them."))
+                     "Counted from the note the controller leaves after a merge, or from its own account."
+                     + (f" The other {total - len(by_controller)} have neither, so the page does not claim them."
+                        if total > len(by_controller) else "")))
     else:
         rows.append(("Merged by the agent controller", "Not recorded",
                      ("Every change was" if all(change["merged_by"] == owner for change in changes) else "Changes were")

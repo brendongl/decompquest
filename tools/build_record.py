@@ -28,10 +28,14 @@ SCHEMA = 1
 # maintainer/controller.py refuses to merge a pull request that carries one of these.
 STOP_LABELS = ("human-review-required", "no-auto-merge", "agent:blocked", "agent:failed")
 AGENT_BRANCH = re.compile(r"agent/issue-(\d+)")
-# review_pr() in maintainer/controller.py writes "N confined reviews ran against commit `sha`. Changes are required."
-# "Approved." is the planned wording for approvals (see maintainer/README.md); today approvals leave no comment.
 CONTROLLER_REVIEW = re.compile(
-    r"\A(\d+|Two|Three) confined reviews ran against commit `([0-9a-f]{40})`\. (Changes are required|Approved)\.")
+    r"\A(\d+|Two|Three) confined reviews ran against commit `([0-9a-f]{40})`\. Changes are required\.")
+# Approvals and merges carry a marker on line two; maintainer/README.md, "Public record", describes it. Anywhere else
+# in a comment it proves nothing, because the controller also quotes text that outsiders can influence.
+CONTROLLER_RECORD = re.compile(
+    r"\A(?:\d confined reviews ran against commit `[0-9a-f]{40}`\. (?:Approved|Accepted with open remarks)\.|"
+    r"Merged by the agent controller at commit `[0-9a-f]{40}`\.)\r?\n"
+    r"<!-- decompquest-record (\{[^\r\n]*\}) -->(?:\r?\n|\Z)")
 SESSION_REVIEW = re.compile(r"\A## Exact-head (?:cross-)?review record\b")
 HOLD_COMMENT = "Autonomous merge is disabled for this exact revision:"
 WORDS = {"Two": 2, "Three": 3}
@@ -139,8 +143,49 @@ def labels_at_merge(pull: dict[str, Any]) -> set[str]:
     return current | then
 
 
+def controller_record(comment: dict[str, Any], pull: dict[str, Any], trusted: set[str]) -> dict[str, Any] | None:
+    """What a controller comment records about this pull request, or None if it is not a genuine record.
+
+    The author comes from GitHub, never from the comment: anyone can type a marker.
+    """
+    found = CONTROLLER_RECORD.match(str(comment.get("body") or ""))
+    if not found or login(comment.get("author")) not in trusted:
+        return None
+    try:
+        record = json.loads(found.group(1))
+    except ValueError:
+        return None
+    if record.get("v") != 1 or record.get("pull") != pull["number"] or record.get("event") not in (
+            "approved", "accepted", "merged"):
+        return None
+    if not all(re.fullmatch(r"[0-9a-f]{40}", str(record.get(key))) for key in ("head", "base")):
+        return None
+    if record["event"] != "merged":
+        reviewers = record.get("reviewers")
+        if not isinstance(reviewers, list) or not reviewers or not all(isinstance(entry, dict) for entry in reviewers):
+            return None
+        if (record["event"] == "approved") != all(entry.get("verdict") == "approve" for entry in reviewers):
+            return None
+    return record
+
+
+def merged_by_controller(pull: dict[str, Any], trusted: set[str], maintainer: str) -> bool | None:
+    """True when the controller's own account merged it, or the account that merged it left the controller's record
+    for exactly the commit that was merged. Otherwise None: nobody recorded it."""
+    merged_by = login(pull.get("mergedBy"))
+    if maintainer and merged_by == maintainer:
+        return True
+    for comment in pull["comments"]["nodes"]:
+        record = controller_record(comment, pull, trusted)
+        if (record and record["event"] == "merged" and record["head"] == pull["headRefOid"]
+                and login(comment.get("author")) == merged_by):
+            return True
+    return None
+
+
 def reviews(pull: dict[str, Any], trusted: set[str]) -> list[dict[str, Any]]:
     found = []
+    seen = set()
     for comment in pull["comments"]["nodes"]:
         if login(comment.get("author")) not in trusted:  # anyone can type these words in a comment
             continue
@@ -149,8 +194,17 @@ def reviews(pull: dict[str, Any], trusted: set[str]) -> list[dict[str, Any]]:
         if controller:
             found.append({
                 "by": "controller", "reviewers": WORDS.get(controller.group(1)) or int(controller.group(1)),
-                "result": "approved" if controller.group(3) == "Approved" else "changes",
+                "result": "changes",
                 "sha": controller.group(2), "url": comment["url"], "at": comment["createdAt"]})
+            continue
+        record = controller_record(comment, pull, trusted)
+        if record:
+            key = (record["event"], record["head"], record["base"])
+            if record["event"] != "merged" and key not in seen:
+                seen.add(key)
+                found.append({
+                    "by": "controller", "reviewers": len(record["reviewers"]), "result": record["event"],
+                    "sha": record["head"], "url": comment["url"], "at": comment["createdAt"]})
         elif SESSION_REVIEW.match(text):
             found.append({"by": "session", "reviewers": None, "result": None, "sha": None,
                           "url": comment["url"], "at": comment["createdAt"]})
@@ -203,7 +257,7 @@ def derive(pulls: list[dict[str, Any]], *, repo: str, maintainer: str, now: str)
             "reviews": reviews(pull, trusted),
             "hold": hold(pull, trusted),
             "merged_by": merged_by or None,
-            "merged_by_controller": True if maintainer and merged_by == maintainer else None,
+            "merged_by_controller": merged_by_controller(pull, trusted, maintainer),
             "issue": {"number": issue["number"], "opened": issue["createdAt"]} if issue else None,
             "checks": ((head or {}).get("statusCheckRollup") or {}).get("state"),
         })

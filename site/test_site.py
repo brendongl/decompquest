@@ -106,7 +106,15 @@ def answers(record: dict) -> dict[str, tuple[str, str]]:
 def test_record() -> dict:
     """What the record says, and above all what it must not say."""
     changes_needed = f"3 confined reviews ran against commit `{SHA}`. Changes are required.\n\nReviewer 1: no."
-    approved = f"3 confined reviews ran against commit `{SHA}`. Approved."
+    def marked(event: str, sentence: str, *verdicts: str, **changes: object) -> str:
+        """A controller comment as maintainer/policy.py writes it."""
+        data = {"v": 1, "event": event, "pull": 1, "head": SHA, "base": "b" * 40, "at": "2026-12-01T10:10:00+00:00"}
+        if verdicts:
+            data["reviewers"] = [{"role": "tests", "engine": "codex", "verdict": verdict} for verdict in verdicts]
+        return f"{sentence}\n<!-- decompquest-record {json.dumps({**data, **changes}, separators=(',', ':'))} -->\n\nText"
+    ran = f"3 confined reviews ran against commit `{SHA}`."
+    approved = marked("approved", f"{ran} Approved.", *["approve"] * 3)
+    merged = marked("merged", f"Merged by the agent controller at commit `{SHA}`.")
     held = "Autonomous merge is disabled for this exact revision:\n\n- protected path: AGENTS.md"
     pipeline = {"headRefName": "agent/issue-7", "labels": labels("automation", "agent:auto-merge")}
 
@@ -130,7 +138,30 @@ def test_record() -> dict:
     assert derive(pull(1, **pipeline, isCrossRepository=True))["changes"][0]["written"] is None
     assert derive(pull(1, headRefName="agent/issue-7"))["changes"][0]["written"] is None
     assert derive(pull(1, comments={"nodes": [comment(approved, "stranger")]}))["changes"][0]["reviews"] == []
-    assert derive(pull(1, comments={"nodes": [comment(approved)]}))["changes"][0]["reviews"][0]["result"] == "approved"
+
+    def first(*comments: dict, **changes: object) -> dict:
+        return derive(pull(1, comments={"nodes": list(comments)}, **changes))["changes"][0]
+    found = first(comment(approved), comment(approved))["reviews"]
+    assert [(review["result"], review["reviewers"], review["sha"]) for review in found] == [("approved", 3, SHA)]
+    # A round that went ahead with a reviewer's remarks open is never shown as approved.
+    split = marked("accepted", f"{ran} Accepted with open remarks.", "approve", "request_changes", "approve")
+    assert first(comment(split))["reviews"][0]["result"] == "accepted"
+    # The marker counts only in its place, for this pull request, and when it agrees with itself.
+    for fake in (f"{ran} Approved.", approved.splitlines()[1], f"{changes_needed}\n{approved}",
+                 marked("approved", f"{ran} Approved.", "approve", pull=2),
+                 marked("approved", f"{ran} Approved.", "approve", "request_changes"),
+                 marked("approved", f"{ran} Approved."), marked("approved", f"{ran} Approved.", "approve", head="x")):
+        assert not any(review["result"] == "approved" for review in first(comment(fake))["reviews"]), fake
+
+    # A merge is the controller's when the account that merged left the record, for the commit that was merged.
+    assert first(comment(merged))["merged_by_controller"] is True
+    assert first(comment(merged))["reviews"] == []
+    assert first(comment(merged, "stranger"))["merged_by_controller"] is None
+    assert first(comment(merged), mergedBy={"login": "someone"})["merged_by_controller"] is None
+    assert first(comment(merged), headRefOid="c" * 40)["merged_by_controller"] is None
+    assert first(comment(approved))["merged_by_controller"] is None
+    assert answers(derive(pull(1, comments={"nodes": [comment(merged)]}), pull(2)))[
+        "Merged by the agent controller"][0] == "1 of 2"
 
     # A person's decision stays visible even if the label is taken off after the merge.
     removed = {"nodes": [
@@ -141,7 +172,7 @@ def test_record() -> dict:
     before["nodes"][1]["createdAt"] = "2026-12-01T10:06:00Z"
     assert derive(pull(1, timelineItems=before))["changes"][0]["hold"] is None
 
-    # The controller gets credit only for merges from its own account.
+    # Without a record, the controller gets credit only for merges from its own account.
     assert answers(derive(pull(1)))["Merged by the agent controller"][0] == "Not recorded"
     bot = derive(pull(1), pull(2, mergedBy={"login": "dq-maintainer"}), maintainer="dq-maintainer[bot]")
     assert answers(bot)["Merged by the agent controller"][0] == "1 of 2"
