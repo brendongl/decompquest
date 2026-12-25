@@ -4,6 +4,8 @@ package main
 // through a descriptor that refuses symlinks, or an agent could point the app at another file.
 
 import (
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"syscall"
@@ -55,4 +57,20 @@ func writeCheckResponse(work, text string) error {
 		return err
 	}
 	return syscall.Renameat(dir, "response.new", dir, "response")
+}
+
+// readOrdinary reads a regular file of at most max bytes. The file is checked after it is open, so it cannot
+// be swapped for a link or a pipe in between.
+func readOrdinary(path string, max int64) ([]byte, error) {
+	fd, err := syscall.Open(path, syscall.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK|syscall.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, err
+	}
+	f := os.NewFile(uintptr(fd), path)
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Size() > max {
+		return nil, fmt.Errorf("%s is not an ordinary file of a sensible size", filepath.Base(path))
+	}
+	return io.ReadAll(io.LimitReader(f, max))
 }

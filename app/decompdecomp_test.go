@@ -89,3 +89,13 @@ func TestCheckServiceRefusesLinks(t *testing.T) {
 		t.Fatal("wrote into a linked check folder")
 	}
 }
+
+func TestSandboxNeverReadsMoreThanTheCLIPackage(t *testing.T) {
+	if got := cliPackage(filepath.FromSlash("/usr/bin/codex")); got != filepath.FromSlash("/usr/bin/codex") {
+		t.Fatalf("system install: %s", got)
+	}
+	in := filepath.FromSlash("/opt/npm/lib/node_modules/@openai/codex/bin/codex.js")
+	if got := cliPackage(in); got != filepath.FromSlash("/opt/npm/lib/node_modules/@openai") {
+		t.Fatalf("npm install: %s", got)
+	}
+}

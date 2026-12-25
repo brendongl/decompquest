@@ -203,10 +203,10 @@ func runCodex(ctx context.Context, dir, prompt, check, model string, onLine func
 // runCodexConfined runs Codex so that its commands can read only the working folder, the app's tools
 // and the check script, write only the working folder, and reach no network. The contributor's Codex
 // settings and rules are not loaded.
-func runCodexConfined(ctx context.Context, dir, prompt, model, checks string, onLine func(string)) RunResult {
+func runCodexConfined(ctx context.Context, dir, prompt, model, effort, checks string, onLine func(string)) RunResult {
 	reads := []string{toolsDir(), checks}
 	if real, err := filepath.EvalSymlinks(codexBin()); err == nil {
-		reads = append(reads, filepath.Dir(filepath.Dir(filepath.Dir(real)))) // the CLI's own package
+		reads = append(reads, cliPackage(real))
 	}
 	filesystem := `{":minimal"="read",":workspace_roots"={"."="write"}`
 	for _, path := range reads {
@@ -215,13 +215,24 @@ func runCodexConfined(ctx context.Context, dir, prompt, model, checks string, on
 	}
 	args := []string{"exec", "--json", "--skip-git-repo-check", "--ignore-user-config", "--ignore-rules", "-C", dir,
 		"-c", `default_permissions="dq"`, "-c", "permissions.dq.filesystem=" + filesystem + "}",
-		"-c", `model_reasoning_effort="high"`, "-c", "project_doc_max_bytes=0",
+		"-c", `model_reasoning_effort="` + effort + `"`, "-c", "project_doc_max_bytes=0",
 		// Commands the AI runs get only the basics, never tokens from the app's own environment.
 		"-c", `shell_environment_policy.inherit="core"`}
 	if model != "" {
 		args = append(args, "--model", model)
 	}
 	return streamCodex(ctx, dir, append(args, prompt), onLine)
+}
+
+// cliPackage is what the sandbox may read so the CLI can start itself: its npm scope folder, or just the
+// program. Never a parent of an unrelated install, which for /usr/bin/codex would be the whole disk.
+func cliPackage(real string) string {
+	for dir := filepath.Dir(real); dir != filepath.Dir(dir); dir = filepath.Dir(dir) {
+		if filepath.Base(dir) == "@openai" {
+			return dir
+		}
+	}
+	return real
 }
 
 func streamCodex(ctx context.Context, dir string, args []string, onLine func(string)) RunResult {

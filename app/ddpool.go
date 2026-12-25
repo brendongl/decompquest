@@ -21,8 +21,10 @@ const (
 )
 
 func ddWorkers() int {
-	n := getConfig().Workers
-	if n < 1 {
+	c := getConfig()
+	n := c.Workers
+	// Paid API sessions report their cost only when they end, so they run one at a time under the spending cap.
+	if n < 1 || c.Provider == "api" {
 		return 1
 	}
 	return min(n, maxWorkers)
@@ -72,6 +74,7 @@ func ddServeChecks(ctx context.Context, p Project, slug, name string, slot int) 
 // ddPool keeps the workers busy until usage, the shift or a limit stops them.
 func ddPool(ctx context.Context, p Project, s ddState, claimed map[string]bool) error {
 	workers := ddWorkers()
+	capWorkSlice()
 	free := make(chan int, workers)
 	for i := 0; i < workers; i++ {
 		free <- i

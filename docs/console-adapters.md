@@ -81,3 +81,5 @@ its folder, and the app compiles a copy of `attempt.c` in decompdecomp's sandbox
 That lets Codex run inside its own sandbox (no network; reads limited to its folder and the app's tools).
 Code fragments that no C can produce, and overlay names sitting on other code, are not handed out.
 
+With Codex, an attempt that reaches 90% gets one more session with more reasoning, and the higher-scoring file
+is kept.

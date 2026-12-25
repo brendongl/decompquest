@@ -23,6 +23,7 @@ import (
 )
 
 const (
+	ddNearMiss = 90.0 // percent from which a second, harder session is worth its cost
 	ddTemplate = "decompdecomp"
 	// The revision the save's own verifier pins. Changing it needs an application release.
 	ddRevision = "4edd17e11987ba2ac03ebdd6b226cc8b799b081b"
@@ -403,29 +404,15 @@ this function does in the game for a non-programmer (max 9 words).
 `, p.Game, p.Console, p.Version, name, check)
 }
 
-// readSmall returns a short ordinary file the AI wrote, never following a link.
-func readSmall(path string) ([]byte, error) {
-	info, err := os.Lstat(path)
-	if err != nil || !info.Mode().IsRegular() || info.Size() > 400 {
-		return nil, fmt.Errorf("not a short ordinary file")
-	}
-	return os.ReadFile(path)
-}
+// readSmall returns a short ordinary file the AI wrote.
+func readSmall(path string) ([]byte, error) { return readOrdinary(path, 400) }
 
-// ddSource reads the AI's file without following links out of its folder.
+// ddSource reads the AI's file.
 func ddSource(work string) ([]byte, error) {
-	path := filepath.Join(work, "attempt.c")
-	info, err := os.Lstat(path)
-	if err != nil {
-		return nil, err
-	}
-	if !info.Mode().IsRegular() || info.Size() > 200<<10 {
-		return nil, fmt.Errorf("attempt.c is not an ordinary source file")
-	}
-	return os.ReadFile(path)
+	return readOrdinary(filepath.Join(work, "attempt.c"), 200<<10)
 }
 
-func ddAttempt(ctx context.Context, p Project, s ddState, t ddTarget, slot int) error {
+func ddAttempt(ctx context.Context, p Project, s ddState, t ddTarget, slot int) (err error) {
 	name, size, segment, work := t.Name, t.Size, t.Unit, ddWorkDir(p.ID, slot)
 	key := p.ID + "|" + name + "|" + name
 	piece := &Piece{ID: randCode(8), Project: p.ID, Unit: name, Source: "src/" + name + ".c", Function: name, Pretty: name,
@@ -450,6 +437,14 @@ func ddAttempt(ctx context.Context, p Project, s ddState, t ddTarget, slot int) 
 		}
 		live.PieceID, live.Log = piece.ID, nil
 	})
+	defer func() { // however this ends, the function must not stay marked as being worked on
+		stMu.Lock()
+		stuck := piece.Status == "working"
+		stMu.Unlock()
+		if stuck {
+			finishPiece(piece, "tricky", piece.Match, "The attempt could not be completed. Nothing was accepted.")
+		}
+	}()
 	check, err := ddCheckScript(p, slot)
 	if err != nil {
 		return err
@@ -468,14 +463,14 @@ func ddAttempt(ctx context.Context, p Project, s ddState, t ddTarget, slot int) 
 	served := make(chan struct{})
 	go func() { defer close(served); ddServeChecks(serve, p, s.Slug, name, slot) }()
 	onLine := func(ln string) { liveLog(summarizeEvent(ln)) }
-	var res RunResult
-	if c.Provider == "codex" {
-		res = runCodexConfined(ctx, work, ddPrompt(p, name, check), model, scDir(p.ID), onLine)
-	} else {
-		res = runAI(ctx, work, ddPrompt(p, name, check), check, model, c.Provider, onLine)
+	session := func(effort, note string) RunResult {
+		if c.Provider == "codex" {
+			return runCodexConfined(ctx, work, ddPrompt(p, name, check)+note, model, effort, scDir(p.ID), onLine)
+		}
+		return runAI(ctx, work, ddPrompt(p, name, check)+note, check, model, c.Provider, onLine)
 	}
-	stopServing()
-	<-served
+	res := session("high", "")
+	defer func() { stopServing(); <-served }()
 	noteUsage(c, piece, res)
 	if b, err := readSmall(filepath.Join(work, "title.txt")); err == nil {
 		parts := strings.SplitN(strings.TrimSpace(strings.Split(string(b), "\n")[0]), " ", 2)
@@ -510,6 +505,7 @@ func ddAttempt(ctx context.Context, p Project, s ddState, t ddTarget, slot int) 
 	}
 	recordEmptySession(false)
 	// Judge a private copy, so nothing can change it between the check and the hand-in.
+
 	stage := filepath.Join(projDir(p.ID), "stage", name+".c")
 	_ = os.Remove(stage)
 	if err := os.MkdirAll(filepath.Dir(stage), 0755); err != nil {
@@ -528,6 +524,24 @@ func ddAttempt(ctx context.Context, p Project, s ddState, t ddTarget, slot int) 
 	if err := ddRun(ctx, p, &v, append([]string{"verify"}, target...)...); err != nil {
 		finishPiece(piece, "tricky", 0, "The check could not run. Nothing was accepted.")
 		return err
+	}
+	// Close but not there: one more session with more thought, keeping whichever file scores higher.
+	if c.Provider == "codex" && !v.Matched && v.Percent >= ddNearMiss && ctx.Err() == nil && canWork() == "" {
+		setLive("working", "AI is taking a second, harder look at: "+piece.Title)
+		second := session("xhigh", fmt.Sprintf("\nAn earlier worker got this to %s; attempt.c holds that file. Keep a copy, work out why the remaining instructions differ, and improve on it.\n", pctText(v.Percent)))
+		noteUsage(c, piece, second)
+		if better, err := ddSource(work); err == nil && second.Err == nil && !bytes.Equal(better, source) {
+			first := v
+			if err := os.WriteFile(stage, better, 0644); err != nil {
+				return err
+			}
+			if err := ddRun(ctx, p, &v, append([]string{"verify"}, target...)...); err != nil || v.Percent <= first.Percent {
+				v = first
+				if err := os.WriteFile(stage, source, 0644); err != nil {
+					return err
+				}
+			}
+		}
 	}
 	var rec struct {
 		Done bool `json:"done"`
