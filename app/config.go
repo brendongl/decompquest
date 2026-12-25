@@ -27,6 +27,7 @@ type Config struct {
 	// Leftover rules
 	IdleMinutes int `json:"idleMinutes"` // legacy setting; ignored, shifts are manually controlled
 	ReservePct  int `json:"reservePct"`  // keep this % of the week for the user
+	Workers     int `json:"workers"`     // functions worked on at once (decompdecomp projects); 0 = one
 
 	// Computer
 	WorkDir string `json:"workDir"`

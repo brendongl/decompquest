@@ -29,11 +29,28 @@ func currentLimits() Limits {
 // limitedCmd builds a command that runs inside the user's CPU/RAM limits.
 // Linux: a systemd user scope (kernel-enforced). Windows: a Job object (see limits_windows.go).
 // macOS: lower priority + fewer parallel jobs (macOS has no per-app memory cap).
+// Every limited process shares this slice, so several at once stay within one allowance.
+const workSlice = "decompquest.slice"
+
+func capWorkSlice() {
+	if runtime.GOOS != "linux" || !hasSystemdUser() {
+		return
+	}
+	l := currentLimits()
+	args := []string{"--user", "set-property", "--runtime", workSlice, fmt.Sprintf("CPUQuota=%d%%", l.CPUPct*effectiveCPUs())}
+	if l.RAMBytes > 256<<20 {
+		args = append(args, fmt.Sprintf("MemoryMax=%d", l.RAMBytes))
+	}
+	if err := newCmd("systemctl", args...).Run(); err != nil {
+		logf("could not cap %s: %v", workSlice, err)
+	}
+}
+
 func limitedCmd(ctx context.Context, dir string, env []string, name string, args ...string) *exec.Cmd {
 	l := currentLimits()
 	var cmd *exec.Cmd
 	if runtime.GOOS == "linux" && hasSystemdUser() {
-		full := []string{"--user", "--scope", "--quiet", "--collect",
+		full := []string{"--user", "--scope", "--quiet", "--collect", "--slice=" + workSlice,
 			fmt.Sprintf("--property=CPUQuota=%d%%", l.CPUPct*effectiveCPUs())}
 		if l.RAMBytes > 256<<20 { // unknown RAM (0) must never become "MemoryMax=0"
 			full = append(full, fmt.Sprintf("--property=MemoryMax=%d", l.RAMBytes))

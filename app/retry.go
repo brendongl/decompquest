@@ -27,7 +27,7 @@ func recordEmptySession(empty bool) bool {
 		} else {
 			st.EmptySessions = 0
 		}
-		stop = st.EmptySessions >= 3
+		stop = st.EmptySessions >= 3*ddWorkers()
 	})
 	return stop
 }
