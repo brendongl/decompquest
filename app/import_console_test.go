@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -234,8 +235,11 @@ func TestConsoleImportCandidateNamesInLibraryUploadAndArchives(t *testing.T) {
 		}
 		consoleTestWrite(t, root, name, payload)
 	}
-	count := 0
-	if err := walkLibrary(context.Background(), root, func(string) error { count++; return nil }); err != nil || count != 6 {
+	count, want := 0, 6
+	if runtime.GOOS == "windows" {
+		want = 5 // the upper- and lower-case serial are one file there
+	}
+	if err := walkLibrary(context.Background(), root, func(string) error { count++; return nil }); err != nil || count != want {
 		t.Fatalf("library candidates%d,%v", count, err)
 	}
 	for name, want := range map[string]string{ps2TestSerial: ".elf", ps2TestSerial + ".gz": ".elf.gz", "game.N64": ".n64", "game.ISO": ".iso"} {

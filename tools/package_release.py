@@ -89,6 +89,48 @@ def artifact_record(path, goos, arch):
             "sha256": digest.hexdigest(), "size": path.stat().st_size}
 
 
+def pe_signature_fields(data):
+    """Offsets of the two header fields Windows signing fills in: checksum and signature pointer."""
+    pe = struct.unpack_from("<I", data, 60)[0] if len(data) >= 64 and data[:2] == b"MZ" else 0
+    if not pe or data[pe:pe + 4] != b"PE\0\0":
+        raise ValueError("not a Windows program")
+    optional = pe + 24
+    directories = optional + (112 if struct.unpack_from("<H", data, optional)[0] == 0x20B else 96)
+    return optional + 64, directories + 4 * 8
+
+
+def without_authenticode(data):
+    """The program as it was before Windows signing. Must agree with internal/releasemeta."""
+    checksum, pointer = pe_signature_fields(data)
+    offset, size = struct.unpack_from("<II", data, pointer)
+    if not size or offset % 8 or offset + size != len(data):
+        raise ValueError("the file has no Windows signature at its end")
+    raw = bytearray(data[:offset])
+    raw[checksum:checksum + 4] = bytes(4)
+    raw[pointer:pointer + 8] = bytes(8)
+    return bytes(raw)
+
+
+def accept_signed_windows(release, signed):
+    """Swap in the Authenticode-signed Windows file. Run BEFORE tools/update-sign, which signs final bytes."""
+    release = Path(release)
+    if (release / "update-manifest.json").exists():
+        raise ValueError("the update manifest is already signed; Windows signing must come first")
+    provenance = json.loads((release / "provenance.json").read_text())
+    index, asset = next((i, a) for i, a in enumerate(provenance["assets"]) if a["os"] == "windows")
+    target, data = release / asset["name"], Path(signed).read_bytes()
+    if without_authenticode(data) != target.read_bytes():
+        raise ValueError("the signed file is not the one built here plus a Windows signature")
+    fresh = target.with_suffix(".signed")
+    fresh.write_bytes(data)
+    os.replace(fresh, target)
+    provenance["assets"][index] = artifact_record(target, asset["os"], asset["arch"]) | {
+        "authenticode": True, "unsignedSHA256": asset["sha256"]}
+    (release / "provenance.json").write_text(json.dumps(provenance, indent=2) + "\n")
+    (release / "SHA256SUMS").write_text("".join(f"{a['sha256']}  {a['name']}\n" for a in provenance["assets"]))
+    return provenance
+
+
 def append_metadata(path, version, sequence, public_key, goos, arch, head):
     """Consistency record, not independent provenance; signatures cover it too."""
     record = artifact_record(path, goos, arch)
@@ -100,6 +142,10 @@ def append_metadata(path, version, sequence, public_key, goos, arch, head):
                 "sequence": sequence, "version": version[1:], "os": goos, "arch": arch,
                 "vcsRevision": head}
     encoded = json.dumps(metadata, separators=(",", ":"), sort_keys=True).encode("utf-8")
+    if goos == "windows":
+        # Windows signing starts its signature on an 8-byte boundary and pads up to it. Do the padding
+        # here (spaces are valid JSON) so that the trailer still ends exactly where the signature starts.
+        encoded += b" " * (-(record["size"] + len(encoded) + 4 + len(METADATA_FOOTER)) % 8)
     if not 0 < len(encoded) <= 4096:
         raise ValueError("release metadata exceeds its bounded size")
     with path.open("ab") as output:
@@ -150,12 +196,20 @@ def package(repo, output, version, sequence, public_key):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", type=Path, default=Path(__file__).resolve().parents[1])
-    parser.add_argument("--version", required=True)
-    parser.add_argument("--sequence", required=True, type=int)
-    parser.add_argument("--public-key", required=True, help="base64 raw32 Ed25519 PUBLIC key; never private key")
+    parser.add_argument("--version")
+    parser.add_argument("--sequence", type=int)
+    parser.add_argument("--public-key", help="base64 raw32 Ed25519 PUBLIC key; never private key")
     parser.add_argument("--out", required=True, type=Path, help="new output directory outside checkout")
+    parser.add_argument("--accept-signed-windows", type=Path, metavar="EXE",
+                        help="second step: replace the Windows file in --out with this Authenticode-signed copy")
     args = parser.parse_args()
+    if not args.accept_signed_windows and None in (args.version, args.sequence, args.public_key):
+        parser.error("--version, --sequence and --public-key are required")
     try:
+        if args.accept_signed_windows:
+            accept_signed_windows(args.out, args.accept_signed_windows)
+            print("Windows signature accepted. Now run tools/update-sign on these files. Nothing uploaded.")
+            return
         result = package(args.repo, args.out, args.version, args.sequence, args.public_key)
     except (ValueError, OSError, subprocess.CalledProcessError) as exc:
         parser.exit(1, f"Packaging stopped: {exc}\n")

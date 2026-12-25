@@ -96,6 +96,8 @@ class ReleasePackagingTests(unittest.TestCase):
                 end = len(payload) - len(release.METADATA_FOOTER) - 4
                 size = struct.unpack('>I', payload[end:end+4])[0]
                 metadata = json.loads(payload[end-size:end])
+                if asset['os'] == 'windows':
+                    self.assertEqual(len(payload) % 8, 0, "Windows signing must not need to add padding")
                 self.assertEqual(metadata['rawSHA256'], hashlib.sha256(b'synthetic executable').hexdigest())
                 self.assertEqual(metadata['vcsRevision'], head)
                 self.assertEqual(metadata['sequence'], 9)
@@ -104,6 +106,45 @@ class ReleasePackagingTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'already contains'):
                     release.append_metadata(output / asset['name'], 'v1.2.3', 9, KEY, asset['os'], asset['arch'], head)
             self.assertEqual(len((output / "SHA256SUMS").read_text().splitlines()), 3)
+
+    def test_windows_signature_is_accepted_only_around_the_built_file(self):
+        def program(body):
+            head = bytearray(1024)
+            head[:2] = b"MZ"
+            struct.pack_into("<I", head, 60, 128)
+            head[128:132] = b"PE\0\0"
+            struct.pack_into("<H", head, 152, 0x20B)
+            return bytes(head) + body
+
+        def sign(data, certificate=b"C" * 16):
+            signed = bytearray(data)
+            checksum, pointer = release.pe_signature_fields(data)
+            struct.pack_into("<I", signed, checksum, 0x1234)
+            struct.pack_into("<II", signed, pointer, len(data), len(certificate))
+            return bytes(signed) + certificate
+
+        with tempfile.TemporaryDirectory() as temp:
+            out = Path(temp)
+            built, other = program(b"built..."), program(b"changed.")
+            (out / "app.exe").write_bytes(built)
+            record = release.artifact_record(out / "app.exe", "windows", "amd64")
+            (out / "provenance.json").write_text(json.dumps({"assets": [record]}))
+            signed = out / "signed.exe"
+            for bad in (built, sign(other), sign(built) + b"hidden"):
+                signed.write_bytes(bad)
+                with self.assertRaises(ValueError):
+                    release.accept_signed_windows(out, signed)
+                self.assertEqual((out / "app.exe").read_bytes(), built)
+            signed.write_bytes(sign(built))
+            result = release.accept_signed_windows(out, signed)["assets"][0]
+            final = (out / "app.exe").read_bytes()
+            self.assertEqual(final, sign(built))
+            self.assertEqual(result["sha256"], hashlib.sha256(final).hexdigest())
+            self.assertEqual(result["unsignedSHA256"], record["sha256"])
+            self.assertIn(result["sha256"], (out / "SHA256SUMS").read_text())
+            (out / "update-manifest.json").write_text("{}")
+            with self.assertRaisesRegex(ValueError, "already signed"):
+                release.accept_signed_windows(out, signed)
 
 
 if __name__ == "__main__":

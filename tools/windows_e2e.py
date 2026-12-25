@@ -158,7 +158,7 @@ def screenshot(path):
 
 def windows_named():
     out = powershell("Get-Process msedge,chrome -ErrorAction SilentlyContinue | "
-                     "Where-Object { $_.MainWindowTitle -eq 'DecompQuest' } | ForEach-Object { $_.Id }")
+                     "Where-Object { $_.MainWindowTitle -eq 'DecompQuest' } | ForEach-Object { $_.Id }; exit 0")
     return out.split()
 
 
@@ -209,7 +209,7 @@ def install_like_a_user(exe, env, shots):
         have_window = False
     os.startfile(str(link))  # what clicking the Start-menu entry does
     time.sleep(8)
-    count = powershell("@(Get-Process DecompQuest -ErrorAction SilentlyContinue).Count")
+    count = powershell("@(Get-Process DecompQuest -ErrorAction SilentlyContinue).Count; exit 0")
     need(count == "1", "opening it again does not start a second copy", count)
     if have_window:
         titles = powershell("$n=0; Add-Type 'using System;using System.Text;using System.Runtime.InteropServices;public class W{public delegate bool P(IntPtr h,IntPtr l);[DllImport(\"user32.dll\")]public static extern bool EnumWindows(P p,IntPtr l);[DllImport(\"user32.dll\",CharSet=CharSet.Unicode)]public static extern int GetWindowText(IntPtr h,StringBuilder s,int n);[DllImport(\"user32.dll\")]public static extern bool IsWindowVisible(IntPtr h);public static int C(){int c=0;EnumWindows((h,l)=>{var s=new StringBuilder(256);GetWindowText(h,s,256);if(IsWindowVisible(h)&&s.ToString()==\"DecompQuest\")c++;return true;},IntPtr.Zero);return c;}}'; [W]::C()")

@@ -31,6 +31,11 @@ jobs:
       - name: Static checks
         run: go vet ./...
       - name: Unit tests
+        env:
+          # The hosted account's own temp folder is spelled in Windows' old short form (RUNNER~1).
+          # Explorer never starts programs that way, and the path-safety tests rightly reject it.
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
         run: go test ./...
 
   real-app:
@@ -59,3 +64,23 @@ jobs:
           name: windows-evidence
           path: ${{ runner.temp }}/evidence
           retention-days: 7
+
+  release:
+    name: Signed release installs, updates and rolls back
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check files out byte for byte
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Package twice, sign with throwaway keys, install and update
+        run: |
+          go mod download
+          python tools/package_release_test.py
+          go run ./tools/windows_release_smoke
