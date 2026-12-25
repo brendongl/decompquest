@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import http.server
 import json
 import re
@@ -67,7 +69,7 @@ class FakeHub:
     def open(self, branch: str, head: str, **more: Any) -> dict[str, Any]:
         number = len(self.pulls) + 1
         pull = {"number": number, "state": "open", "merged": False, "draft": False, "user": {"login": BOT}, "labels": [], "title": "", "body": "",
-                "html_url": f"https://github.com/{REPO}/pull/{number}", "base": {"ref": "main"}, "merged_by": None, "closed_by": None,
+                "html_url": f"https://github.com/{REPO}/pull/{number}", "base": {"ref": "main"}, "created_at": "2026-12-25T00:00:00Z", "merged_by": None, "closed_by": None,
                 "head": {"ref": branch, "sha": head, "repo": {"full_name": REPO}}, **more}
         self.pulls[number] = pull
         return pull
@@ -98,6 +100,10 @@ class FakeHub:
             return 201, pull
         if found := match("GET", r"pulls/(\d+)"):
             return 200, self.pulls[int(found[1])]
+        if found := match("GET", r"pulls/(\d+)/files"):
+            made = self.objects.get(self.pulls[int(found[1])]["head"]["sha"])
+            files = self.objects[made["tree"]]["tree"] if made else []
+            return 200, [{"filename": f["path"], "sha": hashlib.sha1(b"blob %d\0" % len(t := base64.b64decode(self.objects[f["sha"]]["content"])) + t).hexdigest()} for f in files]
         if found := match("PATCH", r"pulls/(\d+)"):
             pull = self.pulls[int(found[1])]
             pull.update({key: value for key, value in body.items() if key in ("title", "body", "state")})
