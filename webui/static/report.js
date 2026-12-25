@@ -72,9 +72,9 @@
   }
 
   function sentView() {
-    return `<h1 id="report-title">Sent. Thank you!</h1><p class="sub">This page shows how it is going, up to the version that fixes it. You can find the link again in Settings.</p>
+    return `<h1 id="report-title">Sent. Thank you!</h1><p class="sub">Follow your report on the page below, up to the version that fixes it. You can find the link again in Settings.</p>
       <p class="mono" style="font-size:14px;overflow-wrap:anywhere"><a href="${esc(F.link)}" target="_blank" rel="noopener">${esc(F.link)}</a></p>
-      <div class="foot"><button class="btn ghost" data-act="report-copylink">Copy link</button><button class="btn" data-act="report-close">Done</button></div>`;
+      <div class="foot" style="margin-top:24px"><button class="btn ghost" data-act="report-copylink">Copy link</button><button class="btn" data-act="report-close">Done</button></div>`;
   }
 
   function show(note, bad) { F.note = note; F.bad = !!bad; F.busy = false; draw(); }
