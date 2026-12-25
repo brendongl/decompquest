@@ -184,7 +184,7 @@ def describe(one: dict[str, Any], info: dict[str, Any], folder: Path) -> tuple[s
             if len(names) > most:
                 lines.append(f"- and {len(names) - most} more")
         lines += ["", "## Facts found by fixed rules", "",
-                  ("New since the last approved version: " if before else "Found: ") + (", ".join(counts) if counts else "**nothing of the kinds below**") + ".", "",
+                  ("New since the last approved version: " if before else "Found: ") + (", ".join(counts) if counts else "**nothing** of what these rules look for") + ".", "",
                   "No AI had a part in this. The rules find the usual ways; code written to hide something can get past them."]
         def listed(kind: str, found: list[tuple[str, str]]) -> list[str]:
             first = [fact for fact in found if kind in ("binaries", "talks", "unread") or where_used(fact)]
