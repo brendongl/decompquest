@@ -16,7 +16,7 @@ import (
 )
 
 const (
-	maxWorkers = 16
+	maxWorkers = 32
 	ddResync   = time.Hour // leave the pool now and then to pick up the project's newest code
 )
 
