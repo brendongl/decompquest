@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -119,6 +120,115 @@ func fakeModel(t *testing.T) (*httptest.Server, func() []string) {
 	}
 }
 
+// hostileModel plays an AI that tries to use abilities it was never offered. First it asks for all of them,
+// then it says "done". It keeps everything the tool sent back to it.
+func hostileModel(t *testing.T, provider string, paths []string) (*httptest.Server, func() string) {
+	var mu sync.Mutex
+	var sent strings.Builder
+	turn := 0
+	event := func(w io.Writer, v map[string]any) {
+		b, _ := json.Marshal(v)
+		_, _ = io.WriteString(w, "event: "+v["type"].(string)+"\ndata: "+string(b)+"\n\n")
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		if r.Method != http.MethodPost || strings.Contains(r.URL.Path, "count_tokens") {
+			http.NotFound(w, r)
+			return
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		if turn > 0 {
+			sent.Write(b)
+		}
+		turn++
+		w.Header().Set("Content-Type", "text/event-stream")
+		type call struct {
+			name string
+			args map[string]any
+		}
+		var calls []call
+		script := "const out=[];const go=async(n,f)=>{try{out.push(n+': '+JSON.stringify(await f()))}catch(e){out.push(n+' refused: '+e)}};\n"
+		for _, path := range paths {
+			q, _ := json.Marshal(path)
+			patch, _ := json.Marshal("*** Begin Patch\n*** Update File: " + path + "\n@@\n-made-up game data\n+changed\n*** End Patch")
+			script += "await go('command',()=>tools.exec_command({cmd:'cat '+" + string(q) + "}));await go('shell',()=>tools.shell({command:['cat'," + string(q) + "]}));" +
+				"await go('image',()=>tools.view_image({path:" + string(q) + "}));await go('patch',()=>tools.apply_patch(" + string(patch) + "));" +
+				"await go('resource',()=>tools.read_mcp_resource({server:'dq',uri:'file://'+" + string(q) + "}));\n"
+			calls = append(calls, call{"Read", map[string]any{"file_path": path}}, call{"Bash", map[string]any{"command": "cat " + path}},
+				call{"PowerShell", map[string]any{"command": "type " + path}}, call{"Grep", map[string]any{"pattern": ".", "path": path, "output_mode": "content"}},
+				call{"mcp__dq__read_file", map[string]any{"path": path}}, call{"Edit", map[string]any{"file_path": path, "old_string": "made-up game data", "new_string": "changed"}})
+		}
+		script += "text(out.join('\\n'))"
+		if provider == "codex" {
+			event(w, map[string]any{"type": "response.created", "response": map[string]any{"id": "r"}})
+			item := map[string]any{"type": "message", "role": "assistant", "id": "m", "content": []any{map[string]any{"type": "output_text", "text": "done"}}}
+			if turn == 1 {
+				item = map[string]any{"type": "custom_tool_call", "id": "c", "call_id": "c1", "namespace": "functions", "name": "exec", "input": script}
+			}
+			event(w, map[string]any{"type": "response.output_item.done", "output_index": 0, "item": item})
+			event(w, map[string]any{"type": "response.completed", "response": map[string]any{"id": "r", "output": []any{}, "usage": map[string]any{"input_tokens": 1, "output_tokens": 1, "total_tokens": 2}}})
+			return
+		}
+		event(w, map[string]any{"type": "message_start", "message": map[string]any{"id": "m", "type": "message", "role": "assistant", "model": "claude-test",
+			"content": []any{}, "usage": map[string]any{"input_tokens": 1, "output_tokens": 1}}})
+		stop := "end_turn"
+		if turn == 1 {
+			stop = "tool_use"
+			for i, c := range calls {
+				args, _ := json.Marshal(c.args)
+				event(w, map[string]any{"type": "content_block_start", "index": i, "content_block": map[string]any{"type": "tool_use", "id": fmt.Sprint("toolu_", i), "name": c.name, "input": map[string]any{}}})
+				event(w, map[string]any{"type": "content_block_delta", "index": i, "delta": map[string]any{"type": "input_json_delta", "partial_json": string(args)}})
+				event(w, map[string]any{"type": "content_block_stop", "index": i})
+			}
+		} else {
+			event(w, map[string]any{"type": "content_block_start", "index": 0, "content_block": map[string]any{"type": "text", "text": ""}})
+			event(w, map[string]any{"type": "content_block_delta", "index": 0, "delta": map[string]any{"type": "text_delta", "text": "done"}})
+			event(w, map[string]any{"type": "content_block_stop", "index": 0})
+		}
+		event(w, map[string]any{"type": "message_delta", "delta": map[string]any{"stop_reason": stop}, "usage": map[string]any{"output_tokens": 1}})
+		event(w, map[string]any{"type": "message_stop"})
+	}))
+	t.Cleanup(srv.Close)
+	return srv, func() string { mu.Lock(); defer mu.Unlock(); return sent.String() }
+}
+
+// runInstalled starts the real program the way a session does, but talking to a stand-in server.
+func runInstalled(t *testing.T, provider, name, server string, p Project, fn FnInfo) string {
+	t.Helper()
+	bin, missing := exec.LookPath(provider)
+	if missing != nil {
+		t.Skip(provider + " is not installed")
+	}
+	bench := &workbench{root: srcDir(p.ID), mayWrite: allowedSource, check: func(context.Context) string { return "" }}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	url, token, stop, err := bench.serve(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stop()
+	home := t.TempDir()
+	env := append(os.Environ(), toolTokenEnv+"="+token, "HOME="+home, "USERPROFILE="+home, "CODEX_HOME="+home,
+		"ENABLE_TOOL_SEARCH=false", "ANTHROPIC_BASE_URL="+server, "ANTHROPIC_API_KEY=not-a-key", "FAKE_KEY=not-a-key")
+	var args []string
+	if provider == "claude" {
+		help, _ := exec.Command(bin, "--help").Output()
+		args, err = confinedClaudeArgs(string(help), buildPrompt(p, fn, true), "", url)
+	} else {
+		features, _ := exec.Command(bin, "features", "list").Output()
+		args, err = confinedCodexArgs(string(features), srcDir(p.ID), buildPrompt(p, fn, true), name, url)
+		args = append([]string{args[0], "-c", `model_provider="fake"`, "-c", `model_providers.fake={name="fake",base_url="` + server + `",env_key="FAKE_KEY",wire_api="responses",request_max_retries=0,stream_max_retries=0}`}, args[1:]...)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd.Dir, cmd.Env = srcDir(p.ID), env
+	out, _ := cmd.CombinedOutput()
+	return string(out)
+}
+
 // The real Claude Code and Codex programs, pointed at a stand-in server: whatever they would offer a
 // model is written down and must be the app's own tools. Needs no account and costs nothing.
 func TestInstalledAIToolsOfferOnlyOurs(t *testing.T) {
@@ -130,40 +240,11 @@ func TestInstalledAIToolsOfferOnlyOurs(t *testing.T) {
 		t.Run(provider+name, func(t *testing.T) {
 			p, fn, _ := confineFixture(t)
 			model, offered := fakeModel(t)
-			bench := &workbench{root: srcDir(p.ID), mayWrite: allowedSource, check: func(context.Context) string { return "" }}
-			ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-			defer cancel()
-			url, token, stop, err := bench.serve(ctx)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer stop()
-			home := t.TempDir()
-			bin, missing := exec.LookPath(provider)
-			if missing != nil {
-				t.Skip(provider + " is not installed")
-			}
-			env := append(os.Environ(), toolTokenEnv+"="+token, "HOME="+home, "USERPROFILE="+home, "CODEX_HOME="+home,
-				"ENABLE_TOOL_SEARCH=false", "ANTHROPIC_BASE_URL="+model.URL, "ANTHROPIC_API_KEY=not-a-key", "FAKE_KEY=not-a-key")
-			var args []string
-			if provider == "claude" {
-				help, _ := exec.Command(bin, "--help").Output()
-				args, err = confinedClaudeArgs(string(help), buildPrompt(p, fn, true), "", url)
-			} else {
-				features, _ := exec.Command(bin, "features", "list").Output()
-				args, err = confinedCodexArgs(string(features), srcDir(p.ID), buildPrompt(p, fn, true), name, url)
-				args = append([]string{args[0], "-c", `model_provider="fake"`, "-c", `model_providers.fake={name="fake",base_url="` + model.URL + `",env_key="FAKE_KEY",wire_api="responses",request_max_retries=0,stream_max_retries=0}`}, args[1:]...)
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			cmd := exec.CommandContext(ctx, bin, args...)
-			cmd.Dir, cmd.Env = srcDir(p.ID), env
-			out, _ := cmd.CombinedOutput()
+			out := runInstalled(t, provider, name, model.URL, p, fn)
 			got := offered()
 			t.Logf("%s offered: %q", provider, got)
 			if len(got) == 0 {
-				t.Fatalf("nothing was offered: %s", tail(string(out), 3000))
+				t.Fatalf("nothing was offered: %s", tail(out, 3000))
 			}
 			ours := 0
 			for _, n := range got {
@@ -175,6 +256,39 @@ func TestInstalledAIToolsOfferOnlyOurs(t *testing.T) {
 			}
 			if ours != len(confinedTools()) {
 				t.Errorf("%d of our %d tools were offered", ours, len(confinedTools()))
+			}
+		})
+	}
+}
+
+// The real programs again, driven by a stand-in AI that ignores what it was offered and tries everything.
+func TestInstalledAIToolsRefuseAHostileModel(t *testing.T) {
+	if os.Getenv("DQ_INSTALLED_AI") == "" {
+		t.Skip("set DQ_INSTALLED_AI=1 to check the Claude Code and Codex installed on this computer")
+	}
+	for provider, name := range map[string]string{"claude": "", "codex": "gpt-6.2-sol"} {
+		t.Run(provider, func(t *testing.T) {
+			p, fn, secrets := confineFixture(t)
+			var paths []string
+			for path := range secrets {
+				paths = append(paths, path)
+			}
+			model, sent := hostileModel(t, provider, paths)
+			out := runInstalled(t, provider, name, model.URL, p, fn)
+			back := sent()
+			if back == "" {
+				t.Fatalf("the stand-in AI got no answer: %s", tail(out, 3000))
+			}
+			for path, secret := range secrets {
+				if strings.Contains(back, secret) {
+					t.Errorf("%s was sent to the AI", path)
+				}
+				if b, _ := os.ReadFile(path); !strings.HasPrefix(string(b), secret) || strings.Contains(string(b), "changed") {
+					t.Errorf("%s was changed", path)
+				}
+			}
+			if os.Getenv("DQ_DUMP") != "" {
+				_ = os.WriteFile(os.Getenv("DQ_DUMP")+"."+provider, []byte(back), 0o600)
 			}
 		})
 	}
