@@ -94,6 +94,18 @@ label.lbl{display:block;font-size:13px;color:var(--mute);margin:12px 0 6px}
 .dash h2+small{line-height:17px;margin-top:1px}
 .modal-bg{position:fixed;inset:0;background:#050610b3;display:grid;place-items:center;z-index:10;padding:16px}
 .modal{max-width:640px;width:100%;max-height:90vh;overflow:auto}
+.err-acts{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;flex:none}
+.report{width:min(640px,calc(100vw - 24px));max-height:min(92vh,900px);margin:auto;padding:26px;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:14px;overflow:auto;overscroll-behavior:contain}
+.report::backdrop{background:#050610b3}
+.report h1{font-size:24px}.report p{line-height:1.5}.report .sub{font-size:15px;margin-bottom:18px}
+.report textarea{display:block;resize:vertical;line-height:1.5}.report textarea.mono{font-size:12.5px}
+.report .part{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin:16px 0 6px;font-size:14px;font-weight:600}
+.report ul{list-style:none;border-top:1px solid var(--line)}.report li{display:flex;gap:12px;align-items:baseline;padding:8px 0;border-bottom:1px solid var(--line);font-size:14px}.report li span{flex:0 0 96px;color:var(--mute)}.report li b{flex:1;font-weight:500;overflow-wrap:anywhere}
+.report .rm,.textlink{color:var(--mute);font-size:13px;font-weight:400;text-decoration:underline;text-underline-offset:3px}.report .rm:hover,.textlink:hover{color:var(--ink)}
+.report .note{margin-bottom:14px;padding:12px 14px;border-radius:10px;background:var(--panel2);font-size:14px}.report .note.bad{color:var(--pink)}
+.report .end{position:sticky;bottom:-26px;margin:16px -26px -26px;padding:14px 26px 20px;background:var(--panel);border-top:1px solid var(--line)}.report .foot{gap:12px;flex-wrap:wrap;margin-top:0}.report .foot .row{gap:10px;flex-wrap:wrap}
+.report-line{padding:16px 40px 0;font-size:13px;color:var(--mute);text-align:right}
+@media (max-width:760px){.report{padding:20px 18px}.report .end{bottom:-20px;margin:16px -18px -20px;padding:12px 18px 16px}.report-line{padding:0;text-align:left}.report li span{flex-basis:84px}.report .foot .row,.report .foot .btn{flex:1 1 auto;justify-content:center}.report .foot .btn{padding:11px 12px;font-size:14px}.app-error{flex-direction:column;left:16px}}
 
 /* ---------- phone ---------- */
 .m{display:none}

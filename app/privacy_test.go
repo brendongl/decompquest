@@ -109,6 +109,9 @@ func TestSendStatsRequiresSetupAndOptIn(t *testing.T) {
 		cfg = Config{SetupDone: setup, StatsOptIn: optIn, RelayURL: srv.URL}
 		cfgMu.Unlock()
 	}
+	originalService := serviceURL
+	serviceURL = srv.URL
+	t.Cleanup(func() { serviceURL = originalService })
 
 	set(false, true)
 	sendStats()
