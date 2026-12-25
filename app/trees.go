@@ -4,10 +4,10 @@ package main
 //
 //   base/      the project's code exactly as downloaded (pristine, never touched by the AI)
 //   accepted/  files from pieces that passed verification (overlay on base) + .deleted.json
-//   game/      the user's game files, extracted (copied into src/ and verify/)
-//   src/       the AI's working copy. Reset to base+accepted before every attempt.
+//   game/      the user's game files, extracted (copied into verify/ only)
+//   src/       the AI's working copy, without game files. Reset to base+accepted before every attempt.
 //   verify/    OUR copy. Only the app writes here; every piece is judged by a build in this folder.
-//   sc/        the check script the AI runs (outside src/, so the AI can't change it)
+//   sc/        the check script for decompdecomp projects (outside src/, so the AI can't change it)
 //
 // The AI can only influence verify/ through allowed source files that we copy over ourselves.
 
@@ -168,6 +168,9 @@ func syncTree(id, dst string, want map[string]string) error {
 			return err
 		}
 	}
+	if dst == srcDir(id) { // the AI's folder never holds game files or build output
+		return clearAIFolder(dst, want)
+	}
 	// game files (orig/...) are local only; copy if missing or different size
 	return filepath.Walk(gameDir(id), func(p string, info os.FileInfo, err error) error {
 		if err != nil || info.IsDir() {
@@ -183,54 +186,6 @@ func syncTree(id, dst string, want map[string]string) error {
 	})
 }
 
-// seedSrc gives the AI's copy our finished first build, file times included, so its first check is a quick
-// rebuild. Without it the check downloads every build tool again, which cannot work at all when the AI's
-// commands have no internet access.
-func seedSrc(id string) error {
-	src, from := srcDir(id), verifyDir(id)
-	if fileExists(filepath.Join(src, "build")) {
-		return nil
-	}
-	tmp := src + ".new"
-	if err := removeTree(tmp); err != nil {
-		return err
-	}
-	err := filepath.Walk(from, func(p string, info os.FileInfo, err error) error {
-		if err != nil {
-			return err
-		}
-		rel, _ := filepath.Rel(from, p)
-		to := filepath.Join(tmp, rel)
-		if info.IsDir() {
-			return os.MkdirAll(to, 0o755)
-		}
-		if !info.Mode().IsRegular() {
-			return nil
-		}
-		if err := copyFile(p, to); err != nil {
-			return err
-		}
-		return os.Chtimes(to, info.ModTime(), info.ModTime())
-	})
-	if err == nil {
-		// Folder times too, after every copy is done: the compilers are tracked by folder.
-		err = filepath.Walk(from, func(p string, info os.FileInfo, err error) error {
-			if err != nil || !info.IsDir() {
-				return err
-			}
-			rel, _ := filepath.Rel(from, p)
-			return os.Chtimes(filepath.Join(tmp, rel), info.ModTime(), info.ModTime())
-		})
-	}
-	if err == nil {
-		err = removeTree(src)
-	}
-	if err == nil {
-		err = renameRetry(tmp, src)
-	}
-	return err
-}
-
 func sameFile(a, b string) bool {
 	sa, e1 := os.Stat(a)
 	sb, e2 := os.Stat(b)
@@ -240,33 +195,8 @@ func sameFile(a, b string) bool {
 	return fileSHA1(a) == fileSHA1(b)
 }
 
-// resetSrc puts the AI's copy back to base+accepted and removes anything that could change how the
-// project's own Python build scripts behave (stray .py files, __pycache__, our old helper files).
-func resetSrc(id string) error {
-	src := srcDir(id)
-	want := desired(id)
-	if err := syncTree(id, src, want); err != nil {
-		return err
-	}
-	_ = filepath.Walk(src, func(p string, info os.FileInfo, err error) error {
-		if err != nil {
-			return nil
-		}
-		rel, _ := filepath.Rel(src, p)
-		rel = filepath.ToSlash(rel)
-		if info.IsDir() {
-			if info.Name() == "__pycache__" || rel == ".sparecycles" {
-				_ = os.RemoveAll(p)
-				return filepath.SkipDir
-			}
-			if rel == "build" || rel == "orig" || rel == ".git" {
-				return filepath.SkipDir
-			}
-		}
-		return nil
-	})
-	return nil
-}
+// resetSrc puts the AI's copy back to base+accepted and removes everything else from it.
+func resetSrc(id string) error { return syncTree(id, srcDir(id), desired(id)) }
 
 // ---------- the user's game file ----------
 
@@ -653,12 +583,6 @@ func workOnce(ctx context.Context, p Project) error {
 		return fmt.Errorf("no progress report after build: %v", err)
 	}
 	withState(func() { st.ProjectPct[p.ID] = base.MatchedCodePct; st.ProjectCode[p.ID] = float64(base.TotalCode) })
-	snapshotTools(p)
-	if !adapted {
-		if err := seedSrc(p.ID); err != nil {
-			return err
-		}
-	}
 
 	stMu.Lock()
 	skip := map[string]bool{}
@@ -734,7 +658,7 @@ func attempt(ctx context.Context, p Project, base *Report, t FnInfo) error {
 		resume = fmt.Sprintf("\nThe working copy includes a saved draft independently checked at %.4f%%, versus the original %.4f%%. Improve this draft. It is NOT an accepted match; all normal checks still apply.\n", d.Match, t.Match)
 		withState(func() { piece.BestMatch = d.Match })
 	}
-	check := writeCheckScript(p, t)
+	listing := writeTargetListing(p, t)
 	c := getConfig()
 	stMu.Lock()
 	used := st.WeeklyPct
@@ -745,7 +669,7 @@ func attempt(ctx context.Context, p Project, base *Report, t FnInfo) error {
 	model, why := chooseModel(c, t.Size, piece.Attempts, used)
 	withState(func() { piece.Model, piece.ModelReason = model, why })
 	setLive("working", "AI is working on: "+piece.Title)
-	res := runAI(ctx, src, buildPrompt(p, t, check)+resume, check, model, c.Provider, func(ln string) { liveLog(summarizeEvent(ln)) })
+	res := runConfined(ctx, p, base, t, buildPrompt(p, t, listing)+resume, model, c.Provider, func(ln string) { liveLog(summarizeEvent(ln)) })
 	noteUsage(c, piece, res)
 	if title, emoji := readTitle(src); title != "" {
 		withState(func() { piece.Title, piece.Emoji = title, emoji })
@@ -1125,104 +1049,17 @@ func keepLineEndings(original, edited string) error {
 	return os.WriteFile(edited, bytes.ReplaceAll(b, []byte("\r\n"), []byte("\n")), 0o644)
 }
 
-// ---------- the check script the AI runs ----------
+// ---------- what the AI is asked ----------
 
-// snapshotTools records hashes of the build tools in OUR verify/ build, so the check script can throw
-// away any tool the AI tampered with in its own copy.
-func snapshotTools(p Project) {
-	tools := map[string]string{}
-	td := filepath.Join(verifyDir(p.ID), "build", "tools")
-	ents, _ := os.ReadDir(td)
-	for _, e := range ents {
-		if !e.IsDir() {
-			tools[e.Name()] = fileSHA1(filepath.Join(td, e.Name()))
-		}
-	}
-	b, _ := json.Marshal(tools)
-	_ = os.MkdirAll(scDir(p.ID), 0o755)
-	_ = os.WriteFile(filepath.Join(scDir(p.ID), "tools.json"), b, 0o644)
-}
-
-func writeCheckScript(p Project, t FnInfo) string {
-	_ = os.MkdirAll(scDir(p.ID), 0o755)
-	protected := map[string]string{}
-	for rel, from := range desired(p.ID) {
-		if !adapterSourceAllowed(p, rel) {
-			protected[rel] = from
-		}
-	}
-	pb, _ := json.Marshal(protected)
-	_ = os.WriteFile(filepath.Join(scDir(p.ID), "protected.json"), pb, 0o644)
-	steps, stepErr := adapterSteps(p, false)
-	if stepErr != nil {
-		steps = [][]string{{venvBin("python"), "-c", "raise SystemExit('No reviewed build adapter')"}}
-	}
-	stepsJSON, _ := json.Marshal(steps)
-	_, adapted := recipes.Lookup(p.Repo)
-	adaptedNumber := 0
-	if adapted {
-		adaptedNumber = 1
-	}
-	script := fmt.Sprintf(`# DecompQuest check: puts protected files back, rebuilds, prints how well one function matches.
-import hashlib, json, os, re, shutil, subprocess, sys
-SC = %q
-UNIT, FN, REPORT, JOBS = %q, %q, %q, %q
-BUILD_STEPS = json.loads(%q)
-ADAPTED, SOURCE, PYTHON_BIN = %d, %q, %q
-def sha(p):
-    h = hashlib.sha1()
-    with open(p, "rb") as f:
-        for b in iter(lambda: f.read(1 << 20), b""): h.update(b)
-    return h.hexdigest()
-prot = json.load(open(os.path.join(SC, "protected.json"), encoding="utf-8"))
-fixed = 0
-for rel, src in prot.items():
-    if not os.path.exists(rel) or sha(rel) != sha(src):
-        os.makedirs(os.path.dirname(rel) or ".", exist_ok=True); shutil.copyfile(src, rel); fixed += 1
-    if ADAPTED: shutil.copymode(src, rel)
-for root, dirs, files in os.walk("."):
-    rr = os.path.relpath(root, ".").replace(os.sep, "/")
-    if rr.split("/")[0] in ("build", "orig", ".git") or (ADAPTED and rr == "tools/mwccgap"): dirs[:] = []; continue
-    for d in list(dirs):
-        if d == "__pycache__": shutil.rmtree(os.path.join(root, d), True); dirs.remove(d)
-    for f in files:
-        rel = os.path.normpath(os.path.join(rr, f)).replace(os.sep, "/")
-        if f.endswith((".py", ".pyc")) and rel not in prot: os.remove(os.path.join(root, f))
-tools = json.load(open(os.path.join(SC, "tools.json"), encoding="utf-8"))
-for name, h in tools.items():
-    p = os.path.join("build", "tools", name)
-    if os.path.exists(p) and sha(p) != h: os.remove(p)
-if fixed: print("note: put back %%d file(s) you are not allowed to change" %% fixed)
-env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", RAYON_NUM_THREADS=JOBS)
-env["PATH"] = PYTHON_BIN + os.pathsep + env.get("PATH", "")
-for args in BUILD_STEPS:
-    if subprocess.call(args, env=env) != 0: sys.exit("build failed")
-d = json.load(open(REPORT, encoding="utf-8"))
-for u in d["units"]:
-    if u["name"] == UNIT:
-        for f in u.get("functions", []):
-            if f["name"] == FN:
-                score = f.get("fuzzy_match_percent", 0)
-                if ADAPTED:
-                    text = open(SOURCE, encoding="utf-8", errors="replace").read().replace("\\\n", "").replace("\\\r\n", "")
-                    text = re.sub(r"/\*.*?\*/|//[^\n]*", " ", text, flags=re.S)
-                    if re.search(r'\bINCLUDE_(?:ASM|RODATA)\s*\(\s*"[^"]*"\s*,\s*' + re.escape(FN) + r'\s*\)', text): score = 0
-                print("MATCH %%.3f%%%% for %%s" %% (score, FN)); sys.exit(0)
-print("function not found in report")
-`, scDir(p.ID), t.Unit, t.Name, p.Report, fmt.Sprint(currentLimits().Cores), string(stepsJSON), adaptedNumber, t.Source, filepath.Dir(adapterPython(p)))
-	path := filepath.Join(scDir(p.ID), "check.py")
-	_ = os.WriteFile(path, []byte(script), 0o644)
-	_ = os.MkdirAll(filepath.Join(srcDir(p.ID), ".sparecycles"), 0o755)
-	_ = os.Remove(filepath.Join(srcDir(p.ID), ".sparecycles", "title.txt"))
-	return path
-}
-
-func buildPrompt(p Project, t FnInfo, check string) string {
+func buildPrompt(p Project, t FnInfo, listing bool) string {
 	editRules := "Only edit C/C++ source/header files (and config/*/symbols.txt or splits.txt if truly needed).\n  Do not edit configure.py; the app marks a file as Matching by itself when every function matches."
-	assemblyLocation := "under build/ (look for the unit's .s file)"
+	assembly := "The original assembly of this function, with the data it uses, is in " + confineTarget + ". Read it first."
+	if !listing {
+		assembly = "The original assembly of this function is not available. Work from the source and the check."
+	}
 	if _, adapted := recipes.Lookup(p.Repo); adapted {
 		editRules = "Only edit the C/C++ source files under src/. Do not edit headers, preprocessor rules, assembly, configuration or tools.\n  Replace this function's INCLUDE_ASM placeholder with real C/C++ if present; do not add assembly placeholders or change matching flags.\n  A 100% function report is provisional: the app must independently rebuild and byte-check the whole game before accepting it."
-		assemblyLocation = "under asm/ (look for the function name); original assembly is reference-only"
+		assembly += " It is reference-only."
 	}
 	return fmt.Sprintf(`You are helping the %s decompilation project (%s, %s) through DecompQuest.
 Goal: make ONE function compile to exactly the original bytes.
@@ -1233,8 +1070,10 @@ Report unit: %s
 Current match: %.2f%%%%
 
 First read the project's own rules: %s, and CLAUDE.md / AGENTS.md if present. Follow them.
-Check your work any time with exactly this command:  python "%s"   (prints MATCH nn%%%%)
-The original assembly for this file is %s if you need it.
+You have six tools and no command line: list_files, read_file, search, edit_file, write_file and check.
+Paths are relative to the project folder. Game files and build output are not in it.
+Check your work any time with the check tool. It compiles your files and prints MATCH nn%%%% or the compiler's errors.
+%s
 
 Rules (the app re-checks all of these in its own clean copy and throws the work away if any is broken):
 - %s
@@ -1245,7 +1084,7 @@ Rules (the app re-checks all of these in its own clean copy and throws the work 
 Finally write ONE line to .sparecycles/title.txt: an emoji, a space, then a short plain-English
 description of what this function does in the game for a non-programmer (max 9 words),
 e.g. "🛒 Rebuilding the shop menu: prices & buying".
-`, p.Game, p.Console, p.Version, t.Pretty, t.Name, t.Source, t.Unit, t.Match, p.Rules, check, assemblyLocation, editRules)
+`, p.Game, p.Console, p.Version, t.Pretty, t.Name, t.Source, t.Unit, t.Match, p.Rules, assembly, editRules)
 }
 
 // ---------- small helpers ----------

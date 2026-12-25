@@ -115,7 +115,6 @@ func isolationFlags(help string) []string {
 
 // Claude's stream-json output includes rate_limit_event lines with the weekly utilization.
 func runClaude(ctx context.Context, dir, prompt, check, model string, onLine func(string)) RunResult {
-	r := RunResult{WeeklyPct: -1}
 	// The agent may read and edit, and run exactly one command: the app's check script (outside the
 	// project folder, so it can't be changed). No general shell, no python -c, no network tools.
 	// Reading and (with acceptEdits) editing are allowed inside the working folder without being listed.
@@ -132,7 +131,12 @@ func runClaude(ctx context.Context, dir, prompt, check, model string, onLine fun
 	if model != "" {
 		args = append(args, "--model", model)
 	}
-	cmd := limitedCmd(ctx, dir, nil, claudeBin(), args...)
+	return streamClaude(ctx, dir, nil, args, onLine)
+}
+
+func streamClaude(ctx context.Context, dir string, env, args []string, onLine func(string)) RunResult {
+	r := RunResult{WeeklyPct: -1}
+	cmd := limitedCmd(ctx, dir, env, claudeBin(), args...)
 	streamJSON(cmd, &r, onLine, func(m map[string]any) {
 		switch m["type"] {
 		case "rate_limit_event":
@@ -252,7 +256,7 @@ func runCodex(ctx context.Context, dir, prompt, check, model string, onLine func
 	if model != "" {
 		args = append(args, "--model", model)
 	}
-	return streamCodex(ctx, dir, append(args, prompt), onLine)
+	return streamCodex(ctx, dir, nil, append(args, prompt), onLine)
 }
 
 // runCodexConfined runs Codex so that its commands can read only the working folder, the app's tools
@@ -270,13 +274,13 @@ func runCodexConfined(ctx context.Context, dir, prompt, model, effort, checks st
 	}
 	args := []string{"exec", "--json", "--skip-git-repo-check", "--ignore-user-config", "--ignore-rules", "-C", dir,
 		"-c", `default_permissions="dq"`, "-c", "permissions.dq.filesystem=" + filesystem + "}",
-		"-c", `model_reasoning_effort="` + effort + `"`, "-c", "project_doc_max_bytes=0",
+		"-c", `model_reasoning_effort="` + effort + `"`, "-c", "project_doc_max_bytes=0", "-c", `web_search="disabled"`,
 		// Commands the AI runs get only the basics, never tokens from the app's own environment.
 		"-c", `shell_environment_policy.inherit="core"`}
 	if model != "" {
 		args = append(args, "--model", model)
 	}
-	return streamCodex(ctx, dir, append(args, prompt), onLine)
+	return streamCodex(ctx, dir, nil, append(args, prompt), onLine)
 }
 
 // cliPackage is what the sandbox may read so the CLI can start itself: its npm scope folder, or just the
@@ -290,10 +294,10 @@ func cliPackage(real string) string {
 	return real
 }
 
-func streamCodex(ctx context.Context, dir string, args []string, onLine func(string)) RunResult {
+func streamCodex(ctx context.Context, dir string, env, args []string, onLine func(string)) RunResult {
 	r := RunResult{WeeklyPct: -1}
 	started := time.Now()
-	cmd := limitedCmd(ctx, dir, nil, codexBin(), args...)
+	cmd := limitedCmd(ctx, dir, env, codexBin(), args...)
 	streamJSON(cmd, &r, onLine, func(m map[string]any) {
 		findRateLimits(m, &r)
 		if t, _ := m["type"].(string); t == "item.completed" {
@@ -409,16 +413,9 @@ var vendorEnv = map[string]string{
 	"deepseek":   "DEEPSEEK_API_KEY",
 }
 
-func runOpencode(ctx context.Context, dir, prompt, check string, onLine func(string)) RunResult {
-	c := getConfig()
-	r := RunResult{WeeklyPct: -1}
-	model := c.APIVendor + "/" + c.APIModel
-	env := []string{}
-	if k, ok := vendorEnv[c.APIVendor]; ok {
-		env = append(env, k+"="+c.APIKey)
-	}
-	// No --auto: edits allowed, the check script allowed, every other command and web access denied.
-	conf := map[string]any{
+// checkOnlyConfig allows edits in the work folder and the check script, and denies every other command.
+func checkOnlyConfig(check string) map[string]any {
+	return map[string]any{
 		"$schema": "https://opencode.ai/config.json",
 		"permission": map[string]any{
 			"edit":               "allow",
@@ -426,6 +423,15 @@ func runOpencode(ctx context.Context, dir, prompt, check string, onLine func(str
 			"webfetch":           "deny",
 			"external_directory": "deny",
 		},
+	}
+}
+
+func runOpencode(ctx context.Context, dir, prompt string, conf map[string]any, env []string, onLine func(string)) RunResult {
+	c := getConfig()
+	r := RunResult{WeeklyPct: -1}
+	model := c.APIVendor + "/" + c.APIModel
+	if k, ok := vendorEnv[c.APIVendor]; ok {
+		env = append(env, k+"="+c.APIKey)
 	}
 	if c.APIVendor == "custom" {
 		model = "custom/" + c.APIModel
@@ -549,7 +555,7 @@ func runAI(ctx context.Context, dir, prompt, check, model, provider string, onLi
 	case "codex":
 		return runCodex(ctx, dir, prompt, check, model, onLine)
 	case "api":
-		return runOpencode(ctx, dir, prompt, check, onLine)
+		return runOpencode(ctx, dir, prompt, checkOnlyConfig(check), nil, onLine)
 	default:
 		return runClaude(ctx, dir, prompt, check, model, onLine)
 	}
