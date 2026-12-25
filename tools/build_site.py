@@ -151,6 +151,7 @@ def wall(record: dict[str, Any]) -> str:
 def facts(record: dict[str, Any]) -> list[tuple[str, str, str]]:
     """Question, answer and how we know. Every number is counted from the record."""
     changes, repo = record["changes"], record["repo"]
+    owner = repo.split("/")[0]
     total = len(changes)
     pipeline = [change for change in changes if change["written"] == "pipeline"]
     disclosed = [change for change in changes if change["written"] == "disclosed"]
@@ -190,8 +191,9 @@ def facts(record: dict[str, Any]) -> list[tuple[str, str, str]]:
                      "a different account, so the page does not claim them."))
     else:
         rows.append(("Merged by the agent controller", "Not recorded",
-                     "Every change was merged from the owner's GitHub account, which the controller has shared. GitHub "
-                     "cannot show which of the two did it. A separate account for the controller is planned."))
+                     ("Every change was" if all(change["merged_by"] == owner for change in changes) else "Changes were")
+                     + " merged from the owner's GitHub account, which the controller has shared. GitHub cannot show "
+                     "which of the two did it. A separate account for the controller is planned."))
 
     rows.append(("Held for a person", f"{len(held)} of {total}",
                  "These carried a mark that stops the automation from merging them."

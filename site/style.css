@@ -113,21 +113,8 @@ main { overflow: hidden; }
 .eyebrow {
   margin: 0 0 1rem;
   color: var(--mint);
-  font-family: "JetBrains Mono", monospace;
-  font-size: .75rem;
-  font-weight: 700;
-  letter-spacing: .09em;
-  text-transform: uppercase;
-}
-
-.pulse {
-  display: inline-block;
-  width: .55rem;
-  height: .55rem;
-  margin-right: .45rem;
-  border-radius: 50%;
-  background: var(--mint);
-  box-shadow: 0 0 1.25rem var(--mint);
+  font-size: .95rem;
+  font-weight: 650;
 }
 
 h1, h2, h3, p { text-wrap: pretty; }
@@ -161,10 +148,9 @@ h1 {
   border-radius: .7rem;
   font-weight: 700;
   text-decoration: none;
-  transition: transform .16s ease, border-color .16s ease, background .16s ease;
+  transition: border-color .16s ease, background .16s ease;
 }
 
-.button:hover { transform: translateY(-2px); }
 .button-primary { color: #17140d; background: var(--amber); border-color: var(--amber); }
 .button-primary:hover { background: var(--amber-soft); border-color: var(--amber-soft); }
 .button-secondary { background: rgba(23, 26, 52, .76); }

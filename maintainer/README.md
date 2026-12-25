@@ -51,3 +51,134 @@ systemctl --user disable --now spare-cycles-maintainer.timer
 
 State and `audit.jsonl` live under `~/.local/state/spare-cycles-maintainer/`. Exit code 20 means authentication
 is blocked; other nonzero exits are operational failures. The controller never retries inside one invocation.
+
+## Plan: give the maintainer its own GitHub identity
+
+_Design only, written 25 December 2026. Nothing below has been created or switched on._
+
+Today the controller uses the owner's `gh` login. GitHub therefore shows every push, comment and merge as the
+owner's, and nobody can tell from outside which of the two acted. The public record page says "not recorded" for that
+reason. A separate identity fixes it, and also lets GitHub enforce limits the controller only promises today.
+
+### Choice: a GitHub App
+
+| | GitHub App (recommended) | Second user account |
+|---|---|---|
+| How it shows | `name[bot]`, marked as a bot | An ordinary user; must be described as a machine account |
+| Credential | A private key that makes tokens lasting one hour | A long-lived token with a password and 2FA to look after |
+| Rights | A short list, on this one repository | Collaborator role, wider than needed |
+| Rules | No extra account | GitHub's terms allow one free machine account per person |
+
+### Permissions
+
+Repository permissions, installed on `brendongl/decompquest` only:
+
+| Permission | Level | Used for |
+|---|---|---|
+| Metadata | Read | Required by GitHub |
+| Contents | Read and write | Push `agent/issue-N` and repair branches, squash merge, delete the branch |
+| Pull requests | Read and write | Open, update and merge |
+| Issues | Read and write | Labels, comments, scout issues |
+| Checks | Read | `Required PR checks` on the exact commit |
+| Actions | Read | The failing log for a repair |
+
+Leave everything else at "No access", above all **Workflows, Administration, Secrets, Environments, Pages and
+Packages**. No webhook, no user sign-in, no account permissions.
+
+Two effects to expect:
+
+- Without Workflows, GitHub should refuse the App's pushes and merges that change `.github/workflows/`. Those then need
+  the owner, also in full-auto mode. Confirm this on a test pull request.
+- Contents write also covers tags and releases. GitHub has no narrower level, so close that gap with the tag rule below.
+
+### Changes in `controller.py`, `install.py` and the tests
+
+`github_login` has two jobs now: the account the controller must be signed in as, and the owner whose work is trusted.
+Split them, or the bot would inherit the owner's trust, or the owner would lose it.
+
+```json
+{
+  "repo": "brendongl/decompquest",
+  "owner_login": "brendongl",
+  "bot_login": "APP-SLUG[bot]",
+  "bot_user_id": 0,
+  "app_id": 0,
+  "installation_id": 0,
+  "app_key_file": "~/.config/spare-cycles-maintainer/app.pem"
+}
+```
+
+1. **Token.** New `installation_token()`: sign a 9-minute JWT with `openssl dgst -sha256 -sign`, exchange it at
+   `POST /app/installations/ID/access_tokens`, keep it in memory, and renew it when under 10 minutes remain. No new
+   package is needed. Refuse a key file that other users can read.
+2. **Where the token goes.** Only into the environment of the `gh` and `git` child processes, as `GH_TOKEN`. Never into
+   the controller's own environment, a command line, the log or a worker. Git needs
+   `credential.helper=!gh auth git-credential`. Set `GH_CONFIG_DIR` to an empty folder for the service, so it cannot
+   fall back to the owner's login.
+3. **`auth_preflight()`.** `gh api user` does not work for an App. Ask GraphQL for `viewer { login }` and compare it with
+   `bot_login`. It already runs before every write and review, so it is also the place to renew the token.
+4. **`owner()`** returns `owner_login`. `full_auto()` needs both logins.
+5. **`owns_pull()`.** The owner's own branches: author is `owner_login`. Agent branches: author is `bot_login`, the branch
+   is `agent/issue-N`, and issue N passes `owns_issue()`.
+6. **`owns_issue()`.** Author is `owner_login`, or `bot_login` for issues the scout filed. `scout()` must read the titles
+   of both. An issue the bot files for someone else (a problem report from the app) must **not** count as the owner's:
+   give it a `from-app` label and exclude that label here, with a test.
+7. **Commits.** Use `APP-SLUG[bot]` and `BOT_USER_ID+APP-SLUG[bot]@users.noreply.github.com`. The present email
+   belongs to GitHub Actions and credits the wrong bot.
+8. **Leave a trace of approval.** Before merging, post `N confined reviews ran against commit \`SHA\`. Approved.` with
+   the reviewers' summaries. The website already reads that wording. Today approvals exist only in the private log. This
+   does not depend on the App and is worth doing first.
+9. **Tests:** wrong identity stops the run; bot issue without the owner's request is not trusted; an outsider's
+   `agent/issue-N` branch is not trusted; the token never appears in the log or a worker's environment; an expired token
+   is renewed between reviews; an approval comment comes before the merge.
+
+Then set `maintainer_login` in `site/site.json`. The record page starts to count merges from that account. Older merges
+stay "not recorded".
+
+### Branch rules
+
+"Protect main" today: pull request required, no approvals, `Required PR checks` on an up-to-date branch, squash only,
+no force push or deletion, and nobody can bypass it. All of that applies to the App too.
+
+With two identities, GitHub can also enforce the owner's part. At present the owner cannot approve the maintainer's pull
+requests, because GitHub does not let an account approve its own.
+
+- **Owner's approval on the few files that matter.** Turn on "Require review from Code Owners" and cut `CODEOWNERS` to:
+  `/.github/`, `/maintainer/`, `/tools/ci/`, `/tools/update-sign/`, `/tools/release_config.py`, `/internal/releasemeta/`,
+  `/app/update*.go`, `/SECURITY.md` and `/AGENTS.md`. The current list includes all of `/app/` and `/webui/`, which
+  would stop routine merges.
+- **Cost of that:** the owner's own pull requests to those files would also need an approval nobody else can give. Add
+  the repository admin role as a bypass, "for pull requests only". The App is not an admin.
+- **Tags:** add a tag rule for `v*` that only admins can bypass, so the App cannot start a release. Turn on immutable
+  releases, so it cannot swap a published file. Updates are also protected by the offline signing key.
+- The rule has "extra approval for unattributed changes" switched on. We found no public description of it. Commits by
+  the App should be linked to its account; check that the first test merge is not blocked by it.
+
+Without the Code Owners rule, full-auto mode can still merge changes to its own policy when the owner asks for them. The
+website says so. Turn it on if "policy stays with a person" should be enforced and not only promised.
+
+### What the owner has to click
+
+1. GitHub > Settings > Developer settings > GitHub Apps > **New GitHub App**. Pick a name (it becomes the public
+   `name[bot]`; "DecompQuest Maintainer" has not been checked for availability). Homepage: the project website.
+   Untick **Webhook: Active**. Set the six permissions above. Choose **Only on this account**. Create.
+2. On the App's page, note the **App ID**, then **Generate a private key**. A `.pem` file downloads. Move it to the
+   maintainer's computer as `app_key_file` with mode 0600, and delete the download. Never put it in the repository, a
+   GitHub secret or a chat.
+3. **Install App** > your account > **Only select repositories** > `decompquest`. The number at the end of the page's
+   address is the **installation ID**.
+4. After the code change is merged: Repository > Settings > Rules > Rulesets. Edit "Protect main" and add the tag rule.
+5. Settings > General > Releases: turn on immutable releases.
+
+An agent can do the rest: the code change, the config values, the dry run and the test.
+
+### Order, and how to go back
+
+1. Approval comments (item 8), with the current login.
+2. Owner's steps 1 to 3. Merge the code change with the App switched off, which is the default without `app_id`.
+3. Stop the timer, set the config, run `controller.py --dry-run`, then one documentation issue from report to merge.
+   Check on GitHub that the push, comments and merge all show the bot, and that a `.github/` change is refused.
+4. Apply the branch and tag rules, set `maintainer_login`, start the timer.
+
+To go back: stop the timer, remove the App settings, start it again. If the key may have leaked, delete it on the App's
+page; that ends access at once for new tokens, and suspending the installation stops the existing one.
