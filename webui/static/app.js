@@ -152,7 +152,7 @@ function projRow(p, group) {
       ${added ? '' : `<span class="chk ${on ? 'on' : ''}">${on ? '✓' : ''}</span>`}<span class="cover" style="background:${col(p.color)}">${esc(p.emoji || '🎮')}</span>
       <span class="proj-t"><b>${esc(p.game)}</b><small>${esc(consoleOf(p))} · ${esc(versionWords(p))}</small>${m ? `<small class="mono clip">${esc(m.file)}</small>` : ''}</span>
       <span class="proj-pct"><b class="mono">${done >= 99.95 ? 100 : done.toFixed(0)}%</b><small>rebuilt</small></span></button>
-    <div class="proj-more">${added ? '<span class="pill ok">✓ Already added</span>' : ''}${badge}${experimental ? '<span class="pill warn">Experimental adapter</span>' : ''}<a href="https://github.com/${esc(p.repo)}" target="_blank" rel="noopener" title="${esc(activityLabel(p))}">Team ${esc(teamOf(p))} ↗</a>
+    <div class="proj-more ${added ? 'nochk' : ''}">${added ? '<span class="pill ok">✓ Already added</span>' : ''}${badge}${experimental ? '<span class="pill warn">Experimental adapter</span>' : ''}<a href="https://github.com/${esc(p.repo)}" target="_blank" rel="noopener" title="${esc(activityLabel(p))}">Team ${esc(teamOf(p))} ↗</a>
       ${others.length ? `<button class="linkbtn" data-act="otherteams" data-k="${esc(group.key)}" aria-expanded="${!!open}">Other teams (${others.length})</button>` : ''}</div>
     ${m && !m.exact ? '<small class="proj-note">The label is right. The exact version is checked when the game is copied in.</small>' : ''}
     ${experimental && p.supportNote ? `<small class="proj-note">${esc(p.supportNote)}</small>` : ''}
@@ -196,7 +196,7 @@ function wNone() {
   <div class="card guide"><div><h2>Do you own one of these on disc?</h2><small>Dolphin's official guide shows how to copy your own GameCube and Wii discs to your computer.</small></div><a class="btn ghost sm" href="${DISC_GUIDE}" target="_blank" rel="noopener">Read Dolphin's guide ↗</a></div>
   ${DQ.actions.demo ? '<div class="card guide"><div><h2>See it work without a game</h2><small>The demo rebuilds a small game made for DecompQuest. It takes about a minute.</small></div><button class="btn ghost sm" data-act="demo">Try the demo</button></div>' : ''}
   <h2 class="gap">Games that work today</h2>${worksTable()}
-  <div class="foot"><button class="btn ghost" data-act="showlist">Pick a file myself</button><button class="btn" data-act="findgames">Look in another folder</button></div>`;
+  <div class="foot"><button class="btn ghost" data-act="showlist">Pick a file</button><button class="btn" data-act="findgames">Look in another folder</button></div>`;
 }
 
 /* ---------- list + files: pick by hand ---------- */
@@ -215,9 +215,9 @@ function wList() {
   <div class="game-nav">${foot('savegames', n ? `Continue with ${plural(n, 'game')} →` : 'Tick at least one', true, !n)}</div>`;
 }
 
-function laterRow(p) {
+function laterRow(p, why = '') {
   const unsure = p.aiPolicy !== 'welcomes' && p.aiPolicy !== 'assisted';
-  return `<li><b>${esc(p.game)}</b><small>${esc(consoleOf(p))}${unsure ? ' · AI permission unconfirmed' : ''}</small></li>`;
+  return `<li><b>${esc(p.game)}</b><small>${esc(why.startsWith(consoleOf(p)) ? 'Team ' + teamOf(p) : consoleOf(p))}${unsure ? ' · AI permission unconfirmed' : ''}</small></li>`;
 }
 function wLater() {
   const groups = new Map();
@@ -226,7 +226,7 @@ function wLater() {
   const order = [...groups].sort((a, b) => (a[0] === rebuilt) - (b[0] === rebuilt) || b[1].length - a[1].length);
   return `${stepsBar()}
   <h1>Coming later</h1><p class="sub">These projects do not run on this computer yet. Each group says what is missing.</p>
-  ${order.map(([why, ps]) => `<h2 class="gap">${esc(why)}</h2><ul class="works">${ps.sort((a, b) => a.game.localeCompare(b.game)).map(laterRow).join('')}</ul>`).join('')}
+  ${order.map(([why, ps]) => `<h2 class="gap">${esc(why)}</h2><ul class="works">${ps.sort((a, b) => a.game.localeCompare(b.game)).map(p => laterRow(p, why)).join('')}</ul>`).join('')}
   <div class="foot"><button class="btn ghost" data-act="back">Back</button></div>`;
 }
 
@@ -333,7 +333,7 @@ function wLimits() {
   <div class="card">
     ${split('cpu', 'Processor', c.cpuPct, cores)}${split('ram', 'Memory', c.ramPct, ram)}${split('disk', 'Disk', free ? c.diskGB / free * 100 : 0, `${c.diskGB} GB${free ? ` of ${free} free` : ''}`)}
     ${api ? '' : split('ai', 'AI week', 100 - c.reservePct, `${100 - c.reservePct}% at most`)}
-    <small>Colour is the most DecompQuest may use. The rest stays yours. It works only while a shift is on, ${c.shiftHours ? `for ${plural(c.shiftHours, 'hour')} at a time` : 'and you can pause any time'}.</small></div>
+    <small>The coloured part is the most DecompQuest may use. The rest stays yours. It works only while a shift is on, ${c.shiftHours ? `for ${plural(c.shiftHours, 'hour')} at a time` : 'and you can pause any time'}.</small></div>
   ${A.tooFull ? `<div class="game-error" role="alert"><b>This drive is nearly full</b><span>Your games need about ${num(A.needGB)} GB and only ${free} GB is free. Free some space, pick fewer games, or choose another drive under Advanced.</span></div>` : ''}
   <p class="hint"><button class="linkbtn" id="advanced" data-act="advanced" aria-expanded="${!!W.adv}">${W.adv ? 'Hide advanced settings' : 'Advanced settings'}</button></p>
   ${W.adv ? advanced(c, H) : ''}

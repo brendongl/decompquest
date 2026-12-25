@@ -88,7 +88,7 @@ func TestDiscCandidatesExplainNearMisses(t *testing.T) {
 		t.Fatalf("both teams of one game must match: %v %v", same, near)
 	}
 	same, near = discCandidates(discIdentity{Code: "GABP01"}, ps)
-	if len(same) != 0 || near == nil || !strings.Contains(near.Message, "European version. The team works with the American") {
+	if len(same) != 0 || near == nil || !strings.Contains(near.Message, "European version. It has to be the American one") {
 		t.Fatalf("region: %v %+v", same, near)
 	}
 	same, near = discCandidates(discIdentity{Code: "RACP99", Revision: 0}, ps)

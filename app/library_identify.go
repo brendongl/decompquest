@@ -321,6 +321,8 @@ func codeRegionWords(code string) string {
 // discCandidates returns the projects that use this disc, and a plain
 // explanation when the player owns a different version of a listed game.
 func discCandidates(id discIdentity, ps []Project) (same []Project, near *libraryProblem) {
+	var wants []string
+	otherGame := ""
 	for _, p := range ps {
 		if !isDiscConsole(p) {
 			continue
@@ -337,17 +339,25 @@ func discCandidates(id discIdentity, ps []Project) (same []Project, near *librar
 			same = append(same, p)
 			continue
 		}
-		if near == nil && code[:3] == id.Code[:3] {
-			want, have := regionWords(p.Region), codeRegionWords(id.Code)
+		if code[:3] == id.Code[:3] {
+			want := regionWords(p.Region)
 			if want == "" {
 				want = p.Region
 			}
-			message := fmt.Sprintf("Right game, but the team works with the %s version.", want)
-			if have != "" && have != want {
-				message = fmt.Sprintf("This is the %s version. The team works with the %s one.", have, want)
+			if otherGame == "" {
+				otherGame = p.Game
 			}
-			near = &libraryProblem{Game: p.Game, Message: message}
+			if !strings.Contains(strings.Join(wants, "|"), want) {
+				wants = append(wants, want)
+			}
 		}
+	}
+	if near == nil && otherGame != "" {
+		message := "Right game, but the team works with the " + strings.Join(wants, " or ") + " version."
+		if have := codeRegionWords(id.Code); have != "" && !strings.Contains(strings.Join(wants, "|"), have) {
+			message = "This is the " + have + " version. It has to be the " + strings.Join(wants, " or ") + " one."
+		}
+		near = &libraryProblem{Game: otherGame, Message: message}
 	}
 	if len(same) > 0 {
 		near = nil

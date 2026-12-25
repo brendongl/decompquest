@@ -150,7 +150,7 @@ func laterReason(p Project) string {
 	if isDiscConsole(p) {
 		return "Built in a way DecompQuest cannot follow yet"
 	}
-	return "DecompQuest cannot build " + p.Console + " games yet"
+	return p.Console + " games DecompQuest cannot build yet"
 }
 
 func fetchURL(u string) ([]byte, error) {
