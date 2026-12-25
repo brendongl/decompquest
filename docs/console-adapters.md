@@ -83,3 +83,8 @@ Code fragments that no C can produce, and overlay names sitting on other code, a
 
 With Codex, an attempt that reaches 90% gets one more session with more reasoning, and the higher-scoring file
 is kept.
+
+After a verified match, the app can add one compiler observation from the worker to the project's local
+`knowledge.md` for future sessions. It keeps up to 64 distinct observations, each one plain-text line of at
+most 400 bytes. The match verifies the code only. Workers treat observations as untrusted hints, and the app
+leaves them out of hand-ins.
