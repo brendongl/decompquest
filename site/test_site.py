@@ -1,84 +1,274 @@
 #!/usr/bin/env python3
-"""Small dependency-free contract check for the public static site."""
+"""Dependency-free contract check for the public website, in both its preview and its launch form."""
 
 from __future__ import annotations
 
+import copy
+import json
+import re
+import sys
+import tempfile
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urlparse
 
+SITE = Path(__file__).resolve().parent
+ROOT = SITE.parent
+sys.path.insert(0, str(ROOT / "tools"))
+import build_record  # noqa: E402
+import build_site  # noqa: E402
 
-ROOT = Path(__file__).resolve().parent
+HOME = "https://brendongl.github.io/decompquest/"
+SHA = "a" * 40
+VOID = {"area", "br", "col", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
 
 
 class PageParser(HTMLParser):
     def __init__(self) -> None:
         super().__init__()
-        self.ids: set[str] = set()
+        self.ids: list[str] = []
         self.references: list[tuple[str, str]] = []
-        self.external_scripts: list[str] = []
+        self.scripts = 0
+        self.open: list[str] = []
+        self.words: list[str] = []
         self.title = ""
-        self._in_title = False
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         values = dict(attrs)
         if values.get("id"):
-            self.ids.add(values["id"] or "")
-        for attr in ("href", "src"):
-            value = values.get(attr)
-            if value:
-                self.references.append((tag, value))
-        if tag == "script" and values.get("src", "").startswith(("http://", "https://")):
-            self.external_scripts.append(values["src"] or "")
-        if tag == "title":
-            self._in_title = True
+            self.ids.append(values["id"] or "")
+        for attr in ("href", "src", "poster"):
+            if values.get(attr):
+                self.references.append((tag, values[attr] or ""))
+        self.scripts += tag == "script"
+        assert not any(name.startswith("on") for name in values), f"inline script handler on <{tag}>"
+        if tag == "img":
+            assert "alt" in values, "image without alt text"
+        if tag not in VOID:
+            self.open.append(tag)
 
     def handle_endtag(self, tag: str) -> None:
-        if tag == "title":
-            self._in_title = False
+        assert self.open and self.open[-1] == tag, f"</{tag}> closes {self.open[-1:]}"
+        self.open.pop()
 
     def handle_data(self, data: str) -> None:
-        if self._in_title:
+        self.words.append(data)
+        if self.open and self.open[-1] == "title":
             self.title += data
+
+    @property
+    def text(self) -> str:
+        return " ".join(" ".join(self.words).split())
+
+
+def parse(path: Path) -> PageParser:
+    parser = PageParser()
+    parser.feed(path.read_text(encoding="utf-8"))
+    assert not parser.open, f"{path.name}: unclosed {parser.open}"
+    return parser
+
+
+def pull(number: int, **changes: object) -> dict:
+    """One pull request as GitHub's API returns it."""
+    base = {
+        "number": number, "title": f"Change {number}", "body": "", "state": "MERGED", "isCrossRepository": False,
+        "headRefName": f"fix/{number}", "headRefOid": SHA, "createdAt": "2026-12-01T10:00:00Z",
+        "mergedAt": f"2026-12-01T{10 + number % 12:02d}:30:00Z", "author": {"login": "brendongl"},
+        "mergedBy": {"login": "brendongl"}, "labels": {"nodes": []}, "comments": {"nodes": []},
+        "closingIssuesReferences": {"nodes": []}, "mergeCommit": {"message": "Change"},
+        "commits": {"nodes": [{"commit": {"oid": SHA, "message": "Change", "statusCheckRollup": {"state": "SUCCESS"}}}]},
+        "timelineItems": {"nodes": []},
+    }
+    return {**base, **changes}
+
+
+def comment(body: str, who: str = "brendongl") -> dict:
+    return {"url": "https://github.com/brendongl/decompquest/pull/1#issuecomment-1", "body": body,
+            "createdAt": "2026-12-01T10:10:00Z", "author": {"login": who}}
+
+
+def labels(*names: str) -> dict:
+    return {"nodes": [{"name": name} for name in names]}
+
+
+def issue(number: int, opened: str) -> dict:
+    return {"nodes": [{"number": number, "createdAt": opened, "repository": {"nameWithOwner": "brendongl/decompquest"}}]}
+
+
+def derive(*pulls: dict, maintainer: str = "") -> dict:
+    return build_record.derive(list(pulls), repo="brendongl/decompquest", maintainer=maintainer, now="2026-12-25T06:00:00+00:00")
+
+
+def answers(record: dict) -> dict[str, tuple[str, str]]:
+    return {question: (answer, note) for question, answer, note in build_site.facts(record)}
+
+
+def test_record() -> dict:
+    """What the record says, and above all what it must not say."""
+    changes_needed = f"3 confined reviews ran against commit `{SHA}`. Changes are required.\n\nReviewer 1: no."
+    approved = f"3 confined reviews ran against commit `{SHA}`. Approved."
+    held = "Autonomous merge is disabled for this exact revision:\n\n- protected path: AGENTS.md"
+    pipeline = {"headRefName": "agent/issue-7", "labels": labels("automation", "agent:auto-merge")}
+
+    # Nothing on GitHub about it means "not recorded", never a guess.
+    plain = derive(pull(1))["changes"][0]
+    assert (plain["written"], plain["hold"], plain["reviews"], plain["merged_by_controller"], plain["issue"]) == (
+        None, None, [], None, None)
+
+    # Talking about an AI is not the same as saying it wrote the change.
+    def tool(body: str) -> str | None:
+        return derive(pull(1, body=body))["changes"][0]["tool"]
+    assert tool("Run several functions at once on Codex, safely.") is None
+    assert tool("- [ ] No AI assistance\n- [ ] AI-assisted (name the harness/model and what it did below)") is None
+    assert tool("AI-assisted: Codex made the documentation change.") == "Codex"
+    assert tool("Generated with [Claude Code](https://claude.com/claude-code)") == "Claude"
+    trailer = {"message": "x\n\nCo-authored-by: Claude Sonnet 5.6 <noreply@anthropic.com>"}
+    assert derive(pull(1, mergeCommit=trailer))["changes"][0]["written"] == "disclosed"
+
+    # Only the maintainer's own branch counts as its work, and only trusted accounts can write its comments.
+    assert derive(pull(1, **pipeline))["changes"][0]["written"] == "pipeline"
+    assert derive(pull(1, **pipeline, isCrossRepository=True))["changes"][0]["written"] is None
+    assert derive(pull(1, headRefName="agent/issue-7"))["changes"][0]["written"] is None
+    assert derive(pull(1, comments={"nodes": [comment(approved, "stranger")]}))["changes"][0]["reviews"] == []
+    assert derive(pull(1, comments={"nodes": [comment(approved)]}))["changes"][0]["reviews"][0]["result"] == "approved"
+
+    # A person's decision stays visible even if the label is taken off after the merge.
+    removed = {"nodes": [
+        {"__typename": "LabeledEvent", "createdAt": "2026-12-01T10:05:00Z", "label": {"name": "human-review-required"}},
+        {"__typename": "UnlabeledEvent", "createdAt": "2026-12-02T10:05:00Z", "label": {"name": "human-review-required"}}]}
+    assert derive(pull(1, timelineItems=removed))["changes"][0]["hold"]
+    before = copy.deepcopy(removed)
+    before["nodes"][1]["createdAt"] = "2026-12-01T10:06:00Z"
+    assert derive(pull(1, timelineItems=before))["changes"][0]["hold"] is None
+
+    # The controller gets credit only for merges from its own account.
+    assert answers(derive(pull(1)))["Merged by the agent controller"][0] == "Not recorded"
+    bot = derive(pull(1), pull(2, mergedBy={"login": "dq-maintainer"}), maintainer="dq-maintainer[bot]")
+    assert answers(bot)["Merged by the agent controller"][0] == "1 of 2"
+    assert "nobody recorded who decided" in answers(bot)["Held for a person"][1]
+
+    # Too few linked issues is not a typical time.
+    few = [pull(n, closingIssuesReferences=issue(n, "2026-12-01T09:00:00Z")) for n in range(1, 5)]
+    assert answers(derive(*few))["Typical time from issue to merge"][0] == "Not enough data"
+    five = [pull(n, mergedAt=f"2026-12-01T{10 + n}:00:00Z", closingIssuesReferences=issue(n, "2026-12-01T10:00:00Z"))
+            for n in range(1, 6)]
+    assert answers(derive(*five))["Typical time from issue to merge"][0] == "3 hours"
+
+    return derive(
+        pull(1, title="<script>alert(1)</script> & more", body="AI-assisted: Codex made it.",
+             comments={"nodes": [comment(changes_needed), comment(held)]}, labels=labels("human-review-required"),
+             closingIssuesReferences=issue(9, "2026-12-01T09:00:00Z")),
+        *[pull(number) for number in range(2, 14)],
+        pull(14, **pipeline),
+        pull(15, state="OPEN", mergedAt=None, comments={"nodes": [comment(changes_needed)]}, **pipeline))
+
+
+def check_pages(out: Path) -> dict[str, PageParser]:
+    pages = {path.name: parse(path) for path in out.glob("*.html")}
+    assert set(pages) == {"index.html", "faq.html", "how-its-built.html"}
+    for name, page in pages.items():
+        raw = (out / name).read_text(encoding="utf-8")
+        assert page.scripts == 0, f"{name}: the site must work without scripts"
+        assert "{{" not in raw, f"{name}: unfilled template value"
+        assert len(page.ids) == len(set(page.ids)), f"{name}: duplicate id"
+        assert HOME in raw and "https://github.com/brendongl/decompquest" in raw
+        assert "brendongl.github.io/spare-cycles" not in raw and "github.com/brendongl/spare-cycles" not in raw
+        assert not any(word in raw.lower() for word in (
+            "google-analytics", "googletagmanager", "segment.com", "plausible.io", "<iframe", "document.cookie"))
+        for tag, reference in page.references:
+            parsed = urlparse(reference)
+            if parsed.scheme or parsed.netloc:
+                assert parsed.scheme == "https", f"{name}: {reference}"
+                assert tag in ("a", "link"), f"{name}: loads something from another site: {reference}"
+                continue
+            target = (out / parsed.path).resolve() if parsed.path else out / name
+            assert out.resolve() in target.resolve().parents, f"path escapes site: {reference}"
+            assert target.is_file(), f"{name}: missing {tag} target: {reference}"
+            if parsed.fragment and target.suffix == ".html":
+                assert parsed.fragment in pages[target.name].ids, f"{name}: no such place on the page: {reference}"
+    return pages
+
+
+def check_preview(out: Path) -> None:
+    pages = check_pages(out)
+    front = pages["index.html"]
+    raw = (out / "index.html").read_text(encoding="utf-8")
+    assert front.title.strip() == "DecompQuest — leftover AI time for game preservation"
+    assert {"main", "how", "preview", "roadmap", "questions"} <= set(front.ids)
+    for phrase in ("Docker + Linux preview", "game decompilation (“decomp”)", "100% byte match",
+                   "does not open pull requests yet", "No invented dates", "Your game file stays on your computer"):
+        assert phrase in raw, f"missing required plain-English claim: {phrase}"
+    # Nothing that is not released yet may be advertised.
+    for phrase in ("Download for Windows", "Try the demo", "one minute", "Demo recording"):
+        for name, page in pages.items():
+            assert phrase not in page.text, f"{name} advertises the unreleased launch: {phrase}"
+
+
+def check_launch(out: Path) -> None:
+    pages = check_pages(out)
+    front = pages["index.html"]
+    assert {"main", "top", "demo", "need", "how", "open", "limits"} <= set(front.ids)
+    for phrase in ("Put your leftover AI time to work", "Windows or Linux", "GameCube and Wii",
+                   "no AI account and no internet", "answers were recorded earlier", "Windows protected your PC",
+                   "There is no Mac download", "not affiliated with or endorsed by Anthropic, OpenAI"):
+        assert phrase in front.text, f"missing launch claim: {phrase}"
+    for phrase in ("Docker + Linux preview", "powered by", "Sign in with Claude", "free Claude"):
+        assert phrase.lower() not in front.text.lower(), f"must not appear on the launch page: {phrase}"
+    assert front.ids.index("demo") < front.ids.index("need"), "the demo comes first"
+
+
+def check_record_page(out: Path) -> None:
+    raw = (out / "how-its-built.html").read_text(encoding="utf-8")
+    text = parse(out / "how-its-built.html").text
+    assert "<script>alert" not in raw and "&lt;script&gt;" in raw, "titles from GitHub must be escaped"
+    assert "14 changes" in text and "Not recorded" in text and "Held for a person" in text
+    assert "Last read:" in text and "25 December 2026, 06:00 UTC" in text
+    for phrase in ("Releases.", "Signing.", "Logins.", "A person signs and publishes it"):
+        assert phrase in text, f"the page must say what stays with a person: {phrase}"
+    assert len(json.loads((out / "record.json").read_text(encoding="utf-8"))["changes"]) == 14
+
+
+def check_readmes(mode: str) -> None:
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    launch = build_site.launch_readme()
+    if mode == "launch":
+        assert readme == launch, "in launch mode README.md must be the launch README (tools/build_site.py --set-mode launch)"
+    else:
+        assert "Preview beta" in readme and readme != launch, "README.md must stay the preview README until launch"
+    for name, text in (("README.md", readme), ("the launch README", launch), ("docs/FAQ.md", None)):
+        base = ROOT / "docs" if text is None else ROOT
+        text = text if text is not None else (ROOT / "docs/FAQ.md").read_text(encoding="utf-8")
+        for target in re.findall(r"\]\(([^)#\s]+)[^)]*\)", text):
+            if not re.match(r"[a-z]+:|\.\./\.\./", target):
+                assert (base / target).exists(), f"{name}: broken link {target}"
 
 
 def main() -> None:
-    html_path = ROOT / "index.html"
-    text = html_path.read_text(encoding="utf-8")
-    parser = PageParser()
-    parser.feed(text)
-
-    assert 'https://brendongl.github.io/decompquest/' in text
-    assert 'https://github.com/brendongl/decompquest' in text
-    assert 'brendongl.github.io/spare-cycles' not in text
-    assert 'github.com/brendongl/spare-cycles' not in text
-
-    assert parser.title.strip() == "DecompQuest — leftover AI time for game preservation"
-    assert {"main", "how", "preview", "roadmap", "questions"} <= parser.ids
-    assert not parser.external_scripts, parser.external_scripts
-
-    for phrase in (
-        "Docker + Linux preview",
-        "game decompilation (“decomp”)",
-        "100% byte match",
-        "does not open pull requests yet",
-        "No invented dates",
-        "Your game file stays on your computer",
-    ):
-        assert phrase in text, f"missing required plain-English claim: {phrase}"
-
-    for tag, reference in parser.references:
-        parsed = urlparse(reference)
-        if parsed.scheme or parsed.netloc or reference.startswith(("#", "mailto:")):
-            continue
-        target = (ROOT / parsed.path).resolve()
-        assert ROOT.resolve() in target.parents or target == ROOT.resolve(), f"path escapes site: {reference}"
-        assert target.is_file(), f"missing local {tag} asset: {reference}"
-
-    forbidden = ("google-analytics", "googletagmanager", "segment.com", "plausible.io")
-    lowered = text.lower()
-    assert not any(value in lowered for value in forbidden), "tracking code is not allowed"
-    print("Static site contract passed")
+    record = test_record()
+    config = json.loads((SITE / "site.json").read_text(encoding="utf-8"))
+    assert config["mode"] in build_site.MODES
+    with tempfile.TemporaryDirectory() as temporary:
+        root = Path(temporary)
+        build_site.build(record, root / "preview", "preview")
+        check_preview(root / "preview")
+        check_record_page(root / "preview")
+        build_site.build(record, root / "launch", "launch", draft=True)
+        check_launch(root / "launch")
+        check_record_page(root / "launch")
+        missing = build_site.placeholders()
+        if missing:
+            assert config["mode"] == "preview", f"launch mode with unfinished parts: {missing}"
+            try:
+                build_site.build(record, root / "refused", "launch")
+            except build_site.SiteError:
+                pass
+            else:
+                raise AssertionError("an unfinished launch page must not build")
+        build_site.build({**record, "stale_since": "2026-12-26T00:00:00Z"}, root / "stale", "preview")
+        assert "GitHub could not be read on 26 December 2026" in parse(root / "stale/how-its-built.html").text
+    check_readmes(config["mode"])
+    print(f"Static site contract passed (live mode: {config['mode']}; "
+          f"{len(missing)} launch placeholder(s) left)")
 
 
 if __name__ == "__main__":
