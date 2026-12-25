@@ -34,7 +34,7 @@ one bounded confined repair pass after review findings. Any contributor may stil
 
 ## Install
 
-First authenticate both `gh` and Claude interactively as the intended maintainer account. Then, from a trusted
+First authenticate `gh` and the selected CLI interactively as the intended maintainer account. Then, from a trusted
 checkout of `main`:
 
 ```sh
@@ -42,12 +42,22 @@ python3 maintainer/install.py --repo OWNER/spare-cycles
 systemctl --user status spare-cycles-maintainer.timer
 ```
 
-The installer stores no GitHub token. It uses the existing `gh` credential and Claude subscription login. The
+The installer stores no GitHub token. It uses the existing `gh` credential and CLI login. The
 user timer starts two minutes after activation and then runs about every ten minutes. To stop it:
 
 ```sh
 systemctl --user disable --now spare-cycles-maintainer.timer
 ```
+
+For Codex, reinstall the unit after upgrading. The controller keeps its private temporary directories and
+read-only system and home mounts. It uses `systemd-run --user` and `/usr/bin/bwrap` to start each Codex CLI
+in a separate filesystem with a private process namespace. Only the job directory, the CLI's own login
+directory and an editing checkout are writable host mounts. The model's sandbox is narrower still.
+
+Before reading the queue, the service tests a disposable checkout with both permission profiles. Check
+`journalctl --user -u spare-cycles-maintainer.service` for `codex_preflight_ok` on the latest run. A failed
+probe stops that run before any item changes. Check the reported profile, CLI installation, bubblewrap
+and user namespace support before restarting the timer.
 
 State and `audit.jsonl` live under `~/.local/state/spare-cycles-maintainer/`. Exit code 20 means authentication
 is blocked; other nonzero exits are operational failures. The controller never retries inside one invocation.

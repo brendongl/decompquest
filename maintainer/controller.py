@@ -24,6 +24,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -123,6 +124,22 @@ class Controller:
         self.reset_daily_cap()
         maximum = int(self.config.get("max_agent_jobs_per_day", 6))
         return int(self.state.get("agent_jobs", 0)) + required <= maximum
+
+    @contextmanager
+    def count_attempt(self, counters: dict, key: str):
+        """Reserve before launch. An outage only refunds this item, never the daily job budget."""
+        previous = counters.get(key)
+        counters[key] = int(previous or 0) + 1
+        self.save()
+        try:
+            yield
+        except (agent.SandboxError, agent.UsageLimit):
+            if previous is None:
+                del counters[key]
+            else:
+                counters[key] = previous
+            self.save()
+            raise
 
     def owner(self) -> str:
         return str(self.config.get("github_login") or "")
@@ -277,12 +294,11 @@ class Controller:
                 "head_sha": sha,
                 "reviews": reviews,
             }, indent=2)
-            repairs[str(number)] = int(repairs.get(str(number), 0)) + 1
             # Stays pending until it is pushed or refused, so a timeout or empty quota does not strand the PR.
             self.state.setdefault("pending_repairs", {})[str(number)] = {"sha": sha, "reviews": reviews}
-            self.save()
             try:
-                result = agent.revise(checkout, context, trusted=trusted)
+                with self.count_attempt(repairs, str(number)):
+                    result = agent.revise(checkout, context, trusted=trusted)
             finally:
                 self.restore_git_metadata(checkout, metadata)
             modified = self.run(["git", "diff", "--name-only", "--no-renames"], cwd=checkout).splitlines()
@@ -332,9 +348,7 @@ class Controller:
         if int(attempts.get(key, 0)) >= maximum:
             self.labels(number, "human-review-required", "agent:failed")
             return True
-        attempts[key] = int(attempts.get(key, 0)) + 1
-        self.save()
-        with tempfile.TemporaryDirectory(prefix=f"sparecycles-triage-{number}-") as temporary:
+        with self.count_attempt(attempts, key), tempfile.TemporaryDirectory(prefix=f"sparecycles-triage-{number}-") as temporary:
             self.auth_preflight()
             self.agent_slot()
             result = agent.triage(Path(temporary), json.dumps(issue, indent=2))
@@ -408,9 +422,6 @@ class Controller:
             self.labels(number, "human-review-required", "agent:failed")
             self.comment_once(number, f"review-cap-{sha}", f"The confined review attempt cap ({maximum}) was reached for this revision.")
             return True
-        attempts[attempt_key] = int(attempts.get(attempt_key, 0)) + 1
-        self.save()
-
         context = json.dumps({
             **{key: pull.get(key) for key in ("number", "title", "body", "author", "url")},
             "base_sha": merge_meta.get("baseRefOid"),
@@ -418,7 +429,7 @@ class Controller:
             "changed_files": files,
         }, indent=2)
         reviews: list[dict[str, Any]] = []
-        with tempfile.TemporaryDirectory(prefix=f"sparecycles-pr-{number}-") as temporary:
+        with self.count_attempt(attempts, attempt_key), tempfile.TemporaryDirectory(prefix=f"sparecycles-pr-{number}-") as temporary:
             checkout = Path(temporary) / "repo"
             self.checkout_sha(sha, checkout)
             self.remove_git_metadata(checkout, keep_repository=False)
@@ -470,11 +481,9 @@ class Controller:
             self.labels(number, "human-review-required", "agent:failed")
             self.comment_once(number, "attempt-cap", f"The autonomous attempt cap ({maximum}) was reached. A human must decide the next step.")
             return True
-        attempts[key] = int(attempts.get(key, 0)) + 1
-        self.save()
         context = json.dumps(issue, indent=2)
         branch = f"agent/issue-{number}"
-        with tempfile.TemporaryDirectory(prefix=f"sparecycles-issue-{number}-") as temporary:
+        with self.count_attempt(attempts, key), tempfile.TemporaryDirectory(prefix=f"sparecycles-issue-{number}-") as temporary:
             root = Path(temporary)
             checkout = root / "repo"
             metadata_dir = root / "git-metadata"
@@ -620,13 +629,12 @@ def main() -> int:
                 return 0
             agent.ENGINE.update(name=str(config.get("engine", "claude")), model=str(config.get("model", "")))
             controller = Controller(config, dry_run=args.dry_run)
-            counted = json.dumps({key: controller.state.get(key, {}) for key in ("attempts", "repairs")})
             try:
+                agent.preflight()
+                if agent.ENGINE["name"] == "codex":
+                    controller.log("codex_preflight_ok", profiles=["read-only", "editing"])
                 controller.once()
             except agent.UsageLimit:
-                # Out of usage says nothing about the item: do not count the attempt against it.
-                controller.state.update(json.loads(counted))
-                controller.save()
                 controller.log("out_of_usage")
         return 0
     except AuthError as error:
