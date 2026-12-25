@@ -279,23 +279,39 @@ def identify(args):
     emit({"sha1": consoles.identify(data).read_game(data, data.name).info["sha1"]})
 
 
+def fragment(asm: str) -> bool:
+    """A piece of a function, not a whole one: no C makes it, so it is never handed out.
+
+    It restores the return address it never saved, or ends without leaving.
+    """
+    ops = [m.group(1).strip() for m in re.finditer(r"^\s*(?:/\*.*?\*/)?\s*((?:[a-z][\w.]*)(?:[ \t][^\n]*)?)$", asm or "", re.M)]
+    ops = [o for o in ops if not o.startswith(("glabel", "endlabel", "nop"))]
+    if not ops:
+        return True
+    restores = any(re.match(r"(ld|lw|lq)\s+\$31,.*\(\$29\)", o) for o in ops)
+    saves = any(re.match(r"(sd|sw|sq)\s+\$31,.*\(\$29\)", o) for o in ops)
+    leaves = any(re.match(r"(jr|j|b|syscall|eret)\b", o) for o in ops[-3:])
+    return (restores and not saves) or not leaves
+
+
 def pick(args):
     net = open_network(Path(args.home))
     proj = project(net, args.slug)
     skip = set(json.loads(Path(args.skip).read_text(encoding="utf-8")) if args.skip else [])
     keep = tracked(Path(args.home))
     rows = [r for r in net.store.all(
-        "SELECT name, vram, size, n_insns, best_score, abandons, unit FROM functions "
+        "SELECT name, vram, size, n_insns, best_score, abandons, unit, asm FROM functions "
         "WHERE project_id=? AND status='open' AND size>8", proj["id"]) if (r["vram"], r["name"]) in keep]
     # Small functions first, and among those of a similar size the closest saved attempt.
     rows = sorted(rows, key=lambda r: (r["abandons"] or 0, r["n_insns"] // 24,
                                        r["best_score"] if r["best_score"] is not None else 10**9, r["n_insns"]))
-    row = next((r for r in rows if r["name"] not in skip), None)
+    row = next((r for r in rows if r["name"] not in skip and not fragment(r["asm"])
+                and not misfiled(r["name"], r["unit"])), None)
     if row is None:
         emit({"name": ""})
         return
-    agent, _ = net.local_agent(AGENT)
-    with net.store.tx() as db:  # one worker: an old claim is only a leftover of an interrupted run
+    agent, _ = net.local_agent(args.agent or AGENT)
+    with net.store.tx() as db:  # each worker has one name, so an old claim is left over from an interrupted run
         db.execute("DELETE FROM claims WHERE agent_id=?", (agent.id,))
     brief = net.claim(agent, args.slug, row["name"])
     context = net._context(proj["id"], row["unit"])["header"]
@@ -315,13 +331,18 @@ def pick(args):
     emit({"name": row["name"], "vram": row["vram"], "size": row["size"], "unit": row["unit"] or ""})
 
 
+def misfiled(name: str, unit: str) -> bool:
+    """An overlay's function name sitting on other code: a match there would be filed under the wrong one."""
+    return name.startswith("ovl_") and not name.startswith(f"{unit}_")
+
+
 def judge(net, slug, name, source_path: Path) -> tuple[bool, float, str]:
     """(matched, percent, report) for one C file, judged without recording anything."""
     from decompnet import scoring
 
     fn = net._function(name, slug)
     proj = project(net, slug)
-    if name.startswith("ovl_") and not name.startswith(f"{fn['unit']}_"):
+    if misfiled(name, fn["unit"]):
         # The project's ovl_ names are that overlay's functions. A match of other code at the same address
         # would be filed under the wrong one.
         return False, 0.0, f"{name} names an overlay function, but here it points at other code. Nothing to do."
@@ -355,7 +376,7 @@ def check(args):
 def accept(args):
     """Record a verified match in the app's own database, so it is never handed out again."""
     net = open_network(Path(args.home))
-    agent, _ = net.local_agent(AGENT)
+    agent, _ = net.local_agent(args.agent or AGENT)
     with net.store.tx() as db:
         db.execute("DELETE FROM claims WHERE agent_id=?", (agent.id,))
     result = net.attempt(agent, args.name, Path(args.source).read_text(encoding="utf-8"), args.slug)
@@ -366,7 +387,7 @@ def accept(args):
 
 def give_up(args):
     net = open_network(Path(args.home))
-    agent, _ = net.local_agent(AGENT)
+    agent, _ = net.local_agent(args.agent or AGENT)
     fn = net._function(args.name, args.slug)
     with net.store.tx() as db:
         db.execute("DELETE FROM claims WHERE agent_id=?", (agent.id,))
@@ -407,17 +428,17 @@ def main():
     def command(name, run, *options):
         p = sub.add_parser(name)
         for option in options:
-            p.add_argument(option, required=option != "--skip")
+            p.add_argument(option, required=option not in ("--skip", "--agent"))
         p.set_defaults(run=run)
 
     command("identify", identify, "--game")
     command("sync", sync, "--home", "--slug", "--save")
     command("setup", setup, "--home", "--save", "--game")
-    command("pick", pick, "--home", "--slug", "--work", "--skip")
+    command("pick", pick, "--home", "--slug", "--work", "--skip", "--agent")
     command("try", check, "--home", "--slug", "--name", "--source")
     command("verify", check, "--home", "--slug", "--name", "--source")
-    command("accept", accept, "--home", "--slug", "--name", "--source")
-    command("give-up", give_up, "--home", "--slug", "--name")
+    command("accept", accept, "--home", "--slug", "--name", "--source", "--agent")
+    command("give-up", give_up, "--home", "--slug", "--name", "--agent")
     command("manifest", manifest, "--manifest", "--names", "--out", "--who")
     args = parser.parse_args()
     args.run(args)
