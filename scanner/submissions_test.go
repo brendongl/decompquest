@@ -303,7 +303,11 @@ func TestRenameAndTakenName(t *testing.T) {
 func TestCatalogueEntryKeepsWorking(t *testing.T) {
 	r := newRig(t, `[{"id":"my-quest","game":"Quest","console":"GameCube","repo":"team/quest-decomp","supported":true,"emoji":"X","color":"#123456"}]`)
 	r.change(map[string]*string{"tools/project.py": ptr("own")})
+	before := r.read("registry/projects.json") + r.read("registry/launch.json")
 	r.run("team/quest-decomp")
+	if after := r.read("registry/projects.json") + r.read("registry/launch.json"); after != before {
+		t.Fatal("waiting for the file rewrote the lists")
+	}
 	if p, _ := r.project(); p.ID != "my-quest" || !p.Supported || p.Pin != "" {
 		t.Fatalf("submitting alone changed the entry: %+v", p)
 	}

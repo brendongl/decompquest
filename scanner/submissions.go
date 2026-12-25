@@ -20,6 +20,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"strings"
 	"time"
@@ -192,11 +193,17 @@ func (l lister) run(ctx context.Context, names []string) error {
 		kept = append(kept, s)
 	}
 	subs.Projects = kept
+	was := append([]Project(nil), projects...)
 	projects = overlay(projects, subs.Projects)
 	if launch, err = launchRows(launch, subs.Projects); err != nil {
 		return err
 	}
 	list := encode(projects)
+	if reflect.DeepEqual(was, projects) { // only how it is written would change
+		if list, err = os.ReadFile(at("registry/projects.json")); err != nil {
+			return err
+		}
+	}
 	for path, b := range map[string][]byte{"registry/submissions.json": encode(subs), "registry/projects.json": list, "app/projects.json": list, "registry/launch.json": launch} {
 		if err := os.WriteFile(at(path), b, 0o644); err != nil {
 			return err
@@ -395,6 +402,12 @@ func launchRows(file []byte, subs []submission) ([]byte, error) {
 			continue // not read in this run: the line stays as it was
 		} else if at < 0 {
 			continue
+		}
+		if at >= 0 {
+			var now launchRow
+			if json.Unmarshal(in.Projects[at], &now) == nil && reflect.DeepEqual(now, row) {
+				continue
+			}
 		}
 		b, _ := json.Marshal(row)
 		if at < 0 {
