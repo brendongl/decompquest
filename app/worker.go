@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -61,20 +62,31 @@ type State struct {
 	ProjectCode   map[string]float64 `json:"projectCode"`
 }
 
+type LiveWorker struct {
+	PieceID string    `json:"pieceId"`
+	Mode    string    `json:"mode"`
+	Reason  string    `json:"reason"`
+	Since   time.Time `json:"since"`
+	Log     []string  `json:"log,omitempty"`
+}
+
 type Live struct {
-	BuildStage    string    `json:"buildStage,omitempty"`
-	BuildStarted  time.Time `json:"buildStarted,omitempty"`
-	BuildEstimate float64   `json:"buildEstimate,omitempty"`
-	Mode          string    `json:"mode"` // off | waiting | setup | working | verifying
-	Reason        string    `json:"reason"`
-	Project       string    `json:"project"`
-	PieceID       string    `json:"pieceId"`
-	Since         time.Time `json:"since"`
-	CPU           float64   `json:"cpu"`
-	RAMBytes      int64     `json:"ramBytes"`
-	DiskUsed      int64     `json:"diskUsed"`
-	DiskFree      int       `json:"diskFree"`
-	Log           []string  `json:"log"`
+	BuildStage    string        `json:"buildStage,omitempty"`
+	BuildStarted  time.Time     `json:"buildStarted,omitempty"`
+	BuildEstimate float64       `json:"buildEstimate,omitempty"`
+	Mode          string        `json:"mode"` // off | waiting | setup | working | verifying
+	Reason        string        `json:"reason"`
+	Project       string        `json:"project"`
+	PieceID       string        `json:"pieceId"`
+	Since         time.Time     `json:"since"`
+	CPU           float64       `json:"cpu"`
+	RAMBytes      int64         `json:"ramBytes"`
+	DiskUsed      int64         `json:"diskUsed"`
+	DiskFree      int           `json:"diskFree"`
+	Log           []string      `json:"log"`
+	PoolLog       []string      `json:"poolLog,omitempty"`
+	PoolSize      int           `json:"poolSize,omitempty"`
+	Workers       []*LiveWorker `json:"workers,omitempty"`
 }
 
 var (
@@ -83,6 +95,7 @@ var (
 	live      Live
 	shCtx     context.Context
 	shCancel  context.CancelFunc
+	aiCancel  context.CancelFunc
 	shiftWake = make(chan struct{}, 1)
 )
 
@@ -137,14 +150,82 @@ func setLive(mode, reason string) {
 func liveLog(s string) {
 	stMu.Lock()
 	defer stMu.Unlock()
+	liveLogLocked(s)
+}
+
+func liveLogLocked(s string) {
+	if live.PoolSize > 1 || len(live.Workers) > 1 {
+		live.PoolLog = appendLog(live.PoolLog, s)
+		return
+	}
+	if len(live.Workers) == 1 {
+		w := live.Workers[0]
+		w.Log = appendLog(w.Log, s)
+		return
+	}
+	live.Log = appendLog(live.Log, s)
+}
+
+func appendLog(lines []string, s string) []string {
 	for _, ln := range strings.Split(strings.TrimSpace(s), "\n") {
 		if ln = strings.TrimSpace(ln); ln != "" {
-			live.Log = append(live.Log, ln)
+			lines = append(lines, ln)
 		}
 	}
-	if len(live.Log) > 60 {
-		live.Log = live.Log[len(live.Log)-60:]
+	if len(lines) > 60 {
+		lines = lines[len(lines)-60:]
 	}
+	return lines
+}
+
+func startWorkerLocked(pc *Piece) *LiveWorker {
+	w := &LiveWorker{PieceID: pc.ID, Mode: "working", Reason: "AI is working on: " + pc.Title, Since: time.Now()}
+	live.Workers = append(live.Workers, w)
+	return w
+}
+
+func (w *LiveWorker) setStatus(mode, reason string) {
+	stMu.Lock()
+	defer stMu.Unlock()
+	w.Mode, w.Reason, w.Since = mode, reason, time.Now()
+}
+
+func (w *LiveWorker) log(s string) {
+	stMu.Lock()
+	defer stMu.Unlock()
+	w.Log = appendLog(w.Log, s)
+}
+
+// Keep the pool's waiting state separate from the attempts still running.
+// The oldest active attempt supplies the legacy single-piece fields.
+func liveSnapshotLocked(includeLogs bool) Live {
+	lv := live
+	copyLog := func(lines []string) []string {
+		if !includeLogs {
+			return nil
+		}
+		return slices.Clone(lines)
+	}
+	lv.PoolLog = copyLog(live.PoolLog)
+	if len(live.Workers) == 0 {
+		lv.Log = copyLog(live.Log)
+		return lv
+	}
+	lv.Workers = make([]*LiveWorker, len(live.Workers))
+	for i, worker := range live.Workers {
+		w := *worker
+		w.Log = copyLog(worker.Log)
+		lv.Workers[i] = &w
+	}
+	first := lv.Workers[0]
+	lv.PieceID, lv.Log = first.PieceID, first.Log
+	if lv.Mode != "off" {
+		lv.Mode, lv.Reason, lv.Since = first.Mode, first.Reason, first.Since
+		if n := len(lv.Workers); n > 1 {
+			lv.Mode, lv.Reason = "working", fmt.Sprintf("Working on %d functions", n)
+		}
+	}
+	return lv
 }
 
 // ---------- shift control ----------
@@ -157,6 +238,7 @@ func startShift(hours float64) {
 	withConfig(func(c *Config) { c.ShiftActive = true; c.ShiftHours = hours })
 	withState(func() {
 		st.EmptySessions = 0
+		live.PoolLog = nil
 		st.ShiftStart = time.Now()
 		st.ShiftEnd = time.Time{}
 		if hours > 0 {
@@ -194,6 +276,31 @@ func scheduler() {
 	}
 }
 
+// Scheduling and running sessions must honor the same provider and reset window.
+func usageReasonLocked(c Config) string {
+	if (st.LimitProvider == "" || st.LimitProvider == c.Provider) && time.Now().Before(st.LimitUntil) {
+		return "Out of AI usage until " + st.LimitUntil.Format("Mon 15:04")
+	}
+	if c.Provider != "api" && (st.UsageProvider == "" || st.UsageProvider == c.Provider) &&
+		st.WeeklyPct >= 0 && st.WeeklyPct >= float64(100-c.ReservePct) && (st.ResetAt.IsZero() || time.Now().Before(st.ResetAt)) {
+		return fmt.Sprintf("Keeping your last %d%% for you until the weekly reset", c.ReservePct)
+	}
+	return ""
+}
+
+// Stop dispatch and outstanding AI sessions immediately, without discarding
+// the completed session's candidate before local verification.
+func checkPoolUsageLocked() {
+	if aiCancel == nil {
+		return
+	}
+	if reason := usageReasonLocked(getConfig()); reason != "" {
+		liveLogLocked("Stopping: " + reason)
+		aiCancel()
+		aiCancel = nil
+	}
+}
+
 // canWork decides whether the AI may run right now. Returns "" when OK, else a plain reason.
 func canWork() string {
 	c := getConfig()
@@ -207,23 +314,14 @@ func canWork() string {
 		return "Set a positive weekly spending cap in Settings before starting API work"
 	}
 	stMu.Lock()
-	end, limit, wk, reset, spend := st.ShiftEnd, st.LimitUntil, st.WeeklyPct, st.ResetAt, st.SpendWeek
-	if st.UsageProvider != "" && st.UsageProvider != c.Provider {
-		wk = -1
-	}
-	if st.LimitProvider != "" && st.LimitProvider != c.Provider {
-		limit = time.Time{}
-	}
+	end, spend, usage := st.ShiftEnd, st.SpendWeek, usageReasonLocked(c)
 	stMu.Unlock()
 	if !end.IsZero() && time.Now().After(end) {
 		go stopShift("Shift timer finished")
 		return "Shift timer finished"
 	}
-	if time.Now().Before(limit) {
-		return "Out of AI usage until " + limit.Format("Mon 15:04")
-	}
-	if c.Provider != "api" && wk >= 0 && wk >= float64(100-c.ReservePct) && (reset.IsZero() || time.Now().Before(reset)) {
-		return fmt.Sprintf("Keeping your last %d%% for you until the weekly reset", c.ReservePct)
+	if usage != "" {
+		return usage
 	}
 	if c.Provider == "api" && c.MoneyCap > 0 && spend >= c.MoneyCap {
 		return fmt.Sprintf("Spent this week's $%.2f cap", c.MoneyCap)
@@ -237,10 +335,19 @@ func canWork() string {
 	return ""
 }
 
-// stopReason re-checks, while an attempt is running, the limits that must interrupt it right away.
-// Computer/AI activity is not a gate: the user controls Start and Pause.
+// Recheck AI eligibility after a long build, before starting the session.
 func stopReason() string {
 	c := getConfig()
+	if reason := shiftStopReason(c); reason != "" {
+		return reason
+	}
+	stMu.Lock()
+	defer stMu.Unlock()
+	return usageReasonLocked(c)
+}
+
+// These limits also interrupt local verification and saving.
+func shiftStopReason(c Config) string {
 	if !c.ShiftActive {
 		return "Shift is off"
 	}
@@ -261,6 +368,18 @@ func stopReason() string {
 		return "Drive almost full, paused"
 	}
 	return ""
+}
+
+func watchdogCheck(cancel context.CancelFunc) bool {
+	if reason := shiftStopReason(getConfig()); reason != "" {
+		liveLog("Stopping: " + reason)
+		cancel()
+		return true
+	}
+	stMu.Lock()
+	checkPoolUsageLocked()
+	stMu.Unlock()
+	return false
 }
 
 func tick() {
@@ -311,9 +430,7 @@ func tick() {
 			case <-ctx.Done():
 				return
 			case <-time.After(15 * time.Second):
-				if r := stopReason(); r != "" {
-					liveLog("Stopping: " + r)
-					cancel()
+				if watchdogCheck(cancel) {
 					return
 				}
 			}
@@ -338,7 +455,18 @@ func tick() {
 func finishPiece(pc *Piece, status string, match float64, note string) {
 	withState(func() {
 		pc.Status, pc.Match, pc.Note, pc.Updated = status, match, note, time.Now()
-		live.PieceID = ""
+		if live.PieceID == pc.ID {
+			live.PieceID = ""
+		}
+		for i, w := range live.Workers {
+			if w.PieceID == pc.ID {
+				live.Workers = slices.Delete(live.Workers, i, i+1)
+				if len(live.Workers) == 0 {
+					live.Log = w.Log
+				}
+				break
+			}
+		}
 	})
 }
 

@@ -19,6 +19,9 @@ func validateConfigPatch(patch map[string]json.RawMessage) error {
 	if _, ok := patch["diskGB"]; ok && (typed.DiskGB < 5 || typed.DiskGB > 1000000) {
 		return errors.New("Set a work-folder disk limit between 5 and 1,000,000 GB. Nothing was changed.")
 	}
+	if _, ok := patch["workers"]; ok && (typed.Workers < 1 || typed.Workers > maxWorkers) {
+		return errors.New("Choose between 1 and 16 workers. Nothing was changed.")
+	}
 	return nil
 }
 

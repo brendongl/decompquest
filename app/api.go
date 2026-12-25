@@ -216,6 +216,10 @@ func newMux() http.Handler {
 			httpErr(w, 409, "Wait for the update, active work or file checks to finish before changing the work folder. Nothing was changed.")
 			return
 		}
+		stMu.Lock()
+		poolRunning := live.PoolSize > 0
+		stMu.Unlock()
+		providerBlocked := false
 		withConfig(func(c *Config) {
 			b, _ := json.Marshal(c)
 			var cur map[string]json.RawMessage
@@ -226,6 +230,10 @@ func newMux() http.Handler {
 			nb, _ := json.Marshal(cur)
 			var nc Config
 			if json.Unmarshal(nb, &nc) == nil {
+				if nc.Provider != c.Provider && (c.ShiftActive || poolRunning) {
+					providerBlocked = true
+					return
+				}
 				nc.IdleMinutes = 0 // legacy clients cannot re-enable idle gating
 				nc.TimeFormat = normalizeTimeFormat(nc.TimeFormat)
 				nc.CPUPct = clamp(nc.CPUPct, 5, 100)
@@ -238,6 +246,15 @@ func newMux() http.Handler {
 				*c = nc
 			}
 		})
+		if providerBlocked {
+			httpErr(w, 409, "Changing AI providers during work could exceed your spending cap. Nothing was changed. Pause the shift and wait for all workers to stop, then try again.")
+			return
+		}
+		if poolRunning {
+			stMu.Lock()
+			checkPoolUsageLocked()
+			stMu.Unlock()
+		}
 		if autoStart != nil {
 			_ = setAutoStart(*autoStart)
 		}
@@ -498,13 +515,13 @@ type ProjectView struct {
 
 func buildState(r *http.Request) map[string]any {
 	c := getConfig()
+	control := canControl(r)
 	stMu.Lock()
 	pieces := make([]Piece, 0, len(st.Pieces))
 	for i := len(st.Pieces) - 1; i >= 0; i-- {
 		pieces = append(pieces, *st.Pieces[i])
 	}
-	lv := live
-	lv.Log = append([]string(nil), live.Log...)
+	lv := liveSnapshotLocked(control)
 	wk, reset, spend, shiftEnd, shiftStart := st.WeeklyPct, st.ResetAt, st.SpendWeek, st.ShiftEnd, st.ShiftStart
 	usageAt, usageProvider := st.UsageAt, st.UsageProvider
 	if usageProvider != c.Provider {
@@ -576,12 +593,12 @@ func buildState(r *http.Request) map[string]any {
 		"community":      cm,
 		"handInDisabled": disableHandIn,
 		"preview":        previewBuild == "true",
-		"canControl":     canControl(r),
+		"canControl":     control,
 		"canConfigure":   canConfigure(r),
 		"isRemote":       isRemote(r),
 		"version":        version,
 	}
-	if canControl(r) {
+	if control {
 		out["remote"].(map[string]any)["fullLink"] = fullLink(c)
 	} else {
 		// view-only visitors see progress, not the folder, account names or the AI's raw activity
@@ -589,8 +606,6 @@ func buildState(r *http.Request) map[string]any {
 		pc.WorkDir, pc.GitHubUser, pc.APIKey, pc.APIBase, pc.RelayURL, pc.LinkCode, pc.InstallID = "", "", "", "", "", "", ""
 		pc.Projects = nil
 		out["config"] = pc
-		lv.Log = nil
-		out["live"] = lv
 		delete(out, "machine")
 		out["machine"] = map[string]any{"cpuPct": 0.0, "cpuLimit": 0, "ramBytes": 0, "ramLimit": 0, "diskUsedGB": 0.0, "diskLimitGB": 0, "diskFreeGB": 0, "method": ""}
 	}

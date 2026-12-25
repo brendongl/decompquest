@@ -412,11 +412,12 @@ func ddSource(work string) ([]byte, error) {
 	return readOrdinary(filepath.Join(work, "attempt.c"), 200<<10)
 }
 
-func ddAttempt(ctx context.Context, p Project, s ddState, t ddTarget, slot int) (err error) {
+func ddAttempt(ctx, aiCtx context.Context, p Project, s ddState, t ddTarget, slot int) (err error) {
 	name, size, segment, work := t.Name, t.Size, t.Unit, ddWorkDir(p.ID, slot)
 	key := p.ID + "|" + name + "|" + name
 	piece := &Piece{ID: randCode(8), Project: p.ID, Unit: name, Source: "src/" + name + ".c", Function: name, Pretty: name,
 		Title: friendlyName(name), Emoji: "🧩", Size: size, Status: "working", Started: time.Now(), Updated: time.Now()}
+	var worker *LiveWorker
 	withState(func() {
 		if total := st.ProjectCode[p.ID]; total > 0 {
 			piece.GainPct = float64(size) * 100 / total
@@ -435,7 +436,7 @@ func ddAttempt(ctx context.Context, p Project, s ddState, t ddTarget, slot int) 
 		if !reused {
 			st.Pieces = append(st.Pieces, piece)
 		}
-		live.PieceID, live.Log = piece.ID, nil
+		worker = startWorkerLocked(piece)
 	})
 	defer func() { // however this ends, the function must not stay marked as being worked on
 		stMu.Lock()
@@ -458,18 +459,19 @@ func ddAttempt(ctx context.Context, p Project, s ddState, t ddTarget, slot int) 
 	stMu.Unlock()
 	model, why := chooseModel(c, size, piece.Attempts, used)
 	withState(func() { piece.Model, piece.ModelReason = model, why })
-	setLive("working", "AI is working on: "+piece.Title)
-	serve, stopServing := context.WithCancel(ctx)
+	serve, stopServing := context.WithCancel(aiCtx)
 	served := make(chan struct{})
 	go func() { defer close(served); ddServeChecks(serve, p, s.Slug, name, slot) }()
-	onLine := func(ln string) { liveLog(summarizeEvent(ln)) }
+	onLine := func(ln string) { worker.log(summarizeEvent(ln)) }
 	session := func(effort, note string) RunResult {
 		if c.Provider == "codex" {
-			return runCodexConfined(ctx, work, ddPrompt(p, name, check)+note, model, effort, scDir(p.ID), onLine)
+			return runCodexConfined(aiCtx, work, ddPrompt(p, name, check)+note, model, effort, scDir(p.ID), onLine)
 		}
-		return runAI(ctx, work, ddPrompt(p, name, check)+note, check, model, c.Provider, onLine)
+		return runAI(aiCtx, work, ddPrompt(p, name, check)+note, check, model, c.Provider, onLine)
 	}
 	res := session("high", "")
+	// A successful exit can race a quota stop. Keep its candidate for verification.
+	interrupted := aiCtx.Err() != nil && res.Err != nil
 	defer func() { stopServing(); <-served }()
 	noteUsage(c, piece, res)
 	if b, err := readSmall(filepath.Join(work, "title.txt")); err == nil {
@@ -478,7 +480,7 @@ func ddAttempt(ctx context.Context, p Project, s ddState, t ddTarget, slot int) 
 			withState(func() { piece.Emoji, piece.Title = parts[0], parts[1] })
 		}
 	}
-	if ctx.Err() != nil || res.LimitHit {
+	if ctx.Err() != nil || interrupted || res.LimitHit {
 		note := "Paused before it finished"
 		if res.LimitHit {
 			note = "Ran out of AI usage mid-way; will retry"
@@ -494,7 +496,7 @@ func ddAttempt(ctx context.Context, p Project, s ddState, t ddTarget, slot int) 
 		return fmt.Errorf("the AI session failed. Check sign-in and model access in Settings: %s", tail(res.Text, 200))
 	}
 
-	setLive("verifying", "Double-checking the AI's work")
+	worker.setStatus("verifying", "Double-checking the AI's work")
 	source, err := ddSource(work)
 	if err != nil || len(strings.TrimSpace(string(source))) == 0 {
 		finishPiece(piece, "tricky", 0, "The AI didn't change anything")
@@ -526,10 +528,11 @@ func ddAttempt(ctx context.Context, p Project, s ddState, t ddTarget, slot int) 
 		return err
 	}
 	// Close but not there: one more session with more thought, keeping whichever file scores higher.
-	if c.Provider == "codex" && !v.Matched && v.Percent >= ddNearMiss && ctx.Err() == nil && canWork() == "" {
-		setLive("working", "AI is taking a second, harder look at: "+piece.Title)
+	if c.Provider == "codex" && !v.Matched && v.Percent >= ddNearMiss && aiCtx.Err() == nil && canWork() == "" {
+		worker.setStatus("working", "AI is taking a second, harder look at: "+piece.Title)
 		second := session("xhigh", fmt.Sprintf("\nAn earlier worker got this to %s; attempt.c holds that file. Keep a copy, work out why the remaining instructions differ, and improve on it.\n", pctText(v.Percent)))
 		noteUsage(c, piece, second)
+		worker.setStatus("verifying", "Double-checking the AI's work")
 		if better, err := ddSource(work); err == nil && second.Err == nil && !bytes.Equal(better, source) {
 			first := v
 			if err := os.WriteFile(stage, better, 0644); err != nil {

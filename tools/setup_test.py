@@ -221,6 +221,82 @@ def main():
                         assert 'Leftover used for games' not in page.locator('#app').inner_text()
                         page.evaluate("async () => { await setCfg({provider:'claude', claudeModel:'auto'}); }")
                         print(f"PASS {width}px: model settings, invalid-name rejection, clear outcomes and account quota labels")
+                        # Supply only the project type. Save, refresh and storage use the real app.
+                        def selected_save(route):
+                            response = route.fetch()
+                            state = response.json()
+                            next(game for game in state["projects"] if game["selected"])["template"] = "decompdecomp"
+                            route.fulfill(response=response, json=state)
+
+                        page.route("**/api/state", selected_save)
+                        page.reload(wait_until="networkidle")
+                        settings = page.locator('[data-act="settings"]:visible')
+                        settings.click()
+                        workers = page.get_by_label("Workers", exact=True)
+                        save = page.locator('[data-act="savesettings"]')
+                        previous = page.evaluate("S.config.workers")
+                        page.evaluate("""() => {
+                            window.invalidWorkers = [];
+                            document.addEventListener('invalid', e => {
+                                if (e.target.id === 's_workers') invalidWorkers.push(e.target.value);
+                            }, true);
+                        }""")
+                        for invalid in ["0", "1.5", "17", ""]:
+                            workers.fill(invalid)
+                            save.click()
+                            assert workers.is_visible() and not workers.evaluate("e => e.validity.valid")
+                        assert page.evaluate("invalidWorkers") == ["0", "1.5", "17", ""]
+                        assert json.loads((data / "config.json").read_text())["workers"] == previous
+                        count = 16 if previous != 16 else 3
+                        workers.fill(str(count))
+                        with page.expect_response("**/api/config") as saved:
+                            save.click()
+                        assert saved.value.ok and saved.value.request.post_data_json["workers"] == count
+                        workers.wait_for(state="detached")
+                        page.reload(wait_until="networkidle")
+                        assert page.evaluate("S.config.workers") == count
+                        assert json.loads((data / "config.json").read_text())["workers"] == count
+                        settings.click()
+                        assert workers.input_value() == str(count)
+                        page.locator('button[data-act="closemodal"]').click()
+                        page.unroute("**/api/state", selected_save)
+                        print(f"PASS {width}px: Workers rejects invalid input and survives Save and reload")
+                        # Synthetic active pieces exercise both layouts without starting an AI session.
+                        result = page.evaluate("""() => {
+                            const saved = S, root = document.createElement('div');
+                            const pieces = Array.from({length:16}, (_, i) => ({
+                                id:String(i), title:'Piece '+i, function:'fn_'+i, status:'working', match:0, gainPct:0
+                            }));
+                            const workers = pieces.map(p => ({pieceId:p.id, mode:'working', log:['<test>'+p.id]}));
+                            workers[0].mode = 'verifying';
+                            S = {...S, shift:{active:true}, pieces:pieces.slice().reverse(),
+                                 live:{mode:'working', reason:'Working on 16 functions', workers, pieceId:'0'},
+                                 projects:[{selected:true, template:'dtk'}]};
+                            const hidden = !settingsModal().includes('id="s_workers"');
+                            S.projects[0].template = 'decompdecomp';
+                            root.innerHTML = settingsModal();
+                            const input = root.querySelector('#s_workers');
+                            const bounds = [0, 1, 1.5, 16, 17].map(n => { input.value = n; return input.validity.valid; });
+                            root.innerHTML = dashboard();
+                            const cards = root.querySelectorAll(innerWidth > 760 ? '.d .loglines' : '.m .loglines');
+                            const functions = Array.from(cards, log => log.closest('.card').querySelector('.mono').textContent);
+                            const paired = Array.from(cards).every(log => {
+                                const card = log.closest('.card'), id = log.textContent.slice(6);
+                                return !log.children.length && card.querySelector('.mono').textContent === 'fn_'+id
+                                    && (id !== '0' || card.textContent.includes('Verifying'));
+                            });
+                            S.live.poolLog = ['Stopping: <test>'];
+                            root.innerHTML = dashboard();
+                            const shared = root.querySelector(innerWidth > 760 ? '.d .loglines' : '.m .loglines');
+                            const escaped = !shared.children.length && shared.textContent === 'Stopping: <test>';
+                            S.live.workers = workers.slice(0, 1);
+                            const single = liveInfo().title;
+                            S = saved;
+                            return {hidden, bounds, paired, count:cards.length, functions:functions.sort(), single, escaped};
+                        }""")
+                        assert result == dict(hidden=True, bounds=[False, True, False, True, False],
+                                              functions=sorted(f"fn_{i}" for i in range(16)),
+                                              paired=True, count=16, single="Piece 0", escaped=True), result
                         assert not errors, errors
                         page.close()
                 finally:
