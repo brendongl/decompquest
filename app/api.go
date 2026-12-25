@@ -208,9 +208,14 @@ func newMux() http.Handler {
 		updateMu.Lock()
 		defer updateMu.Unlock()
 		changingWork := false
-		if raw, ok := patch["workDir"]; ok {
-			var requested string
-			changingWork = json.Unmarshal(raw, &requested) != nil || requested != getConfig().WorkDir
+		for key, raw := range patch {
+			// Config decoding also accepts case-insensitive field names.
+			if strings.EqualFold(key, "workDir") {
+				var requested string
+				if json.Unmarshal(raw, &requested) != nil || requested != getConfig().WorkDir {
+					changingWork = true
+				}
+			}
 		}
 		if updateState.Installing || (changingWork && updateActivities > 0) {
 			httpErr(w, 409, "Wait for the update, active work or file checks to finish before changing the work folder. Nothing was changed.")

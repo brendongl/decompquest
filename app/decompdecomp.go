@@ -8,9 +8,12 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"io"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -23,8 +26,9 @@ import (
 )
 
 const (
-	ddNearMiss = 90.0 // percent from which a second, harder session is worth its cost
-	ddTemplate = "decompdecomp"
+	ddSourceLimit = 200 << 10
+	ddNearMiss    = 90.0 // percent from which a second, harder session is worth its cost
+	ddTemplate    = "decompdecomp"
 	// The revision the save's own verifier pins. Changing it needs an application release.
 	ddRevision = "4edd17e11987ba2ac03ebdd6b226cc8b799b081b"
 	ddBatch    = 10 // matches per hand-in: these maintainers merge big batches, not a stream of small ones
@@ -39,6 +43,7 @@ var ddRepos = map[string]string{
 }
 
 var ddName = regexp.MustCompile(`^[A-Za-z0-9_$.]{1,200}$`)
+var ddCommit = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
 func isDD(p Project) bool { return p.Template == ddTemplate }
 
@@ -77,6 +82,8 @@ func ddStatePath(id string) string  { return filepath.Join(projDir(id), "decompd
 type ddState struct {
 	Slug   string `json:"slug"`
 	Commit string `json:"commit"`
+	// Older syncs recorded the commit without updating compilers or symbol names.
+	InputsSynced bool `json:"inputsSynced"`
 }
 
 func ddLoadState(id string) ddState {
@@ -201,28 +208,54 @@ func ddRecordTotals(p Project, t ddTotals) {
 	})
 }
 
-// ddHeaders lists the shared headers the save says it is compiled with.
-func ddHeaders(p Project) []string {
-	var m struct {
-		Headers map[string]string `json:"headers"`
+// Count mappings as they are decoded, including repeated units and shared filenames.
+type ddHeaderList []string
+
+func (names *ddHeaderList) UnmarshalJSON(data []byte) error {
+	d := json.NewDecoder(bytes.NewReader(data))
+	start, err := d.Token()
+	if err != nil || start != json.Delim('{') {
+		return fmt.Errorf("the project's header list is invalid")
 	}
-	b, _ := os.ReadFile(filepath.Join(baseDir(p.ID), "decompdecomp.json"))
-	_ = json.Unmarshal(b, &m)
-	var names []string
-	for _, name := range m.Headers {
-		if ddName.MatchString(name) && !strings.Contains(name, "..") {
-			names = append(names, name)
+	for d.More() {
+		if len(*names) >= 128 {
+			return fmt.Errorf("the project's header list cannot be checked safely")
 		}
+		if _, err := d.Token(); err != nil {
+			return err
+		}
+		var name string
+		if err := d.Decode(&name); err != nil || !ddName.MatchString(name) || strings.Contains(name, "..") || name == "." {
+			return fmt.Errorf("the project's header list cannot be checked safely")
+		}
+		*names = append(*names, name)
 	}
-	return names
+	_, err = d.Token()
+	return err
+}
+
+func ddHeaders(b []byte) (ddHeaderList, error) {
+	var m struct {
+		Headers ddHeaderList `json:"headers"`
+	}
+	err := json.Unmarshal(b, &m)
+	return m.Headers, err
 }
 
 // ddRestoreHeaders puts back a shared header that the project's latest commit lost. Without it nothing
 // compiles the way the project compiles it. The last version in the project's own history is used, and
 // it is included in the next hand-in, which says so.
 func ddRestoreHeaders(p Project, commit string) (bool, error) {
+	b, err := os.ReadFile(filepath.Join(baseDir(p.ID), "decompdecomp.json"))
+	if err != nil {
+		return false, err
+	}
+	headers, err := ddHeaders(b)
+	if err != nil {
+		return false, err
+	}
 	restored := false
-	for _, name := range ddHeaders(p) {
+	for _, name := range headers {
 		path := filepath.Join(baseDir(p.ID), "include", name)
 		if fileExists(path) {
 			continue
@@ -254,11 +287,13 @@ func ddRestoreHeaders(p Project, commit string) (bool, error) {
 	return restored, nil
 }
 
-// ddPrepare downloads the latest save and imports it once. Later upstream changes only update
-// which functions are already done, so the disc is not needed again.
+// Refresh the import between pools, never while a batch is using its symbol table.
 func ddPrepare(ctx context.Context, p Project) (ddState, error) {
+	handMu.Lock()
+	defer handMu.Unlock()
 	s := ddLoadState(p.ID)
-	if !fileExists(manifestPath(p.ID)) || !fileExists(filepath.Join(baseDir(p.ID), "decompdecomp.json")) {
+	refetch := !fileExists(manifestPath(p.ID)) || !fileExists(filepath.Join(baseDir(p.ID), "decompdecomp.json"))
+	if refetch {
 		setLive("setup", "Downloading "+p.Game)
 		if _, err := fetchProject(ctx, p); err != nil {
 			return s, err
@@ -269,9 +304,11 @@ func ddPrepare(ctx context.Context, p Project) (ddState, error) {
 	if err != nil {
 		return s, err
 	}
-	if s.Slug != "" && s.Commit == commit && !restored {
+	if s.Slug != "" && s.InputsSynced && s.Commit == commit && !restored && !refetch {
 		return s, nil
 	}
+	// Restoring a header can change the judge's inputs even at the same commit.
+	delete(ddVerifications, p.ID)
 	var res struct {
 		Slug string `json:"slug"`
 		ddTotals
@@ -290,12 +327,26 @@ func ddPrepare(ctx context.Context, p Project) (ddState, error) {
 		}
 	} else {
 		setLive("setup", "Catching up with the project's latest work")
-		err = ddRun(ctx, p, &res, "sync", "--home", ddHome(p.ID), "--slug", s.Slug, "--save", baseDir(p.ID))
+		rejected := []string{}
+		stMu.Lock()
+		for _, pc := range st.Pieces {
+			if pc.Project == p.ID && pc.Status == "tricky" {
+				rejected = append(rejected, pc.Function)
+			}
+		}
+		stMu.Unlock()
+		reopen := filepath.Join(scDir(p.ID), "reopen.json")
+		b, _ := json.Marshal(rejected)
+		if err := writeFileAtomic(reopen, b); err != nil {
+			return s, err
+		}
+		err = ddRun(ctx, p, &res, "sync", "--home", ddHome(p.ID), "--slug", s.Slug, "--save", baseDir(p.ID),
+			"--sha1", p.SHA1, "--reopen", reopen)
 	}
 	if err != nil {
 		return s, err
 	}
-	s.Commit = commit
+	s.Commit, s.InputsSynced = commit, true
 	ddRecordTotals(p, res.ddTotals)
 	b, _ := json.Marshal(s)
 	return s, writeFileAtomic(ddStatePath(p.ID), b)
@@ -409,7 +460,7 @@ func readSmall(path string) ([]byte, error) { return readOrdinary(path, 400) }
 
 // ddSource reads the AI's file.
 func ddSource(work string) ([]byte, error) {
-	return readOrdinary(filepath.Join(work, "attempt.c"), 200<<10)
+	return readOrdinary(filepath.Join(work, "attempt.c"), ddSourceLimit)
 }
 
 func ddAttempt(ctx context.Context, p Project, s ddState, t ddTarget, slot int) (err error) {
@@ -430,7 +481,7 @@ func ddAttempt(ctx context.Context, p Project, s ddState, t ddTarget, slot int) 
 				break
 			}
 		}
-		piece.Attempts, piece.Segment = st.Tried[key], segment
+		piece.Attempts, piece.Segment, piece.Size = st.Tried[key], segment, size
 		piece.Improved, piece.RetryRequested = false, false
 		if !reused {
 			st.Pieces = append(st.Pieces, piece)
@@ -585,14 +636,212 @@ func ddOverlayNote(pieces []*Piece) string {
 	return "\n\n**Note on overlay functions:** " + strings.Join(names, ", ") + " are in the `ovl_ntgui2` overlay, which loads at the same addresses as the main program. `tools/verify_functions.py` compares names without an `ovl_` prefix against the main program's bytes, so it reports these as mismatches. They match the overlay's bytes, which is what decompdecomp compares."
 }
 
-// ddSubmission builds the pull request on the project's newest code: the matched files, the removed
-// attempts and decompdecomp.json with those functions credited. Every file is compiled and compared
-// again here before it leaves this computer.
-func ddSubmission(ctx context.Context, p Project, ready []*Piece) (ghpr.Submission, []*Piece, error) {
-	var sub ghpr.Submission
-	if err := ddTools(ctx, p); err != nil {
-		return sub, nil, err
+// Only successful hand-in checks are kept, in memory under handMu. Keep one hash per
+// function for the current upstream head and local import of each project.
+type ddVerificationCache struct {
+	head, home, repo string
+	state            ddState
+	hashes           map[string][sha256.Size]byte
+}
+
+var ddVerifications = map[string]ddVerificationCache{}
+
+func ddSnapshot(id string, pieces []*Piece) (map[*Piece]string, map[string]bool, error) {
+	acceptedMu.Lock()
+	defer acceptedMu.Unlock()
+	sources := make(map[*Piece]string, len(pieces))
+	for _, pc := range pieces {
+		data, err := readOrdinary(filepath.Join(acceptedDir(id), filepath.FromSlash(pc.Source)), ddSourceLimit)
+		if err != nil {
+			return nil, nil, err
+		}
+		sources[pc] = string(data)
 	}
+	return sources, readDeleted(id), nil
+}
+
+// Compile a private copy of the exact bytes hashed and included in the submission.
+func ddVerifyCopy(dir, name, source string, verify func(name, path string) (bool, error)) (matched bool, err error) {
+	f, err := os.CreateTemp(dir, ".hand-in-*.c")
+	if err != nil {
+		return false, err
+	}
+	defer func() {
+		if removeErr := os.Remove(f.Name()); err == nil {
+			err = removeErr
+		}
+	}()
+	_, err = f.WriteString(source)
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return false, err
+	}
+	return verify(name, f.Name())
+}
+
+func ddVerifyBatch(p Project, s ddState, head string, pieces []*Piece, budget int64, verify func(name, path string) (bool, error)) (map[*Piece]string, map[string]bool, error) {
+	sources, deleted, err := ddSnapshot(p.ID, pieces)
+	if err != nil {
+		return nil, nil, err
+	}
+	cache := ddVerifications[p.ID]
+	if cache.head != head || cache.home != ddHome(p.ID) || cache.repo != p.Repo || cache.state != s {
+		cache = ddVerificationCache{
+			head: head, home: ddHome(p.ID), repo: p.Repo, state: s,
+			hashes: make(map[string][sha256.Size]byte),
+		}
+		ddVerifications[p.ID] = cache
+	}
+	for _, pc := range pieces {
+		hash := sha256.Sum256([]byte(sources[pc]))
+		if prior, ok := cache.hashes[pc.Function]; ok && prior == hash {
+			continue
+		}
+		delete(cache.hashes, pc.Function)
+		if int64(len(sources[pc])) > budget {
+			return nil, nil, fmt.Errorf("the verification copy exceeds your disk limit. Nothing was sent. Free space and try again")
+		}
+		matched, err := ddVerifyCopy(projDir(p.ID), pc.Function, sources[pc], verify)
+		if err != nil {
+			return nil, nil, err
+		}
+		if !matched {
+			if err := ddRequestRefresh(p.ID); err != nil {
+				return nil, nil, err
+			}
+			withState(func() {
+				pc.Status, pc.Note, pc.Updated = "tricky", "No longer matches the project's latest code. Not sent. Start a new shift to refresh and retry.", time.Now()
+			})
+			delete(sources, pc)
+			continue
+		}
+		cache.hashes[pc.Function] = hash
+	}
+	return sources, deleted, nil
+}
+
+// Invalidate the download marker, leaving the active pool's files and database intact.
+func ddRequestRefresh(id string) error {
+	if err := os.Remove(manifestPath(id)); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return nil
+}
+
+// Stage only the pinned manifest and its headers. Workers keep using their own
+// import. A restored header must be checked and sent from the same historical copy.
+func ddStageSave(ctx context.Context, p Project, head, save string, files map[string]*string, budget int64) (string, error) {
+	fetch := func(ref, path string) ([]byte, error) {
+		req, err := http.NewRequestWithContext(ctx, "GET", "https://raw.githubusercontent.com/"+p.Repo+"/"+ref+"/"+path, nil)
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("User-Agent", "SpareCycles")
+		resp, err := httpc.Do(req)
+		if err != nil {
+			return nil, err
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			return nil, fmt.Errorf("could not check %s: %s", path, resp.Status)
+		}
+		data, err := io.ReadAll(io.LimitReader(resp.Body, budget+1))
+		if err != nil {
+			return nil, err
+		}
+		budget -= int64(len(data))
+		if budget < 0 {
+			return nil, fmt.Errorf("the project save is too large to check safely. Nothing was sent. Check the work folder's disk limit and free space")
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		return data, os.WriteFile(filepath.Join(save, path), data, 0600)
+	}
+	b, err := fetch(head, "decompdecomp.json")
+	if err != nil {
+		return "", err
+	}
+	headers, err := ddHeaders(b)
+	if err != nil {
+		return "", err
+	}
+	if err := os.Mkdir(filepath.Join(save, "include"), 0700); err != nil {
+		return "", err
+	}
+	seen := map[string]bool{}
+	note := ""
+	for _, name := range headers {
+		if seen[name] {
+			continue
+		}
+		seen[name] = true
+		ref := head
+		if from, err := readOrdinary(filepath.Join(projDir(p.ID), "restored-"+name), 40); err == nil && ddCommit.Match(from) {
+			// Only when the newest code still lacks it.
+			if _, err := githubAPI("GET", "repos/"+p.Repo+"/contents/include/"+name+"?ref="+head, nil, getConfig().GitHubToken); err != nil {
+				if !strings.HasPrefix(err.Error(), "GitHub 404 ") {
+					return "", err
+				}
+				ref = string(from)
+			}
+		}
+		header, err := fetch(ref, "include/"+name)
+		if err != nil {
+			return "", err
+		}
+		if ref != head {
+			text := string(header)
+			files["include/"+name] = &text
+			note += fmt.Sprintf("\n**Also restores `include/%s`**, copied unchanged from %s. The latest commit on `%s` removed it, and without it neither decompdecomp nor `tools/verify_functions.py` can compile any function. The new matches were checked with it. That commit also removed many `src/` files; this pull request does not touch those.\n", name, ref, p.Branch)
+		}
+	}
+	return note, nil
+}
+
+// ddSubmission builds the pull request on the project's newest code: the matched files, the removed
+// attempts and decompdecomp.json with those functions credited.
+func ddSubmission(ctx context.Context, p Project, ready []*Piece) (ghpr.Submission, []*Piece, error) {
+	if err := ddTools(ctx, p); err != nil {
+		return ghpr.Submission{}, nil, err
+	}
+	return ddBuildSubmission(ctx, p, ready, importBudget, ddRun)
+}
+
+// Keep updating an open branch created by older versions with a commit suffix.
+// Never use a branch supplied by another contributor or an unrelated PR.
+func ddBranch(p Project, who, previous string) (string, error) {
+	branch := "decompquest/" + branchSafe(who)
+	if previous == "" {
+		return branch, nil
+	}
+	number, ok := strings.CutPrefix(previous, "https://github.com/"+p.Repo+"/pull/")
+	if !ok || !regexp.MustCompile(`^[1-9][0-9]*$`).MatchString(number) {
+		return "", fmt.Errorf("could not identify the previous pull request. Nothing was sent. Check its link on GitHub")
+	}
+	b, err := githubAPI("GET", "repos/"+p.Repo+"/pulls/"+number, nil, getConfig().GitHubToken)
+	if err != nil {
+		return "", err
+	}
+	var pr struct {
+		State string
+		Head  struct{ Label string }
+	}
+	if err := json.Unmarshal(b, &pr); err != nil {
+		return "", err
+	}
+	owner, ref, ok := strings.Cut(pr.Head.Label, ":")
+	if pr.State != "open" || !ok || !strings.EqualFold(owner, who) ||
+		!regexp.MustCompile("^"+regexp.QuoteMeta(branch)+"(-[a-f0-9]{8})?$").MatchString(ref) {
+		return "", fmt.Errorf("the previous pull request changed. Nothing was sent. Check its status and branch on GitHub")
+	}
+	return ref, nil
+}
+
+func ddBuildSubmission(ctx context.Context, p Project, ready []*Piece, available func(string) int64, run func(context.Context, Project, any, ...string) error) (ghpr.Submission, []*Piece, error) {
+	var sub ghpr.Submission
 	s := ddLoadState(p.ID)
 	if s.Slug == "" {
 		return sub, nil, fmt.Errorf("the project has not been imported")
@@ -605,78 +854,99 @@ func ddSubmission(ctx context.Context, p Project, ready []*Piece) (ghpr.Submissi
 	var head struct {
 		SHA string `json:"sha"`
 	}
-	if err := json.Unmarshal(b, &head); err != nil || head.SHA == "" {
+	if err := json.Unmarshal(b, &head); err != nil || !ddCommit.MatchString(head.SHA) {
 		return sub, nil, fmt.Errorf("could not read the project's latest version")
 	}
-	upstream := filepath.Join(projDir(p.ID), "upstream.json")
-	if err := download("https://raw.githubusercontent.com/"+p.Repo+"/"+head.SHA+"/decompdecomp.json", upstream); err != nil {
+	if head.SHA != s.Commit {
+		if err := ddRequestRefresh(p.ID); err != nil {
+			return sub, nil, err
+		}
+	}
+	save, err := os.MkdirTemp(projDir(p.ID), ".hand-in-")
+	if err != nil {
 		return sub, nil, err
+	}
+	defer os.RemoveAll(save)
+	upstream := filepath.Join(save, "decompdecomp.json")
+	files := map[string]*string{}
+	budget := available(save)
+	headerNote, err := ddStageSave(ctx, p, head.SHA, save, files, min(budget, 128<<20))
+	if err != nil {
+		return sub, nil, err
+	}
+	// One private source at a time, then names and the generated manifest coexist with the save.
+	staged, err := importWorkSize(save)
+	if err != nil {
+		return sub, nil, err
+	}
+	budget = min(budget-staged, available(save))
+	// Restorations are additions to the upstream commit, so pin their contents too.
+	inputs := head.SHA
+	if len(files) != 0 {
+		restored, _ := json.Marshal(files)
+		inputs += fmt.Sprintf("-%x", sha256.Sum256(restored))
 	}
 	// Pieces already in our open pull request stay in the file we rewrite.
 	all := append([]*Piece(nil), ready...)
+	var previous string
 	stMu.Lock()
 	for _, pc := range st.Pieces {
 		if pc.Project == p.ID && pc.Status == "sent" {
+			previous = pc.PRURL
 			all = append(all, pc)
 		}
 	}
 	stMu.Unlock()
-	names := map[string]int{}
-	for _, pc := range all {
-		source := filepath.Join(acceptedDir(p.ID), filepath.FromSlash(pc.Source))
-		var v struct {
-			Matched bool `json:"matched"`
-		}
-		if err := ddRun(ctx, p, &v, "verify", "--home", ddHome(p.ID), "--slug", s.Slug, "--name", pc.Function, "--source", source); err != nil {
-			return sub, nil, err
-		}
-		if !v.Matched {
-			withState(func() {
-				pc.Status, pc.Note, pc.Updated = "tricky", "No longer matches with the project's latest code; not sent", time.Now()
-			})
-			continue
-		}
-		names[pc.Function] = 0
-	}
-	nb, _ := json.Marshal(names)
-	namesFile, out := filepath.Join(projDir(p.ID), "names.json"), filepath.Join(projDir(p.ID), "decompdecomp.json")
-	if err := os.WriteFile(namesFile, nb, 0600); err != nil {
-		return sub, nil, err
-	}
 	who := getConfig().GitHubUser
 	if who == "" {
 		who = branchSafe(getConfig().Nickname)
 	}
+	branch, err := ddBranch(p, who, previous)
+	if err != nil {
+		return sub, nil, err
+	}
+	sizes := make(map[string]int, len(all))
+	for _, pc := range all {
+		sizes[pc.Function] = pc.Size
+	}
+	sources, deleted, err := ddVerifyBatch(p, s, inputs, all, budget, func(name, path string) (bool, error) {
+		var v struct {
+			Matched bool `json:"matched"`
+		}
+		err := run(ctx, p, &v, "verify-save", "--home", ddHome(p.ID), "--slug", s.Slug, "--name", name,
+			"--size", fmt.Sprint(sizes[name]), "--source", path, "--save", save, "--sha1", p.SHA1)
+		return v.Matched, err
+	})
+	if err != nil {
+		return sub, nil, err
+	}
+	names := map[string]int{}
+	for pc := range sources {
+		names[pc.Function] = pc.Size
+	}
+	nb, _ := json.Marshal(names)
+	budget = min(budget, available(save)) - int64(len(nb))
+	if budget <= 0 {
+		return sub, nil, fmt.Errorf("the hand-in files exceed your disk limit. Nothing was sent. Free space and try again")
+	}
+	namesFile, out := filepath.Join(save, "names.json"), filepath.Join(save, "updated.json")
+	if err := os.WriteFile(namesFile, nb, 0600); err != nil {
+		return sub, nil, err
+	}
 	var res struct {
 		Names []string `json:"names"`
 	}
-	if err := ddRun(ctx, p, &res, "manifest", "--manifest", upstream, "--names", namesFile, "--out", out, "--who", who); err != nil {
+	if err := run(ctx, p, &res, "manifest", "--manifest", upstream, "--names", namesFile, "--out", out, "--who", who, "--budget", fmt.Sprint(budget)); err != nil {
 		return sub, nil, err
-	}
-	headerNote := ""
-	var restoredHeaders []string
-	for _, name := range ddHeaders(p) {
-		if !fileExists(filepath.Join(projDir(p.ID), "restored-"+name)) {
-			continue
-		}
-		// Only when the newest code still lacks it.
-		if _, err := githubAPI("GET", "repos/"+p.Repo+"/contents/include/"+name+"?ref="+head.SHA, nil, token); err == nil {
-			continue
-		} else if !strings.Contains(err.Error(), "404") {
-			return sub, nil, err
-		}
-		restoredHeaders = append(restoredHeaders, name)
-		from, _ := os.ReadFile(filepath.Join(projDir(p.ID), "restored-"+name))
-		headerNote += fmt.Sprintf("\n**Also restores `include/%s`**, copied unchanged from %s. The latest commit on `%s` removed it, and without it neither decompdecomp nor `tools/verify_functions.py` can compile any function. The new matches were checked with it. That commit also removed many `src/` files; this pull request does not touch those.\n", name, from, p.Branch)
 	}
 	wanted := map[string]bool{}
 	for _, n := range res.Names {
 		wanted[n] = true
 	}
-	files := map[string]*string{}
 	var sending []*Piece
 	for _, pc := range all {
-		if _, verified := names[pc.Function]; !verified {
+		text, verified := sources[pc]
+		if !verified {
 			continue
 		}
 		if !wanted[pc.Function] {
@@ -685,13 +955,8 @@ func ddSubmission(ctx context.Context, p Project, ready []*Piece) (ghpr.Submissi
 			})
 			continue
 		}
-		data, err := os.ReadFile(filepath.Join(acceptedDir(p.ID), filepath.FromSlash(pc.Source)))
-		if err != nil {
-			return sub, nil, err
-		}
-		text := string(data)
 		files[pc.Source] = &text
-		if readDeleted(p.ID)["best/"+pc.Function+".c"] {
+		if deleted["best/"+pc.Function+".c"] {
 			files["best/"+pc.Function+".c"] = nil
 		}
 		sending = append(sending, pc)
@@ -705,14 +970,6 @@ func ddSubmission(ctx context.Context, p Project, ready []*Piece) (ghpr.Submissi
 	}
 	text := string(data)
 	files["decompdecomp.json"] = &text
-	for _, name := range restoredHeaders {
-		header, err := os.ReadFile(filepath.Join(baseDir(p.ID), "include", name))
-		if err != nil {
-			return sub, nil, err
-		}
-		h := string(header)
-		files["include/"+name] = &h
-	}
 	var lines []string
 	for _, pc := range sending {
 		lines = append(lines, fmt.Sprintf("- `%s` (%d bytes)", pc.Function, pc.Size))
@@ -731,7 +988,7 @@ tested. %s
 Happy to have this closed if it doesn't fit the project.`, len(sending), projectHome, providerLabel(c), strings.Join(lines, "\n"), who, headerNote, ddRevision[:7], ddOverlayNote(sending))
 	sub = ghpr.Submission{
 		Upstream: p.Repo, BaseBranch: p.Branch, BaseCommit: head.SHA,
-		Branch: "decompquest/" + branchSafe(who) + "-" + head.SHA[:8], Files: files,
+		Branch: branch, Files: files,
 		Title:   fmt.Sprintf("Match %d function(s) via DecompQuest", len(sending)),
 		Body:    body,
 		Message: fmt.Sprintf("Match %d function(s)\n\nContributed via DecompQuest (AI-assisted).", len(sending)),

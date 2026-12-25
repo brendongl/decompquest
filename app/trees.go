@@ -1001,10 +1001,10 @@ func addedLinesMatch(oldPath, newPath string, re *regexp.Regexp) bool {
 	return false
 }
 
-// saveAccepted adds verified files to the accepted overlay (atomic writes, under the hand-in lock).
+// saveAccepted adds verified files to the accepted overlay.
 func saveAccepted(id string, files map[string]string, dels []string) {
-	handMu.Lock()
-	defer handMu.Unlock()
+	acceptedMu.Lock()
+	defer acceptedMu.Unlock()
 	d := readDeleted(id)
 	for rel, from := range files {
 		dst := filepath.Join(acceptedDir(id), filepath.FromSlash(rel))

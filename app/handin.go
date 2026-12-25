@@ -20,7 +20,8 @@ import (
 const batchSize = 3 // hand in once this many pieces are ready (or after 12 h)
 
 var (
-	handMu           sync.Mutex
+	handMu           sync.Mutex               // serializes submissions and resets
+	acceptedMu       sync.Mutex               // protects the accepted overlay, taken after handMu when both are needed
 	handRetry        = map[string]time.Time{} // after a failed hand-in, wait before trying again
 	disableHandIn    bool
 	disableHandInLog sync.Once
@@ -28,12 +29,21 @@ var (
 
 // maybeHandIn sends ready pieces as ONE pull request per project (stacking onto the open PR).
 func maybeHandIn(p Project) {
+	handInReady(p, handIn)
+}
+
+func handInReady(p Project, submit func(Project, []*Piece) error) {
 	if disableHandIn {
 		disableHandInLog.Do(func() { logf("hand-in disabled: verified work will stay local") })
 		return
 	}
 	handMu.Lock()
 	defer handMu.Unlock()
+	if !isDD(p) {
+		// decompdecomp takes its own snapshot before compiling.
+		acceptedMu.Lock()
+		defer acceptedMu.Unlock()
+	}
 	stMu.Lock()
 	var ready []*Piece
 	oldest := time.Now()
@@ -56,7 +66,12 @@ func maybeHandIn(p Project) {
 	if time.Now().Before(handRetry[p.ID]) {
 		return
 	}
-	if err := handIn(p, ready); err != nil {
+	// The scheduler also hands in while paused, outside the worker's activity guard.
+	if !beginUpdateActivity() {
+		return
+	}
+	defer endUpdateActivity()
+	if err := submit(p, ready); err != nil {
 		handRetry[p.ID] = time.Now().Add(30 * time.Minute)
 		logf("hand-in %s: %v", p.ID, err)
 		liveLog("Hand-in failed, will retry later: " + tail(err.Error(), 160))
@@ -337,6 +352,10 @@ func deviceState() DeviceFlow {
 // resetAfterPR: once nothing of ours is waiting (no ready or sent pieces), clear the accepted overlay and
 // re-download, so the next pull request starts from the project's latest code and doesn't resend old work.
 func resetAfterPR(id string) {
+	handMu.Lock()
+	defer handMu.Unlock()
+	acceptedMu.Lock()
+	defer acceptedMu.Unlock()
 	stMu.Lock()
 	for _, pc := range st.Pieces {
 		if pc.Project == id && (pc.Status == "ready" || pc.Status == "sent" || pc.Status == "working") {
@@ -345,8 +364,7 @@ func resetAfterPR(id string) {
 		}
 	}
 	stMu.Unlock()
-	handMu.Lock()
-	defer handMu.Unlock()
+	delete(ddVerifications, id)
 	_ = os.RemoveAll(acceptedDir(id))
 	_ = os.Remove(manifestPath(id)) // workOnce downloads the latest code next time
 }
