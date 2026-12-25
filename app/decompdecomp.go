@@ -8,6 +8,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	_ "embed"
 	"encoding/json"
 	"fmt"
@@ -23,8 +24,9 @@ import (
 )
 
 const (
-	ddNearMiss = 90.0 // percent from which a second, harder session is worth its cost
-	ddTemplate = "decompdecomp"
+	ddSourceLimit = 200 << 10
+	ddNearMiss    = 90.0 // percent from which a second, harder session is worth its cost
+	ddTemplate    = "decompdecomp"
 	// The revision the save's own verifier pins. Changing it needs an application release.
 	ddRevision = "4edd17e11987ba2ac03ebdd6b226cc8b799b081b"
 	ddBatch    = 10 // matches per hand-in: these maintainers merge big batches, not a stream of small ones
@@ -272,6 +274,10 @@ func ddPrepare(ctx context.Context, p Project) (ddState, error) {
 	if s.Slug != "" && s.Commit == commit && !restored {
 		return s, nil
 	}
+	// Restoring a header can change the judge's inputs even at the same commit.
+	handMu.Lock()
+	delete(ddVerifications, p.ID)
+	handMu.Unlock()
 	var res struct {
 		Slug string `json:"slug"`
 		ddTotals
@@ -409,7 +415,7 @@ func readSmall(path string) ([]byte, error) { return readOrdinary(path, 400) }
 
 // ddSource reads the AI's file.
 func ddSource(work string) ([]byte, error) {
-	return readOrdinary(filepath.Join(work, "attempt.c"), 200<<10)
+	return readOrdinary(filepath.Join(work, "attempt.c"), ddSourceLimit)
 }
 
 func ddAttempt(ctx context.Context, p Project, s ddState, t ddTarget, slot int) (err error) {
@@ -585,9 +591,84 @@ func ddOverlayNote(pieces []*Piece) string {
 	return "\n\n**Note on overlay functions:** " + strings.Join(names, ", ") + " are in the `ovl_ntgui2` overlay, which loads at the same addresses as the main program. `tools/verify_functions.py` compares names without an `ovl_` prefix against the main program's bytes, so it reports these as mismatches. They match the overlay's bytes, which is what decompdecomp compares."
 }
 
+// Only successful hand-in checks are kept, in memory under handMu. Keep one hash per
+// function for the current upstream head and local import of each project.
+type ddVerificationCache struct {
+	head, home, repo string
+	state            ddState
+	hashes           map[string][sha256.Size]byte
+}
+
+var ddVerifications = map[string]ddVerificationCache{}
+
+func ddSnapshot(id string, pieces []*Piece) (map[*Piece]string, map[string]bool, error) {
+	acceptedMu.Lock()
+	defer acceptedMu.Unlock()
+	sources := make(map[*Piece]string, len(pieces))
+	for _, pc := range pieces {
+		data, err := readOrdinary(filepath.Join(acceptedDir(id), filepath.FromSlash(pc.Source)), ddSourceLimit)
+		if err != nil {
+			return nil, nil, err
+		}
+		sources[pc] = string(data)
+	}
+	return sources, readDeleted(id), nil
+}
+
+// Compile a private copy of the exact bytes hashed and included in the submission.
+func ddVerifyCopy(dir, name, source string, verify func(name, path string) (bool, error)) (bool, error) {
+	f, err := os.CreateTemp(dir, ".hand-in-*.c")
+	if err != nil {
+		return false, err
+	}
+	defer os.Remove(f.Name())
+	_, err = f.WriteString(source)
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return false, err
+	}
+	return verify(name, f.Name())
+}
+
+func ddVerifyBatch(p Project, s ddState, head string, pieces []*Piece, verify func(name, path string) (bool, error)) (map[*Piece]string, map[string]bool, error) {
+	sources, deleted, err := ddSnapshot(p.ID, pieces)
+	if err != nil {
+		return nil, nil, err
+	}
+	cache := ddVerifications[p.ID]
+	if cache.head != head || cache.home != ddHome(p.ID) || cache.repo != p.Repo || cache.state != s {
+		cache = ddVerificationCache{
+			head: head, home: ddHome(p.ID), repo: p.Repo, state: s,
+			hashes: make(map[string][sha256.Size]byte),
+		}
+		ddVerifications[p.ID] = cache
+	}
+	for _, pc := range pieces {
+		hash := sha256.Sum256([]byte(sources[pc]))
+		if prior, ok := cache.hashes[pc.Function]; ok && prior == hash {
+			continue
+		}
+		delete(cache.hashes, pc.Function)
+		matched, err := ddVerifyCopy(projDir(p.ID), pc.Function, sources[pc], verify)
+		if err != nil {
+			return nil, nil, err
+		}
+		if !matched {
+			withState(func() {
+				pc.Status, pc.Note, pc.Updated = "tricky", "No longer matches with the project's latest code; not sent", time.Now()
+			})
+			delete(sources, pc)
+			continue
+		}
+		cache.hashes[pc.Function] = hash
+	}
+	return sources, deleted, nil
+}
+
 // ddSubmission builds the pull request on the project's newest code: the matched files, the removed
-// attempts and decompdecomp.json with those functions credited. Every file is compiled and compared
-// again here before it leaves this computer.
+// attempts and decompdecomp.json with those functions credited.
 func ddSubmission(ctx context.Context, p Project, ready []*Piece) (ghpr.Submission, []*Piece, error) {
 	var sub ghpr.Submission
 	if err := ddTools(ctx, p); err != nil {
@@ -621,21 +702,18 @@ func ddSubmission(ctx context.Context, p Project, ready []*Piece) (ghpr.Submissi
 		}
 	}
 	stMu.Unlock()
-	names := map[string]int{}
-	for _, pc := range all {
-		source := filepath.Join(acceptedDir(p.ID), filepath.FromSlash(pc.Source))
+	sources, deleted, err := ddVerifyBatch(p, s, head.SHA, all, func(name, path string) (bool, error) {
 		var v struct {
 			Matched bool `json:"matched"`
 		}
-		if err := ddRun(ctx, p, &v, "verify", "--home", ddHome(p.ID), "--slug", s.Slug, "--name", pc.Function, "--source", source); err != nil {
-			return sub, nil, err
-		}
-		if !v.Matched {
-			withState(func() {
-				pc.Status, pc.Note, pc.Updated = "tricky", "No longer matches with the project's latest code; not sent", time.Now()
-			})
-			continue
-		}
+		err := ddRun(ctx, p, &v, "verify", "--home", ddHome(p.ID), "--slug", s.Slug, "--name", name, "--source", path)
+		return v.Matched, err
+	})
+	if err != nil {
+		return sub, nil, err
+	}
+	names := map[string]int{}
+	for pc := range sources {
 		names[pc.Function] = 0
 	}
 	nb, _ := json.Marshal(names)
@@ -676,7 +754,8 @@ func ddSubmission(ctx context.Context, p Project, ready []*Piece) (ghpr.Submissi
 	files := map[string]*string{}
 	var sending []*Piece
 	for _, pc := range all {
-		if _, verified := names[pc.Function]; !verified {
+		text, verified := sources[pc]
+		if !verified {
 			continue
 		}
 		if !wanted[pc.Function] {
@@ -685,13 +764,8 @@ func ddSubmission(ctx context.Context, p Project, ready []*Piece) (ghpr.Submissi
 			})
 			continue
 		}
-		data, err := os.ReadFile(filepath.Join(acceptedDir(p.ID), filepath.FromSlash(pc.Source)))
-		if err != nil {
-			return sub, nil, err
-		}
-		text := string(data)
 		files[pc.Source] = &text
-		if readDeleted(p.ID)["best/"+pc.Function+".c"] {
+		if deleted["best/"+pc.Function+".c"] {
 			files["best/"+pc.Function+".c"] = nil
 		}
 		sending = append(sending, pc)

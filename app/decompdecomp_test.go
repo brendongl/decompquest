@@ -2,12 +2,97 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
 	"runtime"
 	"testing"
 )
+
+func TestDecompdecompHandInCache(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("decompdecomp saves are Linux only")
+	}
+	isolateShift(t)
+	p := Project{ID: "test", Repo: "test/save"}
+	s := ddState{Slug: "game", Commit: "local"}
+	handMu.Lock()
+	defer handMu.Unlock()
+	defer delete(ddVerifications, p.ID)
+	first := &Piece{Function: "first", Source: "src/first.c", Status: "sent"}
+	next := &Piece{Function: "next", Source: "src/next.c", Status: "ready"}
+	stage := filepath.Join(dataDir, "stage.c")
+	save := func(pc *Piece, text string) {
+		t.Helper()
+		if err := os.WriteFile(stage, []byte(text), 0600); err != nil {
+			t.Fatal(err)
+		}
+		saveAccepted(p.ID, map[string]string{pc.Source: stage}, []string{"best/" + pc.Function + ".c"})
+	}
+	save(first, "one")
+	pieces := []*Piece{first}
+	check := func(head string, want ...string) {
+		t.Helper()
+		var calls []string
+		sources, deleted, err := ddVerifyBatch(p, s, head, pieces, func(name, path string) (bool, error) {
+			if !acceptedMu.TryLock() {
+				t.Fatal("verification blocks saving another match")
+			}
+			acceptedMu.Unlock()
+			if len(pieces) == 1 {
+				save(next, "one") // identical bytes, different target
+			}
+			data, err := os.ReadFile(path)
+			calls = append(calls, name+"="+string(data))
+			return true, err
+		})
+		if err != nil || !reflect.DeepEqual(calls, want) {
+			t.Fatalf("head %s verified %v, want %v, error %v", head, calls, want, err)
+		}
+		if len(sources) != len(pieces) || len(deleted) != len(pieces) {
+			t.Fatalf("incomplete or mixed batch: %v, %v", sources, deleted)
+		}
+		for _, pc := range pieces {
+			if sources[pc] == "" || !deleted["best/"+pc.Function+".c"] {
+				t.Fatalf("missing %s from submission", pc.Function)
+			}
+		}
+	}
+	check("A", "first=one")
+	pieces = append(pieces, next)
+	check("A", "next=one")
+	check("A")
+	save(first, "two")
+	check("A", "first=two")
+	check("B", "first=two", "next=one")
+	check("A", "first=two", "next=one")
+	s.Commit = "updated local save"
+	check("A", "first=two", "next=one")
+
+	save(next, "bad")
+	failure := errors.New("judge unavailable")
+	_, _, err := ddVerifyBatch(p, s, "A", pieces, func(string, string) (bool, error) {
+		return true, failure
+	})
+	if !errors.Is(err, failure) {
+		t.Fatalf("verification error lost: %v", err)
+	}
+	sources, _, err := ddVerifyBatch(p, s, "A", pieces, func(string, string) (bool, error) {
+		return false, nil
+	})
+	if err != nil || len(sources) != 1 || sources[first] != "two" || next.Status != "tricky" {
+		t.Fatalf("mismatch was not excluded: %v, %s, %v", sources, next.Status, err)
+	}
+	next.Status = "ready"
+	check("A", "next=bad")
+	if err := os.Remove(filepath.Join(acceptedDir(p.ID), next.Source)); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := ddVerifyBatch(p, s, "A", pieces, nil); !os.IsNotExist(err) {
+		t.Fatalf("expected a missing source error despite the cached match, got %v", err)
+	}
+}
 
 func TestDecompdecompCatalogueEntryNeedsReviewedRepository(t *testing.T) {
 	p, ok := ddApply(Project{Repo: "ensapra/champions-of-norrath", AIPolicy: "welcomes", Template: "anything", SHA1: "other"})
