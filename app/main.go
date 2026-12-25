@@ -64,7 +64,7 @@ func main() {
 		return
 	}
 	// A plain double-click installs; any option means somebody started it on purpose from where it is.
-	if flag.NFlag() == 0 && !*portable && storeBuild != "true" && os.Getenv("SPARECYCLES_DATA") == "" && !strings.HasSuffix(version, "-dev") && desktopInstall() {
+	if flag.NFlag() == 0 && !*portable && os.Getenv("SPARECYCLES_DATA") == "" && !strings.HasSuffix(version, "-dev") && desktopInstall() {
 		return
 	}
 

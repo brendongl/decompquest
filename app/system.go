@@ -13,10 +13,6 @@ import (
 
 var logger *log.Logger
 
-// storeBuild ("true" at build time) is the variant packaged for the Microsoft Store: Windows installs,
-// updates and removes it, so the app must do none of those itself.
-var storeBuild = "false"
-
 func logf(format string, a ...any) {
 	if logger != nil {
 		logger.Printf(format, a...)
@@ -191,6 +187,14 @@ func removeTree(p string) error {
 func chmodX(p string) error { return os.Chmod(p, 0o755) }
 
 func trayTick() <-chan time.Time { return time.After(3 * time.Second) }
+
+// blockedByWindows explains a build that failed because Windows refused to run one of its tools.
+func blockedByWindows(problem string, strict bool) string {
+	if !strict || !(strings.Contains(problem, "Application Control") || strings.Contains(problem, "4551") || strings.Contains(problem, "11c7")) {
+		return ""
+	}
+	return "Windows blocked one of this game's original build tools, so the shift is paused. The Windows setting Smart App Control only allows programs it already knows, and these compilers are 20 years old. Nothing was changed or handed in. DecompQuest cannot work on this PC while that setting is on; you can see it in Windows Security, under App & browser control."
+}
 
 // newCmd builds a child process that never pops a console window on Windows (the app has no console).
 func newCmd(name string, args ...string) *exec.Cmd {

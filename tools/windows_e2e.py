@@ -143,7 +143,7 @@ class ConsoleWatch(threading.Thread):
         while not self.stop:
             for handle, title in self.visible().items():
                 if handle not in self.before:
-                    self.seen.setdefault(handle, title)
+                    self.seen.setdefault(handle, f"{title} (after: {results[-1] if results else 'start'})")
             time.sleep(0.05)
 
 
@@ -157,6 +157,51 @@ def screenshot(path):
                    f"$b.Save('{path}')")
     except AssertionError as exc:
         print("note: no screenshot:", str(exc)[-300:])
+
+
+CLICK = r"""
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+$root = [System.Windows.Automation.AutomationElement]::RootElement
+foreach ($name in 'More info', 'Run anyway') {
+  for ($i = 0; $i -lt 20; $i++) {
+    $all = $root.FindAll('Descendants', (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, $name)))
+    foreach ($e in $all) {
+      $p = $null
+      if ($e.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$p)) { $p.Invoke(); "clicked $name"; $i = 99; break }
+    }
+    Start-Sleep -Milliseconds 500
+  }
+}
+exit 0
+"""
+
+
+def first_warning(exe, shots):
+    """Evidence only: open an unsigned, marked download the way a double-click does and photograph what
+    Windows says. Hosted machines may be set up not to warn, so nothing here can fail the run."""
+    folder = Path.home() / "Downloads" / "warning"
+    folder.mkdir(parents=True, exist_ok=True)
+    copy = folder / "DecompQuest-windows-x64.exe"
+    shutil.copyfile(exe, copy)
+    Path(str(copy) + ":Zone.Identifier").write_text("[ZoneTransfer]\nZoneId=3\nHostUrl=https://github.com/\n")
+    try:
+        opener = subprocess.Popen(["cmd", "/d", "/c", "start", "", str(copy)], creationflags=subprocess.CREATE_NO_WINDOW)
+        time.sleep(12)
+        screenshot(shots / "first-warning.png")
+        clicked = powershell(CLICK)
+        time.sleep(5)
+        screenshot(shots / "first-warning-after.png")
+        try:
+            started = App(6420).get("api/ping")["app"] == "sparecycles"
+        except OSError:
+            started = False
+        opener.kill()
+        print(f"NOTE: opening the unsigned download: clicks: {clicked or 'none'}; app started: {started}")
+        if started:
+            App(6420).post("api/quit", {})
+            time.sleep(3)
+    except (AssertionError, OSError) as exc:
+        print("NOTE: the first-open warning could not be recorded:", exc)
 
 
 def windows_named():
@@ -249,19 +294,26 @@ def install_ai_tools(app, data, env):
 
 
 def codex_sandbox(codex, data, env):
-    """The app asks Codex for its no-administrator sandbox. Check commands really run and write inside it."""
+    """The app starts Codex read-only, in the sandbox that needs no administrator. Check it really holds."""
+    python = data / "tools" / "venv" / "Scripts" / "python.exe"
     with tempfile.TemporaryDirectory(dir=Path.home()) as folder:
-        python = data / "tools" / "venv" / "Scripts" / "python.exe"
-        command = [str(codex), "-c", 'windows.sandbox="unelevated"', "-c", 'sandbox_mode="workspace-write"', "sandbox", "--",
-                   str(python), "-c", "open('made-inside.txt','w').write('ok'); print('SANDBOX_OK')"]
-        out = subprocess.run(command, cwd=folder, env=env, capture_output=True, text=True, timeout=180)
-        ok = "SANDBOX_OK" in out.stdout and (Path(folder) / "made-inside.txt").exists()
-        print("codex sandbox:", out.returncode, out.stdout[-500:], out.stderr[-1500:])
-        if ok:
-            passed("codex: a command can run and write in the work folder inside the no-administrator sandbox")
-        else:
-            print("::warning::codex sandbox check did not pass; see the log above")
-        return ok
+        command = [str(codex), "-c", 'windows.sandbox="unelevated"', "sandbox", "--permission-profile", ":read-only", "--",
+                   str(python), "-c", "print('STARTED', flush=True); open('made.txt','w').write('x'); print('WROTE')"]
+        out = subprocess.run(command, cwd=folder, env=env, capture_output=True, text=True, timeout=180,
+                             creationflags=subprocess.CREATE_NO_WINDOW)  # how the app starts it
+        need("STARTED" in out.stdout and "WROTE" not in out.stdout and not (Path(folder) / "made.txt").exists(),
+             "codex: the no-administrator sandbox runs and cannot write", f"{out.returncode} {out.stdout} {out.stderr[-1500:]}")
+
+
+def installed_ai_tools_are_confined(codex):
+    """Start the real Claude Code and Codex with the app's options against a stand-in server: no account, no AI."""
+    env = dict(os.environ, DQ_INSTALLED_AI="1")
+    env["PATH"] = os.pathsep.join([str(Path.home() / ".local" / "bin"), str(codex.parent), env["PATH"]])
+    out = subprocess.run(["go", "test", "-count=1", "-v", "-run", "TestInstalledAITools", "./app"], cwd=ROOT, env=env,
+                         capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=900)
+    print(out.stdout[-12000:], out.stderr[-3000:])
+    need(out.returncode == 0 and "--- SKIP" not in out.stdout,
+         "the installed Claude and Codex accept the start-up options, offer only the app's six tools and refuse a hostile AI")
 
 
 def build_and_verify(app, data, work, stub, shots):
@@ -304,6 +356,8 @@ def build_and_verify(app, data, work, stub, shots):
         for piece in state["pieces"]:
             if piece["status"] == "tricky":
                 rejected[(piece["function"], piece["note"])] = piece["match"]
+        if live["mode"] == "off" and "failed" in live["reason"]:
+            raise AssertionError(live["reason"] + "\n" + "\n".join(live["log"] or []))
         ready = {p["function"] for p in state["pieces"] if p["status"] == "ready" and p["match"] == 100}
         if any("Problem:" in ln for ln in live["log"] or []):
             raise AssertionError("the app reported a problem:\n" + "\n".join(live["log"]))
@@ -313,6 +367,9 @@ def build_and_verify(app, data, work, stub, shots):
     try:
         state = wait("both pieces to be verified", finished, 1500)
     finally:
+        app_log = data / "sparecycles.log"
+        if app_log.exists():
+            print("".join(app_log.read_text(encoding="utf-8", errors="replace").splitlines(True)[-12:]))
         log = tools / "stub.log"
         if log.exists():
             print(log.read_text(encoding="utf-8", errors="replace"))
@@ -392,6 +449,9 @@ def main():
         parser.error("the install test needs Windows; use --no-install here")
     if not os.environ.get("CI"):
         parser.error("this changes the current user's profile; it is meant for a throwaway test machine")
+    if os.environ.get("DQ_WARNING"):
+        first_warning(exe, opts.evidence)
+        return
     watch = ConsoleWatch()
     watch.start()
     data, work = Path(os.environ["APPDATA"]) / "SpareCycles", Path.home() / "DQ work"
@@ -399,8 +459,10 @@ def main():
         app, data, installed = install_like_a_user(exe, env, opts.evidence)
         codex = install_ai_tools(app, data, env)
         build_and_verify(app, data, work, stub, opts.evidence)
-        codex_sandbox(codex, data, env)
         need(not watch.seen, "no terminal window ever appeared", str(watch.seen))
+        codex_sandbox(codex, data, env)
+        need(not watch.seen, "no terminal window appears for commands in the Codex sandbox either", str(watch.seen))
+        installed_ai_tools_are_confined(codex)
         uninstall(app, installed, data, work, env)
     finally:
         watch.stop = True

@@ -363,6 +363,18 @@ func (o *comObject) call(method int, args ...uintptr) uintptr {
 	return r
 }
 
+// smartAppControlOn: Windows 11's strictest setting, on by default on some new PCs, blocks programs that
+// are neither signed nor well known. The original compilers are 20 years old and unsigned.
+func smartAppControlOn() bool {
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE, `SYSTEM\CurrentControlSet\Control\CI\Policy`, registry.QUERY_VALUE)
+	if err != nil {
+		return false
+	}
+	defer k.Close()
+	state, _, err := k.GetIntegerValue("VerifiedAndReputablePolicyState")
+	return err == nil && state == 1 // 0 off, 2 still evaluating (blocks nothing)
+}
+
 // windowsDrives lists built-in and plugged-in disks. Network drives are left out: asking a disconnected
 // one can hang for half a minute, and builds there would crawl.
 func windowsDrives() []string {

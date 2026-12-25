@@ -33,6 +33,11 @@ Options for testing: any command-line option skips the install (`--portable` doe
 | Codex has no sandbox on Windows unless one is chosen | The app selects the one that needs no administrator, set to read-only, as a second barrier |
 | The AI writes Windows line endings | They are changed back to the project's own before checking |
 
+**Smart App Control** (Windows 11, on by default on some new PCs) only runs programs that are signed or widely known.
+Microsoft says the check covers every program, not just downloads, so it may block the unsigned original compilers
+however DecompQuest itself is signed or installed, Store included. When that happens the app pauses and says so.
+Whether it really blocks them needs a PC with the setting on; hosted machines do not have it.
+
 Paths longer than 260 characters still break the old compilers. The default folder leaves plenty of room; a deeply
 nested one may not.
 
@@ -40,7 +45,10 @@ nested one may not.
 
 `.github/workflows/windows.yml` runs on GitHub's hosted Windows machines, without secrets. `tools/windows_e2e.py`
 uses the real app like a new user, with an original 800-byte test game (`tools/windows_fixture/`). The AI is a
-stand-in with prepared answers, some wrong on purpose; the build, the check and the verdict are the app's own.
+stand-in with prepared answers, some wrong on purpose; the build, the check and the verdict are the app's own. The
+real Claude Code and Codex are also installed by the app and started with its options, against a server that is not
+an AI, to check they offer nothing but the app's six tools. A second job installs an unsigned release from a file
+marked as downloaded, updates it, and undoes a broken update; then it repeats that with a throwaway signature.
 
 The compilers are the ones the project template downloads for every contributor. They are old commercial tools that
 the decompilation community hosts; there is no licence text with them that grants CI use, so we do not store, cache
@@ -50,16 +58,19 @@ the same bytes.
 ### What it cannot show
 
 - Hosted machines run Windows Server 2025, not Windows 11, and already have many system certificates.
-- SmartScreen does not run for programs started by a script, so the first-open warning is not covered.
+- The "Run anyway" click is skipped with a Windows switch that means the same; the test then checks everything after
+  it. A photo of the real warning is attempted, and only counts as evidence if one appears.
 - Signing in to Claude or ChatGPT, and real AI sessions, need an account.
 - No real game disc is used.
 
 ### By hand, on a real Windows 11 PC, before launch
 
-1. Download the release in Edge. Write down every message shown when opening it.
+1. Download the release in Edge. Write down every message shown when opening it, and that
+   "More info", "Run anyway" starts the app (see [windows-signing.md](windows-signing.md)).
 2. Double-click. The app opens; no administrator prompt; it is in the Start menu.
 3. Sign in to Claude, then ChatGPT. Close and reopen: still signed in.
 4. Use "Choose…" for the work folder: the window appears in front.
 5. Add a real game, start a shift, wait for one piece at 100%.
 6. Pause: Task Manager shows no compilers or AI tools left after a few seconds.
-7. Restart the PC with "Start with Windows" on. Then uninstall from Settings.
+7. Repeat step 5 on a PC with Smart App Control on (Windows Security, App & browser control).
+8. Restart the PC with "Start with Windows" on. Then uninstall from Settings.
