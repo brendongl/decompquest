@@ -265,7 +265,11 @@ func stopReason() string {
 
 func tick() {
 	for _, p := range allProjects() {
-		maybeHandIn(p)
+		if isDD(p) {
+			go maybeHandIn(p) // uploading a large pull request must not keep the workers from starting
+		} else {
+			maybeHandIn(p)
+		}
 	}
 	// spend window resets weekly
 	withState(func() {

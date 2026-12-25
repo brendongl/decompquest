@@ -27,7 +27,7 @@ const (
 	ddTemplate = "decompdecomp"
 	// The revision the save's own verifier pins. Changing it needs an application release.
 	ddRevision = "4edd17e11987ba2ac03ebdd6b226cc8b799b081b"
-	ddBatch    = 10 // matches per hand-in: these maintainers merge big batches, not a stream of small ones
+	ddBatch    = 25 // matches per hand-in: these maintainers merge big batches, not a stream of small ones
 )
 
 //go:embed decompdecomp/dq_dd.py

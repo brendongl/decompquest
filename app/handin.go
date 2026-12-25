@@ -21,6 +21,7 @@ const batchSize = 3 // hand in once this many pieces are ready (or after 12 h)
 
 var (
 	handMu           sync.Mutex
+	acceptedMu       sync.Mutex               // the accepted files; separate so a slow upload never holds up saving a match
 	handRetry        = map[string]time.Time{} // after a failed hand-in, wait before trying again
 	disableHandIn    bool
 	disableHandInLog sync.Once
@@ -347,6 +348,8 @@ func resetAfterPR(id string) {
 	stMu.Unlock()
 	handMu.Lock()
 	defer handMu.Unlock()
+	acceptedMu.Lock()
+	defer acceptedMu.Unlock()
 	_ = os.RemoveAll(acceptedDir(id))
 	_ = os.Remove(manifestPath(id)) // workOnce downloads the latest code next time
 }

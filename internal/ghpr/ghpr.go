@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 type Client struct {
@@ -129,6 +130,12 @@ func (c *Client) Submit(s Submission) (Result, error) {
 				return Result{}, err
 			}
 			tree = append(tree, map[string]any{"path": path, "mode": "100644", "type": "blob", "sha": nil})
+			continue
+		}
+		// Text goes inline with the tree: one request, however many files. One per file runs into GitHub's
+		// hourly limit on a large pull request.
+		if utf8.ValidString(*content) {
+			tree = append(tree, map[string]any{"path": path, "mode": "100644", "type": "blob", "content": *content})
 			continue
 		}
 		var blob struct {
