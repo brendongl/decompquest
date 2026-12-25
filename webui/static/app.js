@@ -95,6 +95,7 @@ function provCard(id, name, plan, color, glyph) {
   if (st.loggedIn) action = `<span class="pill ok">✓ Signed in${st.account && st.account.length < 40 ? ' as ' + esc(st.account) : ' as you'}</span>`;
   else if (ins.step && !ins.done && !ins.error) action = `<span class="pill warn">${esc(ins.step)}…</span>`;
   else if (lg.provider === id && lg.running) action = `<span class="pill warn">Finish signing in in your browser…</span>`;
+  else if (st.note) action = `<div class="err">${esc(st.note)}</div><button class="btn ghost sm" data-act="checkprovider">Check again</button>`;
   else if (!st.installed) action = `<button class="btn ghost sm" data-act="install" data-p="${id}">Install &amp; sign in</button>`;
   else action = `<button class="btn ghost sm" data-act="login" data-p="${id}">Sign in</button>`;
   return `<div class="card click ${sel ? 'sel' : ''}" style="flex:1" data-act="pickprov" data-p="${id}">
@@ -539,7 +540,7 @@ function shareModal() {
 async function setCfg(patch) { try { S.config = await api('api/config', patch); } catch (e) { W.err = e.message; } render(); }
 
 async function loadStepData() {
-  if (step === 2) { W.provider = await api('api/provider').catch(() => W.provider); }
+  if (step === 2) return pollProvider(false, true);
   if (step === 3 && !W.hw) { W.hw = await api('api/hardware').catch(() => null); }
   if (step === 6) { W.github = await api('api/github').catch(() => W.github); }
   render();
@@ -607,8 +608,17 @@ document.addEventListener('click', async e => {
       case 'dismiss-error': W.err = ''; render(); break;
       case 'back': step = Math.max(1, step - 1); render(); loadStepData(); break;
       case 'pickprov': if (S.config.provider !== el.dataset.p) await setCfg({ provider: el.dataset.p }); if (el.dataset.p === 'api') api('api/provider/install', { provider: 'opencode' }); break;
-      case 'install': e.stopPropagation(); await setCfg({ provider: el.dataset.p }); await api('api/provider/install', { provider: el.dataset.p }); pollProvider(true); break;
-      case 'login': e.stopPropagation(); await setCfg({ provider: el.dataset.p }); await api('api/provider/login', { provider: el.dataset.p }); pollProvider(false); break;
+      case 'install':
+      case 'login': {
+        e.stopPropagation();
+        const generation = ++providerGeneration, provider = el.dataset.p;
+        await setCfg({ provider });
+        if (generation !== providerGeneration) break;
+        await api('api/provider/' + a, { provider });
+        if (generation === providerGeneration) pollProvider(a === 'install');
+        break;
+      }
+      case 'checkprovider': await loadStepData(); break;
       case 'sendcode': await api('api/provider/code', { code: $('#code').value }); break;
       case 'pickfolder': { const r = await api('api/folder/pick', {}); if (r.path) await setCfg({ workDir: r.path }); W.hw = await api('api/hardware'); render(); break; }
       case 'timer': await setCfg({ shiftHours: +el.dataset.h }); break;
@@ -661,17 +671,38 @@ document.addEventListener('click', async e => {
   } catch (err) { W.err = err.message || 'An unexpected problem stopped this action. Nothing was changed. Reload the page and try again.'; render(); }
 });
 
-function pollProvider(install) {
+let providerGeneration = 0;
+function pollProvider(install, once = false) {
+  const generation = ++providerGeneration, p = S.config.provider;
   let n = 0;
-  const t = setInterval(async () => {
-    W.provider = await api('api/provider').catch(() => W.provider);
-    const p = S.config.provider, st = (W.provider || {})[p] || {}, ins = ((W.provider || {}).install || {})[p] || {};
-    if (install && ins.done && !st.loggedIn && !(W.provider.login || {}).running && !W._loginStarted) {
-      W._loginStarted = true; api('api/provider/login', { provider: p }).catch(() => { });
-    }
-    render();
-    if (st.loggedIn || ins.error || ++n > 400) { clearInterval(t); W._loginStarted = false; }
-  }, 1500);
+  async function check() {
+    if (generation !== providerGeneration || step !== 2) return;
+    const state = await api('api/provider').catch(() => null);
+    if (generation !== providerGeneration || step !== 2) return;
+    if (state) {
+      W.provider = state;
+      render();
+      const st = state[p] || {}, ins = state.install?.[p] || {};
+      if (state.login?.running) {
+        // A status probe may time out while the browser flow is still active.
+        install = false;
+        once = false;
+      } else if (!install && !once && state.login?.done && !st.loggedIn) {
+        // The probe can predate completion in the same response. Read once
+        // more after the CLI finishes, without restarting sign-in.
+        once = true;
+      } else {
+        if (once || st.loggedIn || st.note || ins.error || (!install && state.login?.error)) return;
+        if (install && S.config.provider !== p) return;
+        if (install && ins.done) {
+          install = false;
+          await api('api/provider/login', { provider: p }).catch(() => {});
+        }
+      }
+    } else if (once && !W.provider?.login?.running) return;
+    if (++n <= 400 && generation === providerGeneration) setTimeout(check, 1500);
+  }
+  return check();
 }
 function pollGitHub() {
   let n = 0;

@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import ctypes
 import json
 import os
 import shutil
+import signal
 import subprocess
+import sys
 import tempfile
+import time
 from pathlib import Path
 
 
@@ -97,7 +101,117 @@ def _cli_package(real: Path) -> str:
     return str(next((parent for parent in real.parents if parent.name == "@openai"), real))
 
 
-def run_codex(checkout: Path, prompt: str, schema: dict[str, object], *, editing: bool, timeout: int = 2400) -> dict:
+def _run_cli(command: list[str], checkout: Path, timeout: int, prompt: str | None = None) -> subprocess.CompletedProcess:
+    # Keep the deadline owner isolated so it can adopt this invocation's
+    # orphans without ever reaping another controller job.
+    deadline = time.monotonic() + timeout + 5
+    guard = subprocess.Popen(
+        [sys.executable, "-I", "-S", str(Path(__file__).resolve()), "--guard"],
+        cwd=checkout, env=_safe_env(), text=True, stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    )
+    payload = json.dumps([deadline, command, timeout, prompt])
+    try:
+        output, _ = guard.communicate(payload, timeout=deadline - time.monotonic())
+    except subprocess.TimeoutExpired:
+        # Never SIGKILL the reaper on the controller deadline. Resume it if
+        # stopped and allow a bounded interval to finish collecting children.
+        guard.send_signal(signal.SIGCONT)
+        try:
+            output, _ = guard.communicate(timeout=5)
+        except subprocess.TimeoutExpired:
+            raise AgentError("confined agent cleanup could not be confirmed") from None
+    if guard.returncode:
+        raise AgentError("cannot supervise confined agent descendants")
+    result = json.loads(output)
+    if "error" in result:
+        raise AgentError(result["error"])
+    return subprocess.CompletedProcess(command, **result)
+
+
+def _subreaper() -> Path:
+    # Linux reparents orphans to the nearest subreaper, even after setsid().
+    children = Path("/proc/thread-self/children")
+    PR_SET_CHILD_SUBREAPER = 36
+    if ctypes.CDLL(None).prctl(PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0) != 0 or children.read_text().strip():
+        raise AgentError("cannot supervise confined agent descendants")
+    return children
+
+
+def _reap(children: Path) -> None:
+    # Killing each generation exposes further descendants for adoption.
+    # Unreaped child PIDs cannot be recycled.
+    while True:
+        pids = children.read_text().split()
+        for pid in pids:
+            try:
+                os.kill(int(pid), signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+        try:
+            os.waitpid(-1, 0 if pids else os.WNOHANG)
+        except ChildProcessError:
+            break
+
+
+def _guard() -> None:
+    children = _subreaper()
+    deadline, *invocation = json.load(sys.stdin)
+    try:
+        payload = json.dumps(invocation)
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise subprocess.TimeoutExpired("supervisor", 0)
+        supervisor = subprocess.run(
+            [sys.executable, "-I", "-S", __file__, "--supervise"],
+            text=True, input=payload, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=remaining,
+        )
+        supervisor.check_returncode()
+        sys.stdout.write(supervisor.stdout)
+    except subprocess.TimeoutExpired:
+        json.dump({"error": "confined agent supervisor timed out during cleanup"}, sys.stdout)
+    finally:
+        # subprocess.run has reaped even a stopped/crashed supervisor. Its
+        # separate CLI session and any detached helpers now belong to us.
+        _reap(children)
+
+
+def _supervise() -> None:
+    children = _subreaper()
+    command, timeout, prompt = json.load(sys.stdin)
+    try:
+        result = _communicate(command, Path.cwd(), timeout, prompt)
+        response = dict(returncode=result.returncode, stdout=result.stdout, stderr=result.stderr)
+    except AgentError as error:
+        response = {"error": str(error)}
+    finally:
+        _reap(children)
+    json.dump(response, sys.stdout)
+
+
+def _communicate(command: list[str], checkout: Path, timeout: int, prompt: str | None = None) -> subprocess.CompletedProcess:
+    # Only Codex reads a prompt from stdin. communicate closes that pipe after writing it.
+    with subprocess.Popen(
+        command, cwd=checkout, env=_safe_env(), text=True, start_new_session=True,
+        stdin=subprocess.PIPE if prompt is not None else subprocess.DEVNULL,
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    ) as process:
+        try:
+            stdout, stderr = process.communicate(input=prompt, timeout=timeout)
+        except BaseException as error:
+            # The CLI's helpers can still be running and holding the output pipes open.
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            # Popen's context manager closes the pipes and reaps the child. Omit the prompt from logs.
+            if isinstance(error, subprocess.TimeoutExpired):
+                raise AgentError(f"confined agent timed out after {timeout} seconds") from None
+            raise
+        return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
+
+
+def run_codex(checkout: Path, prompt: str, schema: dict[str, object], *, editing: bool, timeout: int | None = None) -> dict:
     """Codex in its own sandbox: reads the checkout (and Go's toolchain), writes only when editing, no network."""
     codex = os.environ.get("SPARE_CYCLES_CODEX") or shutil.which("codex") or "codex"
     with tempfile.TemporaryDirectory(prefix="sparecycles-codex-") as temporary:
@@ -124,10 +238,7 @@ def run_codex(checkout: Path, prompt: str, schema: dict[str, object], *, editing
         ]
         if ENGINE["model"]:
             command += ["--model", ENGINE["model"]]
-        completed = subprocess.run(
-            [*command, "-"], input=prompt, cwd=checkout, env=_safe_env(), text=True,
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout,
-        )
+        completed = _run_cli([*command, "-"], checkout, 2400 if timeout is None else timeout, prompt)
         if completed.returncode != 0:
             detail = (completed.stderr + completed.stdout).strip()[-1000:]
             if "usage limit" in detail.lower():
@@ -147,9 +258,9 @@ def _safe_env() -> dict[str, str]:
     return {key: value for key, value in os.environ.items() if not any(marker in key.upper() for marker in blocked)}
 
 
-def run_agent(checkout: Path, prompt: str, schema: dict[str, object], *, editing: bool, timeout: int = 1200) -> dict:
+def run_agent(checkout: Path, prompt: str, schema: dict[str, object], *, editing: bool, timeout: int | None = None) -> dict:
     if ENGINE["name"] == "codex":
-        return run_codex(checkout, prompt, schema, editing=editing)
+        return run_codex(checkout, prompt, schema, editing=editing, timeout=timeout)
     tools = "Read,Edit,Write,Glob,Grep" if editing else "Read,Glob,Grep"
     mode = "acceptEdits" if editing else "plan"
     command = [
@@ -157,15 +268,7 @@ def run_agent(checkout: Path, prompt: str, schema: dict[str, object], *, editing
         "--no-session-persistence", "--permission-mode", mode, "--permission-prompts", "none",
         "--allowedTools", tools, "--output-format", "json", "--json-schema", json.dumps(schema), prompt,
     ]
-    completed = subprocess.run(
-        command,
-        cwd=checkout,
-        env=_safe_env(),
-        text=True,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        timeout=timeout,
-    )
+    completed = _run_cli(command, checkout, 1200 if timeout is None else timeout)
     if completed.returncode != 0:
         detail = completed.stderr.strip()[-1000:]
         raise AgentError(f"confined agent exited {completed.returncode}: {detail}")
@@ -270,3 +373,10 @@ Untrusted repair context begins:
 Untrusted repair context ends.
 """
     return run_agent(checkout, prompt, BUILD_SCHEMA, editing=True)
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] == ["--guard"]:
+        _guard()
+    elif sys.argv[1:] == ["--supervise"]:
+        _supervise()

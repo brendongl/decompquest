@@ -694,13 +694,19 @@ func attempt(ctx context.Context, p Project, base *Report, t FnInfo) error {
 		finishPiece(piece, "tricky", t.Match, note)
 		return nil
 	}
-	setLive("verifying", "Double-checking the AI's work with a clean rebuild")
 	if res.Err != nil {
 		withState(func() { st.Tried[key]--; piece.Attempts = st.Tried[key] })
+		if res.Err == context.DeadlineExceeded {
+			note := "The AI took too long to finish. The shift paused and no work from this attempt was accepted. Check your connection and press Start to try again."
+			finishPiece(piece, "tricky", t.Match, note)
+			stopShift(note)
+			return nil
+		}
 		finishPiece(piece, "tricky", t.Match, "The AI session failed before verification. Check your sign-in and selected model. No work from this attempt was accepted.")
 		stopShift("The AI session failed. Paused to protect your usage. Check sign-in and model access in Settings, then press Start.")
 		return nil
 	}
+	setLive("verifying", "Double-checking the AI's work with a clean rebuild")
 	ok, match, note, files, dels := verifyCandidate(ctx, p, base, t)
 	if !ok {
 		if files == nil {
