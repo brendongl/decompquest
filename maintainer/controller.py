@@ -29,11 +29,11 @@ from typing import Any
 
 if __package__:
     from . import agent
-    from .policy import classify
+    from .policy import classify, record_comment, record_id
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import agent
-    from policy import classify
+    from policy import classify, record_comment, record_id
 
 
 class ControllerError(RuntimeError):
@@ -61,6 +61,7 @@ class Controller:
         self.state_path = self.state_dir / "state.json"
         self.log_path = self.state_dir / "audit.jsonl"
         self.dry_run = dry_run
+        self.login = ""
         self.state = self._load_state()
 
     def _load_state(self) -> dict[str, Any]:
@@ -102,6 +103,7 @@ class Controller:
         expected = self.config.get("github_login")
         if expected and login != expected:
             raise AuthError(f"authenticated as {login}, expected {expected}")
+        self.login = login
         self.log("auth_ok", login=login)
 
     def reset_daily_cap(self) -> None:
@@ -179,6 +181,49 @@ class Controller:
             self.run(["gh", "issue", "comment", str(number), "--repo", self.repo, "--body-file", "-"], input_text=body)
         comments.append(marker)
         self.save()
+
+    def record(self, event: str, number: int, head: str, base: str, reviews: list[dict[str, Any]] | None = None) -> None:
+        """Say in public what just happened. Queued first, so a comment that fails is tried again next run."""
+        if self.dry_run:
+            self.log("dry_run_public_record", number=number, record=event, sha=head)
+            return
+        try:
+            body = record_comment(event, number, head, base, at=utcnow(), engine=agent.ENGINE["name"], reviews=reviews,
+                                  private=(Path.home().name, os.uname().nodename))
+        except ValueError as error:
+            self.log("public_record_refused", number=number, record=event, sha=head, reason=str(error))
+            return
+        waiting = self.state.setdefault("public_records", {})
+        waiting.setdefault(f"{number}:{event}:{head}:{base}", {"number": number, "body": body, "tries": 0})
+        self.save()
+        self.post_records()
+
+    def post_records(self) -> None:
+        """Post waiting records once each. They only describe finished work, so no failure here may stop a run."""
+        waiting = self.state.get("public_records", {})
+        if self.dry_run or not waiting:
+            return
+        for key, item in list(waiting.items()):
+            try:
+                self.auth_preflight()
+                number = int(item["number"])
+                pages = json.loads(self.run([
+                    "gh", "api", "--paginate", "--slurp", f"repos/{self.repo}/issues/{number}/comments?per_page=100",
+                ]))
+                # GitHub is asked, not our own state: an earlier try may have posted and then failed.
+                posted = {record_id(str(comment.get("body") or "")) for page in pages for comment in page
+                          if (comment.get("user") or {}).get("login") == self.login}
+                if record_id(item["body"]) not in posted:
+                    self.run(["gh", "issue", "comment", str(number), "--repo", self.repo, "--body-file", "-"],
+                             input_text=item["body"])
+                del waiting[key]
+                self.log("public_record_posted", record=key)
+            except Exception as error:  # deliberately broad, see the docstring
+                item["tries"] = int(item.get("tries", 0)) + 1
+                if item["tries"] >= 20:
+                    del waiting[key]
+                self.log("public_record_failed", record=key, tries=item["tries"], dropped=key not in waiting, error=str(error))
+            self.save()
 
     def changed_files(self, number: int) -> list[dict[str, Any]]:
         pages = json.loads(self.run([
@@ -432,6 +477,8 @@ class Controller:
                 self.auth_preflight()
                 self.agent_slot()
                 reviews.append(agent.review(checkout, context, focus))
+        if all(review.get("verdict") == "approve" for review in reviews):
+            self.record("approved", number, sha, str(merge_meta.get("baseRefOid")), reviews)
 
         latest_meta = self.gh_json([
             "pr", "view", str(number), "--json", "headRefOid,baseRefOid,mergeStateStatus"
@@ -453,9 +500,13 @@ class Controller:
         if self.dry_run:
             self.log("dry_run_merge", number=number, sha=sha, reviews=reviews)
             return True
+        if any(review.get("verdict") != "approve" for review in reviews):
+            # Whatever let this through, the record must not call it approved.
+            self.record("accepted", number, sha, str(merge_meta.get("baseRefOid")), reviews)
         self.auth_preflight()
         self.run(["gh", "pr", "merge", str(number), "--repo", self.repo, "--squash", "--delete-branch", "--match-head-commit", sha])
         self.log("pr_merged", number=number, sha=sha, reviews=reviews)
+        self.record("merged", number, sha, str(merge_meta.get("baseRefOid")))
         return True
 
     def implement_issue(self, issue: dict[str, Any]) -> bool:
@@ -562,6 +613,7 @@ class Controller:
     def once(self) -> None:
         self.auth_preflight()
         self.reset_daily_cap()
+        self.post_records()
         handled = 0
         maximum = int(self.config.get("max_items_per_run", 2))
         pulls = self.gh_json(["pr", "list", "--state", "open", "--limit", "30", "--json",

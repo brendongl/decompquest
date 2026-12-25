@@ -32,6 +32,39 @@ A structured bug, enhancement or documentation issue may be confined-triaged int
 ambiguous and external-policy requests stop for a person. AI-created PRs are updated when behind and receive
 one bounded confined repair pass after review findings. Any contributor may still open a normal pull request.
 
+## Public record
+
+The controller leaves one comment when every reviewer in a round approves and one after it merges. Rounds where a
+reviewer blocks the change keep their own comment. If a change goes ahead although a reviewer asked for changes, the
+round is recorded as `accepted`, never as `approved`. The second line of these comments is a hidden marker for tools:
+
+```text
+3 confined reviews ran against commit `HEAD`. Approved.
+<!-- decompquest-record {"v":1,"event":"approved","pull":12,"head":"HEAD","base":"BASE","at":"TIME","reviewers":[{"role":"correctness","engine":"codex","verdict":"approve"}]} -->
+
+3 confined reviews ran against commit `HEAD`. Accepted with open remarks.
+<!-- decompquest-record {"v":1,"event":"accepted", ... and the same fields; one or more verdicts are "request_changes"} -->
+
+Merged by the agent controller at commit `HEAD`.
+<!-- decompquest-record {"v":1,"event":"merged","pull":12,"head":"HEAD","base":"BASE","at":"TIME"} -->
+```
+
+Anyone can type a marker, so a reader must check all of these before counting one:
+
+- **Author:** GitHub's API says the comment was written by the account the controller signs in with. The name inside
+  a comment proves nothing. While the controller shares the owner's account, the owner could also write a marker.
+- **Place:** it is line two, directly under one of the three sentences above. Other controller comments quote text that
+  outsiders can influence, so a marker further down does not count.
+- **Match:** `pull` is the pull request it is on. A merge counts only if GitHub says that pull request is merged and
+  `head` is its last commit.
+
+`at` is when the review round or merge finished. A comment that fails never stops a merge. It is logged and tried
+again on later runs, 20 times at most, after checking on GitHub that it is not already there. If the merge command
+reports an error, no merge is recorded, even if GitHub merged it. Nothing is added for changes made before this existed.
+
+Reviewers can quote contributors, so each reason is cut to two sentences and shown as code, where GitHub makes no
+mentions or links. A reason that looks like it holds a local path, address, account name, prompt or secret is left out.
+
 ## Install
 
 First authenticate both `gh` and Claude interactively as the intended maintainer account. Then, from a trusted
