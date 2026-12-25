@@ -83,57 +83,7 @@ func installClaude() error {
 	return nil
 }
 
-var (
-	claudeIsolationOnce  sync.Once
-	claudeIsolationFlags []string
-)
-
-// claudeIsolation keeps the contributor's own instructions, hooks, plugins, settings and connected
-// services out of work sessions, and stops a downloaded project from granting itself permissions.
-func claudeIsolation() []string {
-	claudeIsolationOnce.Do(func() {
-		out, _ := exec.Command(claudeBin(), "--help").Output()
-		claudeIsolationFlags = isolationFlags(string(out))
-	})
-	return claudeIsolationFlags
-}
-
-func isolationFlags(help string) []string {
-	shell := "Bash"
-	if runtime.GOOS == "windows" {
-		shell = "Bash,PowerShell" // without Git Bash, PowerShell is the only way to run the check
-	}
-	var flags []string
-	for _, f := range [][]string{{"--safe-mode"}, {"--setting-sources", ""}, {"--strict-mcp-config"},
-		{"--no-session-persistence"}, {"--tools", "Read,Edit,Write,Glob,Grep," + shell}} {
-		if strings.Contains(help, f[0]+" ") || strings.Contains(help, f[0]+"\n") {
-			flags = append(flags, f...)
-		}
-	}
-	return flags
-}
-
 // Claude's stream-json output includes rate_limit_event lines with the weekly utilization.
-func runClaude(ctx context.Context, dir, prompt, check, model string, onLine func(string)) RunResult {
-	// The agent may read and edit, and run exactly one command: the app's check script (outside the
-	// project folder, so it can't be changed). No general shell, no python -c, no network tools.
-	// Reading and (with acceptEdits) editing are allowed inside the working folder without being listed.
-	// Listing Read or Edit here would open every file on the computer to the session.
-	allowed := fmt.Sprintf(`Bash(python "%[1]s"),Bash(python "%[1]s":*),Bash(python %[1]s),Bash(python %[1]s:*)`, check)
-	if runtime.GOOS == "windows" {
-		// Without Git Bash, Claude Code on Windows runs commands through its PowerShell tool.
-		allowed += fmt.Sprintf(`,PowerShell(python "%[1]s"),PowerShell(python "%[1]s" *),PowerShell(python %[1]s)`, check)
-	}
-	args := []string{"-p", prompt, "--output-format", "stream-json", "--verbose",
-		"--permission-mode", "acceptEdits", "--allowedTools", allowed,
-		"--disallowedTools", "WebFetch,WebSearch,Task"}
-	args = append(args, claudeIsolation()...)
-	if model != "" {
-		args = append(args, "--model", model)
-	}
-	return streamClaude(ctx, dir, nil, args, onLine)
-}
-
 func streamClaude(ctx context.Context, dir string, env, args []string, onLine func(string)) RunResult {
 	r := RunResult{WeeklyPct: -1}
 	cmd := limitedCmd(ctx, dir, env, claudeBin(), args...)
@@ -413,19 +363,7 @@ var vendorEnv = map[string]string{
 	"deepseek":   "DEEPSEEK_API_KEY",
 }
 
-// checkOnlyConfig allows edits in the work folder and the check script, and denies every other command.
-func checkOnlyConfig(check string) map[string]any {
-	return map[string]any{
-		"$schema": "https://opencode.ai/config.json",
-		"permission": map[string]any{
-			"edit":               "allow",
-			"bash":               map[string]any{"*": "deny", "python \"" + check + "\"*": "allow", "python " + check + "*": "allow"},
-			"webfetch":           "deny",
-			"external_directory": "deny",
-		},
-	}
-}
-
+// runOpencode runs one API-key session with the given opencode settings.
 func runOpencode(ctx context.Context, dir, prompt string, conf map[string]any, env []string, onLine func(string)) RunResult {
 	c := getConfig()
 	r := RunResult{WeeklyPct: -1}
@@ -435,15 +373,16 @@ func runOpencode(ctx context.Context, dir, prompt string, conf map[string]any, e
 	}
 	if c.APIVendor == "custom" {
 		model = "custom/" + c.APIModel
-		conf["provider"] = map[string]any{"custom": map[string]any{
-			"npm": "@ai-sdk/openai-compatible", "name": "Custom",
-			"options": map[string]any{"baseURL": c.APIBase, "apiKey": c.APIKey},
-			"models":  map[string]any{c.APIModel: map[string]any{"name": c.APIModel}},
+		env = append(env, "DECOMPQUEST_API_KEY="+c.APIKey)
+		conf["providers"] = map[string]any{"custom": map[string]any{
+			"name": "Custom", "package": "@opencode/ai/providers/openai-compatible",
+			"settings": map[string]any{"baseURL": c.APIBase, "apiKey": "{env:DECOMPQUEST_API_KEY}"},
+			"models":   map[string]any{c.APIModel: map[string]any{"name": c.APIModel}},
 		}}
 	}
 	b, _ := json.Marshal(conf)
 	env = append(env, "OPENCODE_CONFIG_CONTENT="+string(b))
-	cmd := limitedCmd(ctx, dir, env, opencodeBin(), "run", "--format", "json", "--model", model, "--dir", dir, prompt)
+	cmd := limitedCmd(ctx, dir, env, opencodeBin(), "run", "--standalone", "--format", "json", "--model", model, prompt)
 	streamJSON(cmd, &r, onLine, func(m map[string]any) {
 		addCost(m, &r)
 		if t, _ := m["type"].(string); t == "text" {
@@ -547,18 +486,6 @@ func activePIDs() []int {
 		out = append(out, p)
 	}
 	return out
-}
-
-// runAI dispatches to the user's chosen provider.
-func runAI(ctx context.Context, dir, prompt, check, model, provider string, onLine func(string)) RunResult {
-	switch provider {
-	case "codex":
-		return runCodex(ctx, dir, prompt, check, model, onLine)
-	case "api":
-		return runOpencode(ctx, dir, prompt, checkOnlyConfig(check), nil, onLine)
-	default:
-		return runClaude(ctx, dir, prompt, check, model, onLine)
-	}
 }
 
 // ---------------- sign-in (runs the official CLI's own login) ----------------

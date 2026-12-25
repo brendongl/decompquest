@@ -13,7 +13,7 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"os/exec"
+	"path/filepath"
 	"strings"
 )
 
@@ -239,15 +239,23 @@ func confinedCodexArgs(features, dir, prompt, model, url string) ([]string, erro
 	return append(args, prompt), nil
 }
 
-// confinedOpencodeConfig denies every built-in tool and offers the app's.
+// confinedOpencodeConfig denies every built-in tool of opencode 2 and offers the app's. The last matching rule wins.
 func confinedOpencodeConfig(url string) map[string]any {
-	return map[string]any{
-		"$schema":    "https://opencode.ai/config.json",
-		"permission": map[string]any{"*": "deny", toolServer + "_*": "allow"},
-		"tools":      map[string]any{"*": false, toolServer + "_*": true},
-		"mcp": map[string]any{toolServer: map[string]any{"type": "remote", "url": url, "enabled": true, "oauth": false, "timeout": 3600000,
-			"headers": map[string]string{"Authorization": "Bearer {env:" + toolTokenEnv + "}"}}},
+	rule := func(action, effect string) map[string]string {
+		return map[string]string{"action": action, "resource": "*", "effect": effect}
 	}
+	return map[string]any{
+		"$schema":     "https://opencode.ai/config.json",
+		"permissions": []map[string]string{rule("*", "deny"), rule(toolServer+"_*", "allow")},
+		"mcp": map[string]any{"servers": map[string]any{toolServer: map[string]any{"type": "remote", "url": url, "oauth": false,
+			"headers": map[string]string{"Authorization": "Bearer {env:" + toolTokenEnv + "}"}}}},
+	}
+}
+
+// confinedOpencodeEnv keeps opencode from picking up settings or instructions from anywhere else.
+func confinedOpencodeEnv(home string) []string {
+	return []string{"XDG_CONFIG_HOME=" + filepath.Join(home, "config"), "XDG_DATA_HOME=" + filepath.Join(home, "data"),
+		"XDG_STATE_HOME=" + filepath.Join(home, "state"), "OPENCODE_DISABLE_PROJECT_CONFIG=1", "OPENCODE_DISABLE_CLAUDE_CODE=1"}
 }
 
 // foreignTool returns the name of an ability in this output line that the app did not give the AI. The
@@ -262,8 +270,11 @@ func foreignTool(line string) string {
 			Server string `json:"server"`
 		} `json:"item"`
 		Part struct {
-			Type string `json:"type"`
-			Tool string `json:"tool"`
+			Type  string `json:"type"`
+			Tool  string `json:"tool"`
+			State struct {
+				Status string `json:"status"`
+			} `json:"state"`
 		} `json:"part"`
 	}
 	if json.Unmarshal([]byte(line), &m) != nil {
@@ -284,34 +295,45 @@ func foreignTool(line string) string {
 			return m.Item.Server
 		}
 	}
-	if m.Part.Type == "tool" && !strings.HasPrefix(m.Part.Tool, toolServer+"_") && m.Part.Tool != "invalid" { // opencode
+	// opencode reports a refused guess the same way, as an error: that one is harmless.
+	if m.Part.Type == "tool" && m.Part.State.Status != "error" && !strings.HasPrefix(m.Part.Tool, toolServer+"_") {
 		return m.Part.Tool
 	}
 	return ""
 }
 
-// runConfined runs one AI session on the AI's folder.
+// runConfined runs one AI session on a GameCube, Wii or adapter project.
 func runConfined(ctx context.Context, p Project, base *Report, t FnInfo, prompt, model, provider string, onLine func(string)) RunResult {
-	return runConfinedWith(ctx, p, func(ctx context.Context) string { return confinedCheck(ctx, p, base, t) }, prompt, model, provider, onLine)
-}
-
-func runConfinedWith(ctx context.Context, p Project, check func(context.Context) string, prompt, model, provider string, onLine func(string)) RunResult {
 	src := srcDir(p.ID)
 	if name := gameFileIn(p.ID, src); name != "" {
 		return RunResult{WeeklyPct: -1, Err: fmt.Errorf("a game file (%s) was found in the AI's folder, so the AI was not started", name)}
 	}
-	bench := &workbench{root: src, mayWrite: func(rel string) bool { return adapterSourceAllowed(p, rel) }, check: check}
+	return runWorkbench(ctx, p, &workbench{root: src, mayWrite: func(rel string) bool { return adapterSourceAllowed(p, rel) },
+		check: func(ctx context.Context) string { return confinedCheck(ctx, p, base, t) }}, prompt, model, provider, onLine)
+}
+
+// runWorkbench starts the chosen AI tool in an empty folder, with the workbench as its only way to do anything.
+func runWorkbench(ctx context.Context, p Project, bench *workbench, prompt, model, provider string, onLine func(string)) RunResult {
+	failed := func(err error) RunResult { return RunResult{WeeklyPct: -1, Err: err} }
+	if err := os.MkdirAll(scDir(p.ID), 0o755); err != nil {
+		return failed(err)
+	}
+	dir, err := os.MkdirTemp(scDir(p.ID), "session-")
+	if err != nil {
+		return failed(err)
+	}
+	defer os.RemoveAll(dir)
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	url, token, stop, err := bench.serve(ctx)
 	if err != nil {
-		return RunResult{WeeklyPct: -1, Err: err}
+		return failed(err)
 	}
 	defer func() { // a check still running must end before the app uses its own copy again
 		cancel()
 		stop()
 		bench.mu.Lock()
-		bench.mu.Unlock() //nolint:staticcheck
+		defer bench.mu.Unlock()
 	}()
 	foreign := ""
 	watch := func(line string) {
@@ -322,29 +344,35 @@ func runConfinedWith(ctx context.Context, p Project, check func(context.Context)
 		onLine(line)
 	}
 	noProxy := "127.0.0.1,localhost"
-	if old := os.Getenv("NO_PROXY") + os.Getenv("no_proxy"); old != "" {
+	if old := os.Getenv("NO_PROXY"); old != "" {
 		noProxy += "," + old
 	}
 	env := []string{toolTokenEnv + "=" + token, "NO_PROXY=" + noProxy, "no_proxy=" + noProxy}
+	ask := func(bin string, args ...string) string {
+		out, _ := newCmd(bin, args...).CombinedOutput()
+		return string(out)
+	}
 	var res RunResult
 	switch provider {
 	case "codex":
-		features, _ := exec.CommandContext(ctx, codexBin(), "features", "list").Output()
-		args, err := confinedCodexArgs(string(features), src, prompt, model, url)
+		args, err := confinedCodexArgs(ask(codexBin(), "features", "list"), dir, prompt, model, url)
 		if err != nil {
-			return RunResult{WeeklyPct: -1, Err: err}
+			return failed(err)
 		}
-		res = streamCodex(ctx, src, env, args, watch)
+		res = streamCodex(ctx, dir, env, args, watch)
 	case "api":
-		res = runOpencode(ctx, src, prompt, confinedOpencodeConfig(url), env, watch)
+		if !strings.Contains(ask(opencodeBin(), "run", "--help"), "--standalone") {
+			return failed(fmt.Errorf("this copy of the API-key helper is too old to be kept away from your files. Update it with the setup button, then press Start"))
+		}
+		env = append(env, confinedOpencodeEnv(filepath.Join(toolsDir(), "opencode-home"))...)
+		res = runOpencode(ctx, dir, prompt, confinedOpencodeConfig(url), env, watch)
 	default:
-		help, _ := exec.CommandContext(ctx, claudeBin(), "--help").Output()
-		args, err := confinedClaudeArgs(string(help), prompt, model, url)
+		args, err := confinedClaudeArgs(ask(claudeBin(), "--help"), prompt, model, url)
 		if err != nil {
-			return RunResult{WeeklyPct: -1, Err: err}
+			return failed(err)
 		}
 		// The app's tools are offered directly, without a search step, and a build may take a while.
-		res = streamClaude(ctx, src, append(env, "ENABLE_TOOL_SEARCH=false", "MCP_TOOL_TIMEOUT=3600000"), args, watch)
+		res = streamClaude(ctx, dir, append(env, "ENABLE_TOOL_SEARCH=false", "MCP_TOOL_TIMEOUT=3600000"), args, watch)
 	}
 	if foreign != "" {
 		res.Err = fmt.Errorf("the AI tool offered something the app does not allow (%s), so it was stopped", foreign)

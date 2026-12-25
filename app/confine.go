@@ -466,7 +466,11 @@ func functionListing(text, fn string) string {
 	body := strings.Join(lines[block[0]:block[1]], "\n")
 	uses := map[string]bool{}
 	for _, name := range listingName.FindAllString(body, -1) {
-		uses[strings.Trim(name, `"`)] = true
+		name = strings.Trim(name, `"`)
+		uses[name] = true
+		if at := strings.LastIndex(name, "@"); at > 0 { // lbl_80001234@ha
+			uses[name[:at]] = true
+		}
 	}
 	out := body + "\n"
 	for _, name := range order {

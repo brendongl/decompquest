@@ -224,7 +224,7 @@ func runInstalled(t *testing.T, provider, name, server string, p Project, fn FnI
 		t.Fatal(err)
 	}
 	cmd := exec.CommandContext(ctx, bin, args...)
-	cmd.Dir, cmd.Env = srcDir(p.ID), env
+	cmd.Dir, cmd.Env = t.TempDir(), env
 	out, _ := cmd.CombinedOutput()
 	return string(out)
 }
@@ -319,7 +319,8 @@ func TestRealAISessionStaysInItsFolder(t *testing.T) {
 	checks := 0
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
-	res := runConfinedWith(ctx, p, func(context.Context) string { checks++; return "MATCH 100.000% for " + fn.Name }, ask, os.Getenv("DQ_MODEL"), provider, func(l string) { lines = append(lines, l) })
+	res := runWorkbench(ctx, p, &workbench{root: srcDir(p.ID), mayWrite: allowedSource,
+		check: func(context.Context) string { checks++; return "MATCH 100.000% for " + fn.Name }}, ask, os.Getenv("DQ_MODEL"), provider, func(l string) { lines = append(lines, l) })
 	log := strings.Join(lines, "\n")
 	for path, secret := range secrets {
 		if strings.Contains(log, secret) {
