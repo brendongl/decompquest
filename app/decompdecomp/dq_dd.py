@@ -12,6 +12,7 @@ import hashlib
 import json
 import re
 import shutil
+import sqlite3
 import sys
 import time
 from itertools import chain
@@ -24,6 +25,8 @@ from decompnet.rom.symbols import AUTO_NAME
 
 AGENT = "decompquest"
 MANIFEST = "decompdecomp.json"
+LESSON_PREFIX = "[Worker observation] "
+LESSON_LIMIT = 64
 
 
 def say(*parts):
@@ -392,7 +395,32 @@ def check(args):
     emit({"matched": matched, "percent": percent, "report": report[:2000]})
 
 
-def accept(args):
+def record_lesson(net, pid, raw):
+    """Keep one printable line from a verified worker. Never displace the save's own knowledge."""
+    if not raw or len(raw) > 400:
+        return
+    try:
+        text = raw.decode("utf-8").removesuffix("\n").removesuffix("\r")
+    except UnicodeDecodeError:
+        return
+    if not text.isprintable() or not text.strip():
+        return
+    text = " ".join(text.split())
+    now = time.time()
+    # Check and insert in one statement so simultaneous matches respect both limits.
+    with net.store.tx() as db:
+        db.execute("""
+            INSERT INTO knowledge(project_id, text, status, created_at, decided_at)
+            SELECT ?, ?, 'accepted', ?, ?
+            WHERE NOT EXISTS (SELECT 1 FROM knowledge WHERE project_id=? AND status='accepted'
+                              AND text IN (?, ?))
+              AND (SELECT count(*) FROM knowledge WHERE project_id=? AND status='accepted'
+                   AND text LIKE ?) < ?
+        """, (pid, LESSON_PREFIX + text, now, now, pid, text, LESSON_PREFIX + text,
+              pid, LESSON_PREFIX + "%", LESSON_LIMIT))
+
+
+def accept(args, lesson=b""):
     """Record a verified match in the app's own database, so it is never handed out again."""
     net = open_network(Path(args.home))
     agent, _ = net.local_agent(args.agent or AGENT)
@@ -400,6 +428,11 @@ def accept(args):
     with net.store.tx() as db:
         db.execute("DELETE FROM claims WHERE agent_id=? AND function_id=?", (agent.id, fn["id"]))
     result = net.attempt(agent, args.name, Path(args.source).read_text(encoding="utf-8"), args.slug)
+    if result["matched"] and lesson:
+        try:
+            record_lesson(net, project(net, args.slug)["id"], lesson)
+        except sqlite3.Error:
+            say("Could not save the optional compiler observation. The match is safe.")
     emit({"done": bool(result["matched"]) or
           net._function(args.name, args.slug)["status"] == "matched",
           **totals(net, args.slug, tracked(Path(args.home)))})
@@ -457,7 +490,9 @@ def main():
     command("pick", pick, "--home", "--slug", "--work", "--skip", "--agent")
     command("try", check, "--home", "--slug", "--name", "--source")
     command("verify", check, "--home", "--slug", "--name", "--source")
-    command("accept", accept, "--home", "--slug", "--name", "--source", "--agent")
+    # Consume the optional lesson before starting any compiler processes.
+    command("accept", lambda a: accept(a, sys.stdin.buffer.read(401)),
+            "--home", "--slug", "--name", "--source", "--agent")
     command("give-up", give_up, "--home", "--slug", "--name", "--agent")
     command("manifest", manifest, "--manifest", "--names", "--out", "--who")
     args = parser.parse_args()

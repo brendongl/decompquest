@@ -1,5 +1,6 @@
 """Exercise the embedded picker without installing game tools or using disc data."""
 
+import io
 import json
 import sqlite3
 import tempfile
@@ -35,7 +36,7 @@ class PickTests(unittest.TestCase):
             CREATE TABLE functions(id INTEGER PRIMARY KEY, project_id, name, vram, n_insns, size DEFAULT 32,
                 asm DEFAULT 'jr $31', status DEFAULT 'open', best_score, abandons DEFAULT 0, unit, best_source, seed);
             CREATE TABLE claims(function_id INTEGER PRIMARY KEY, agent_id);
-            CREATE TABLE knowledge(id, project_id, status, text);
+            CREATE TABLE knowledge(id INTEGER PRIMARY KEY, project_id, status, text, created_at, decided_at);
             INSERT INTO functions(id, project_id, name, vram, n_insns) VALUES
                 (1, 1, 'first', 10, 3), (2, 1, 'next', 20, 4), (3, 1, 'last', 30, 5),
                 (4, 2, 'first', 10, 3);
@@ -106,6 +107,41 @@ class PickTests(unittest.TestCase):
                 self.claim(self.worker, "game", "first")
                 finish(self.args)
                 self.assertEqual(self.claims(), {4: 1})
+
+    def test_only_a_matching_attempt_adds_a_lesson_to_the_next_pick(self):
+        source = self.args.home / "attempt.c"
+        source.write_text("")
+        argv = ["dq_dd.py", "accept", "--home", str(self.args.home), "--slug", "game",
+                "--agent", "worker", "--name", "first", "--source", str(source)]
+        # An already-matched function alone must not qualify this attempt.
+        self.net._function.return_value = {"id": 1, "status": "matched"}
+        self.db.execute("INSERT INTO knowledge(project_id, status, text) VALUES (1, 'accepted', 'From save')")
+        for matched, raw in [(False, b"Discard me"), (True, b"From save"), (True, b" Signed  shift\r\n"),
+                             (True, b"Signed shift"), (True, b"Shift")]:
+            self.net.attempt.return_value = {"matched": matched}
+            with mock.patch("sys.argv", argv), mock.patch("sys.stdin", buffer=io.BytesIO(raw)):
+                dq_dd.main()
+        dq_dd.pick(self.args)
+        notes = (self.args.work / "knowledge.md").read_text()
+        self.assertEqual([line for line in notes.splitlines() if line.startswith("- ")],
+                         ["- From save", "- [Worker observation] Signed shift", "- [Worker observation] Shift"])
+
+    def test_lesson_limit_is_per_project_and_preserves_imported_notes(self):
+        self.db.execute("INSERT INTO knowledge(project_id, status, text) VALUES (1, 'accepted', 'From save')")
+        for i in range(dq_dd.LESSON_LIMIT + 1):
+            dq_dd.record_lesson(self.net, 1, f"Observation {i}".encode())
+        dq_dd.record_lesson(self.net, 2, b"Observation 0")
+        rows = self.db.execute("SELECT project_id, text FROM knowledge ORDER BY id").fetchall()
+        self.assertEqual(len(rows), dq_dd.LESSON_LIMIT + 2)
+        self.assertEqual(tuple(rows[0]), (1, "From save"))
+        self.assertEqual(tuple(rows[-1]), (2, "[Worker observation] Observation 0"))
+
+    def test_lesson_must_be_one_short_printable_line(self):
+        for raw in (b"", b"  \n", b"one\ntwo", b"hidden\x00", b"\xff", b"\x1b[31m", b"x" * 401):
+            dq_dd.record_lesson(self.net, 1, raw)
+        dq_dd.record_lesson(self.net, 1, b"x" * 400)
+        self.assertEqual([row["text"] for row in self.db.execute("SELECT text FROM knowledge")],
+                         [dq_dd.LESSON_PREFIX + "x" * 400])
 
     def test_unrelated_error_propagates_even_with_old_contention_wording(self):
         self.net.claim.side_effect = NetworkError("a different resource is claimed by another process")

@@ -47,6 +47,50 @@ func TestDecompdecompReplyKeysDoNotClash(t *testing.T) {
 	}
 }
 
+func TestDecompdecompLessonRequiresSmallUnlinkedFile(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("decompdecomp saves are Linux only")
+	}
+	work, outside := t.TempDir(), t.TempDir()
+	path := filepath.Join(work, "lesson.txt")
+	if err := os.WriteFile(path, []byte("Signed shift"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := readSmall(path); err != nil || string(got) != "Signed shift" {
+		t.Fatalf("ordinary lesson: %q, %v", got, err)
+	}
+	if err := os.WriteFile(path, make([]byte, 401), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readSmall(path); err == nil {
+		t.Fatal("accepted an oversized lesson")
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(outside, "lesson.txt")
+	if err := os.WriteFile(target, []byte("outside"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, link := range []func(string, string) error{os.Symlink, os.Link} {
+		if err := link(target, path); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := readSmall(path); err == nil {
+			t.Fatal("accepted a linked lesson")
+		}
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(outside, filepath.Join(work, "linked")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readSmall(filepath.Join(work, "linked", "lesson.txt")); err == nil {
+		t.Fatal("accepted a lesson through a linked folder")
+	}
+}
+
 // The AI controls its own folder, so the check service must never follow a link out of it.
 func TestCheckServiceRefusesLinks(t *testing.T) {
 	if runtime.GOOS != "linux" {
