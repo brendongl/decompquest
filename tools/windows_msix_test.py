@@ -109,6 +109,8 @@ def main():
 
     app.post("api/quit", {})
     time.sleep(3)
+    for place, folder in (("the normal folder", normal), ("the private folder", private)):
+        fact(f"{place} holds: {sorted(p.name for p in folder.iterdir()) if folder.exists() else 'nothing'}")
     e2e.powershell(f"Get-AppxPackage {NAME} | Remove-AppxPackage")
     time.sleep(3)
     fact(f"after uninstall: settings kept: {(data / 'config.json').exists()}; downloaded tools kept: {(data / 'tools').exists()}; work folder kept: {(work / 'projects').exists()}")

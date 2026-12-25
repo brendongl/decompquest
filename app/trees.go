@@ -765,6 +765,7 @@ func attempt(ctx context.Context, p Project, base *Report, t FnInfo) error {
 		return nil
 	}
 	if res.Err != nil {
+		logf("AI session failed: %v", res.Err)
 		withState(func() { st.Tried[key]--; piece.Attempts = st.Tried[key] })
 		finishPiece(piece, "tricky", t.Match, "The AI session failed before verification. Check your sign-in and selected model. No work from this attempt was accepted.")
 		stopShift("The AI session failed. Paused to protect your usage. Check sign-in and model access in Settings, then press Start.")

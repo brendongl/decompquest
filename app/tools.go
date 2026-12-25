@@ -490,7 +490,7 @@ func watchFirstBuild(key, dir string) func() {
 			if ents, _ := os.ReadDir(folders[0]); len(ents) > 0 {
 				setupProgress(key, "Build tools ready ("+sizeText(n, 0)+"). Building the game's code for the first time")
 			} else {
-				setupProgress(key, "Getting this game's original build tools, one time only (about 100 MB, "+sizeText(n, 0)+" ready)")
+				setupProgress(key, "Getting this game's build tools, one time only ("+sizeText(n, 0)+" of about 150 MB)")
 			}
 			select {
 			case <-done:

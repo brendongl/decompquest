@@ -143,7 +143,7 @@ class ConsoleWatch(threading.Thread):
         while not self.stop:
             for handle, title in self.visible().items():
                 if handle not in self.before:
-                    self.seen.setdefault(handle, title)
+                    self.seen.setdefault(handle, f"{title} (after: {results[-1] if results else 'start'})")
             time.sleep(0.05)
 
 
@@ -250,18 +250,20 @@ def install_ai_tools(app, data, env):
 
 def codex_sandbox(codex, data, env):
     """The app asks Codex for its no-administrator sandbox. Check commands really run and write inside it."""
-    with tempfile.TemporaryDirectory(dir=Path.home()) as folder:
-        python = data / "tools" / "venv" / "Scripts" / "python.exe"
-        command = [str(codex), "-c", 'windows.sandbox="unelevated"', "-c", 'sandbox_mode="workspace-write"', "sandbox", "--",
-                   str(python), "-c", "open('made-inside.txt','w').write('ok'); print('SANDBOX_OK')"]
-        out = subprocess.run(command, cwd=folder, env=env, capture_output=True, text=True, timeout=180)
-        ok = "SANDBOX_OK" in out.stdout and (Path(folder) / "made-inside.txt").exists()
-        print("codex sandbox:", out.returncode, out.stdout[-500:], out.stderr[-1500:])
-        if ok:
-            passed("codex: a command can run and write in the work folder inside the no-administrator sandbox")
-        else:
-            print("::warning::codex sandbox check did not pass; see the log above")
-        return ok
+    python = data / "tools" / "venv" / "Scripts" / "python.exe"
+    with tempfile.TemporaryDirectory(dir=Path.home()) as folder, tempfile.TemporaryDirectory(dir=Path.home()) as outside:
+        def attempt(target):
+            command = [str(codex), "-c", 'windows.sandbox="unelevated"', "sandbox", "--permission-profile", ":workspace", "--",
+                       str(python), "-c", f"open({target!r},'w').write('ok'); print('SANDBOX_OK')"]
+            out = subprocess.run(command, cwd=folder, env=env, capture_output=True, text=True, timeout=180,
+                                 creationflags=subprocess.CREATE_NO_WINDOW)  # how the app starts it
+            print("codex sandbox:", out.returncode, out.stdout[-500:], out.stderr[-1500:])
+            return "SANDBOX_OK" in out.stdout
+
+        need(attempt("made-inside.txt") and (Path(folder) / "made-inside.txt").exists(),
+             "codex: a command runs and writes in the work folder inside the no-administrator sandbox")
+        target = str(Path(outside) / "made-outside.txt")
+        need(not attempt(target) and not Path(target).exists(), "codex: the sandbox stops a command writing anywhere else")
 
 
 def build_and_verify(app, data, work, stub, shots):
@@ -304,6 +306,8 @@ def build_and_verify(app, data, work, stub, shots):
         for piece in state["pieces"]:
             if piece["status"] == "tricky":
                 rejected[(piece["function"], piece["note"])] = piece["match"]
+        if live["mode"] == "off" and "failed" in live["reason"]:
+            raise AssertionError(live["reason"] + "\n" + "\n".join(live["log"] or []))
         ready = {p["function"] for p in state["pieces"] if p["status"] == "ready" and p["match"] == 100}
         if any("Problem:" in ln for ln in live["log"] or []):
             raise AssertionError("the app reported a problem:\n" + "\n".join(live["log"]))
@@ -313,6 +317,9 @@ def build_and_verify(app, data, work, stub, shots):
     try:
         state = wait("both pieces to be verified", finished, 1500)
     finally:
+        app_log = data / "sparecycles.log"
+        if app_log.exists():
+            print("".join(app_log.read_text(encoding="utf-8", errors="replace").splitlines(True)[-12:]))
         log = tools / "stub.log"
         if log.exists():
             print(log.read_text(encoding="utf-8", errors="replace"))
@@ -391,8 +398,9 @@ def main():
         app, data, installed = install_like_a_user(exe, env, opts.evidence)
         codex = install_ai_tools(app, data, env)
         build_and_verify(app, data, work, stub, opts.evidence)
-        codex_sandbox(codex, data, env)
         need(not watch.seen, "no terminal window ever appeared", str(watch.seen))
+        codex_sandbox(codex, data, env)
+        need(not watch.seen, "no terminal window appears for commands in the Codex sandbox either", str(watch.seen))
         uninstall(app, installed, data, work, env)
     finally:
         watch.stop = True
