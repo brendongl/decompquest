@@ -6,9 +6,10 @@
 SECOND_RUN is a checkout of the base in which a separate, fresh run of the job was made. Safe means one of:
 
   * the change only stops things: a pause, a lower limit, a withdrawn agreement, a project taken out; or
-  * a second run of the job wrote the same four files.
+  * a second run of the job wrote the same five files.
 
-In both cases only the job's own files and only submitted projects may change. Prints JSON and exits 0 when safe,
+In both cases only the job's own files may change, and only submitted projects. For every other project just the
+checked commit may move, and only while its build scripts are the same, are the public template, or were reviewed. Prints JSON and exits 0 when safe,
 1 when a person is needed. Nothing merges because of this script alone: a workflow has to be told to use it.
 """
 
@@ -21,7 +22,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-FILES = ("registry/submissions.json", "registry/projects.json", "app/projects.json", "registry/launch.json")
+FILES = ("registry/submissions.json", "registry/projects.json", "app/projects.json", "registry/launch.json", "registry/pins.json")
+START = "starting point, not read by a person"  # projcheck.ByStart; only a person adds those
 MOVING = ("progressPct", "lastActivity")  # numbers that change between two runs and steer nothing
 MAX_CHANGED = 25
 MAX_NEW = 5
@@ -97,12 +99,23 @@ def check(base: Path, head: Path, again: Path | None, changed: list[str]) -> dic
     if new_file.get("schema") != 1 or subs_file.get("schema") != 1:
         problems.append("unknown file version")
 
+    pins_file = load(head, FILES[4])
+    old_pins, pins = by_repo(load(base, FILES[4])["projects"], "pins"), by_repo(pins_file["projects"], "pins")
+    if pins_file.get("schema") != 1:
+        problems.append("unknown file version")
+    problems += check_pins(old_pins, pins, reviews)
+
     submitted = set(subs) | {str(s["was"]).lower() for s in subs.values() if s.get("was")}
     if set(old_subs) - submitted:
         problems.append("a submission disappeared without a trace")
     touched, stopping = set(), True
     for repo in sorted(set(old) | set(new) | set(old_rules) | set(new_rules)):
         if old.get(repo) == new.get(repo) and old_rules.get(repo) == new_rules.get(repo):
+            continue
+        if repo not in submitted and only_pin(old.get(repo), new.get(repo)) and old_rules.get(repo) == new_rules.get(repo):
+            stopping = False
+            if new[repo].get("pin") != pins.get(repo, {}).get("commit"):
+                problems.append(f"{ascii(repo)}: people would build code that nobody checked")
             continue
         touched.add(repo)
         if repo not in submitted:
@@ -133,7 +146,7 @@ def check(base: Path, head: Path, again: Path | None, changed: list[str]) -> dic
             before = (old_subs.get(repo) or {}).get("approval") or {}
             how = (approval or {}).get("how")
             fine = {"template": True, "review": approval and (reviews.get(repo, {}).get("scripts") == approval["scripts"] or before == approval),
-                    "catalogue": bool(old.get(repo, {}).get("supported"))}.get(how, False)
+                    START: approval and approval["scripts"] in (before.get("scripts"), old_pins.get(repo, {}).get("scripts"))}.get(how, False)
             if not fine or not COMMIT.fullmatch(str(entry.get("pin"))) or entry["pin"] != approval["commit"]:
                 say("people would build code that nobody checked")
             if entry["template"] != "dtk" or entry["console"] not in ("GameCube", "Wii") or entry.get("gate"):
@@ -154,6 +167,32 @@ def check(base: Path, head: Path, again: Path | None, changed: list[str]) -> dic
                 if steady(load(again, name)) != steady(load(head, name)):
                     problems.append(f"a second run wrote something else in {name}")
     return {"safe": not problems, "stops_only": stopping, "problems": problems}
+
+
+def only_pin(old: dict | None, new: dict | None) -> bool:
+    return bool(old and new and new.get("pin")) and {**old, "pin": None} == {**new, "pin": None}
+
+
+def check_pins(old: dict[str, dict], new: dict[str, dict], reviews: dict[str, dict]) -> list[str]:
+    problems = [f"{ascii(repo)}: its checked commit disappeared" for repo in sorted(set(old) - set(new))]
+    for repo, row in new.items():
+        before = old.get(repo, {})
+        if row == before:
+            continue
+        same = row["scripts"] == before.get("scripts")
+        fine = row["how"] == "template" or row["how"] == "review" and row["scripts"] in (
+            reviews.get(repo, {}).get("scripts"), before.get("scripts") if before.get("how") == "review" else None)
+        if not (fine or same and row["how"] == before["how"]) or row["how"] not in ("template", "review", START):
+            problems.append(f"{ascii(repo)}: people would build code that nobody checked")
+        if before and row["repoId"] != before["repoId"]:
+            problems.append(f"{ascii(repo)}: another repository")
+        if row.get("held") and (row["commit"], row["scripts"], row["how"]) != (before.get("commit"), before.get("scripts"), before.get("how")):
+            problems.append(f"{ascii(repo)}: a held project moved")
+        if row.get("config") and row.get("config") != before.get("config"):
+            problems.append(f"{ascii(repo)}: its settings files need a look")
+        if not REPO.fullmatch(row["repo"]) or not COMMIT.fullmatch(row["commit"]):
+            problems.append(f"{ascii(repo)}: unsafe name or commit")
+    return problems
 
 
 def steady(value: object) -> object:

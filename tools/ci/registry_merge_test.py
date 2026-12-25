@@ -23,10 +23,11 @@ RULES = {"id": "quest", "repo": "team/quest", "consent": "agreed", "consentUrl":
 SUB = {"repo": "team/quest", "repoId": 7, "state": "listed", "agreed": True, "approval": APPROVAL, "project": PROJECT}
 OTHER = {**PROJECT, "id": "other", "repo": "some/other"}
 OTHER_RULES = {"id": "other", "repo": "some/other", "consent": "none", "maxOpen": 3, "batch": 3, "paused": False}
+OTHER_PIN = {"repo": "some/other", "repoId": 8, "commit": PIN, "scripts": SCRIPTS, "how": merge.START}
 
 
 def state(listed: bool = True) -> dict:
-    return copy.deepcopy({"projects": [OTHER] + [PROJECT] * listed, "rules": [OTHER_RULES] + [RULES] * listed, "subs": [SUB] * listed, "reviews": []})
+    return copy.deepcopy({"projects": [OTHER] + [PROJECT] * listed, "pins": [OTHER_PIN], "rules": [OTHER_RULES] + [RULES] * listed, "subs": [SUB] * listed, "reviews": []})
 
 
 class Test(unittest.TestCase):
@@ -37,6 +38,7 @@ class Test(unittest.TestCase):
     def write(self, name: str, data: dict) -> Path:
         root = self.root / name
         for path, value in {"registry/projects.json": data["projects"], "app/projects.json": data.get("copy", data["projects"]),
+                            "registry/pins.json": {"schema": 1, "projects": data["pins"]},
                             "registry/launch.json": {"schema": 1, "projects": data["rules"]},
                             "registry/submissions.json": {"schema": 1, "projects": data["subs"]},
                             "internal/projcheck/reviewed.json": {"schema": 1, "projects": data["reviews"]}, **data.get("extra", {})}.items():
@@ -59,6 +61,41 @@ class Test(unittest.TestCase):
         moved = self.edit(lambda d: d["projects"][1].update(progressPct=50, lastActivity="later"))
         self.assertTrue(self.judge(state(False), state(), moved)["safe"], "progress may differ between two runs")
         self.assertFalse(self.judge(state(False), state(), self.edit(lambda d: d["projects"][1].update(pin=NEXT)))["safe"])
+
+    def test_a_checked_commit_moves_only_with_the_same_scripts(self) -> None:
+        def move(d, **pin):
+            d["projects"][0]["pin"] = NEXT
+            d["pins"][0].update(commit=NEXT, **pin)
+        plain = self.edit(move)
+        self.assertFalse(self.judge(state(), plain)["safe"], "needs the second run")
+        result = self.judge(state(), plain, plain)
+        self.assertTrue(result["safe"] and not result["stops_only"], result)
+        held = self.edit(lambda d: d["pins"][0].update(held="The build scripts changed.", waiting="d" * 64))
+        self.assertTrue(self.judge(state(), held)["safe"])
+        reviewed = state()
+        reviewed["reviews"] = [{"repo": "some/other", "scripts": "d" * 64}]
+        after = copy.deepcopy(reviewed)
+        move(after, scripts="d" * 64, how="review")
+        self.assertTrue(self.judge(reviewed, after, after)["safe"])
+
+        def first(d):
+            del d["pins"][0]
+            d["projects"][0].pop("pin")
+        for name, base, change in (
+                ("other scripts", state(), lambda d: move(d, scripts="d" * 64)),
+                ("made-up review", state(), lambda d: move(d, scripts="d" * 64, how="review")),
+                ("start called review", state(), lambda d: move(d, how="review")),
+                ("made-up reason", state(), lambda d: move(d, how="fine")),
+                ("new starting point", self.edit(first), lambda d: None),
+                ("only the list", state(), lambda d: d["projects"][0].update(pin=NEXT)),
+                ("another repository", state(), lambda d: move(d, repoId=9)),
+                ("held but moved", state(), lambda d: move(d, held="x")),
+                ("no pin left", state(), lambda d: d["projects"][0].pop("pin")),
+                ("row gone", state(), lambda d: d["pins"].clear()),
+                ("more than the pin", state(), lambda d: (move(d), d["projects"][0].update(sha1="x")))):
+            with self.subTest(name):
+                head = self.edit(change)
+                self.assertFalse(self.judge(base, head, head)["safe"])
 
     def test_stops_need_no_second_run(self) -> None:
         def gone(d):

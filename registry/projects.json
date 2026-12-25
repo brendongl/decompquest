@@ -6,6 +6,7 @@
     "region": "USA",
     "repo": "Cenzo239/radiant-dawn-decomp",
     "branch": "main",
+    "lastActivity": "2026-11-30T16:48:46Z",
     "version": "RFEE01",
     "emoji": "⚔️",
     "color": "#3949ab",
@@ -21,7 +22,7 @@
     "gate": "",
     "rules": "CONTRIBUTING.md",
     "finished": false,
-    "lastActivity": "2026-11-30T16:48:46Z"
+    "pin": "bff30ad7d254ca1e8fa1f77be2f58916e6ae4207"
   },
   {
     "id": "geist-decompiled",
@@ -30,6 +31,7 @@
     "region": "USA",
     "repo": "Armusss/geist-decompiled",
     "branch": "main",
+    "lastActivity": "2026-11-30T03:14:33Z",
     "version": "GITE01",
     "emoji": "🎮",
     "color": "#78909c",
@@ -45,7 +47,7 @@
     "gate": "",
     "rules": "CONTRIBUTING.md",
     "finished": false,
-    "lastActivity": "2026-11-30T03:14:33Z"
+    "pin": "da48b16efd7b1df89577b246823f2efefb063b4f"
   },
   {
     "id": "fsa",
@@ -54,6 +56,7 @@
     "region": "USA",
     "repo": "sh1ftmaker/fsa",
     "branch": "matching",
+    "lastActivity": "2026-11-28T09:33:53Z",
     "version": "G4SE01",
     "emoji": "🗡️",
     "color": "#3fa34d",
@@ -69,7 +72,7 @@
     "gate": "python3 tools/gate.py",
     "rules": "CONTRIBUTING.md",
     "finished": false,
-    "lastActivity": "2026-11-28T09:33:53Z"
+    "pin": "149e2d9990acaa898074eb3afae0f925060b040e"
   },
   {
     "id": "rb3",
@@ -78,6 +81,7 @@
     "region": "USA",
     "repo": "freeqaz/rb3",
     "branch": "master",
+    "lastActivity": "2026-11-29T02:37:48Z",
     "version": "SZBE69",
     "emoji": "🎸",
     "color": "#d81b60",
@@ -93,7 +97,7 @@
     "gate": "",
     "rules": "CONTRIBUTING.md",
     "finished": false,
-    "lastActivity": "2026-11-29T02:37:48Z"
+    "pin": "cfd6122aacb97ad09187436787a9a0ff371845a1"
   },
   {
     "id": "egggame",
@@ -102,6 +106,7 @@
     "region": "USA",
     "repo": "MedicineHatMan/EggGame",
     "branch": "main",
+    "lastActivity": "2026-11-15T19:39:28Z",
     "version": "GEZE8P",
     "emoji": "🎮",
     "color": "#5c6bc0",
@@ -117,7 +122,7 @@
     "gate": "",
     "rules": "",
     "finished": false,
-    "lastActivity": "2026-11-15T19:39:28Z"
+    "pin": "7772c0cf7e142eeee0cdb841acd7a97be5e73b83"
   },
   {
     "id": "crashwoc-decomp-gc",
@@ -126,6 +131,7 @@
     "region": "USA",
     "repo": "denzi-gh/crashwoc-decomp-gc",
     "branch": "main",
+    "lastActivity": "2026-11-01T03:43:11Z",
     "version": "GCBE7D",
     "emoji": "🦊",
     "color": "#ef6c00",
@@ -141,7 +147,7 @@
     "gate": "",
     "rules": "",
     "finished": false,
-    "lastActivity": "2026-11-01T03:43:11Z"
+    "pin": "9ab3fa7e18c2201bbd3da865bcd178e9188fcda6"
   },
   {
     "id": "decomp",
@@ -150,6 +156,7 @@
     "region": "EUR",
     "repo": "Alice-2010/Decomp",
     "branch": "master",
+    "lastActivity": "2026-11-14T07:19:34Z",
     "version": "SALP4Q",
     "emoji": "🎮",
     "color": "#ab47bc",
@@ -165,7 +172,7 @@
     "gate": "",
     "rules": "CONTRIBUTING.md",
     "finished": false,
-    "lastActivity": "2026-11-14T07:19:34Z"
+    "pin": "768231d6d37f2065a12825deb6bb968cfa660004"
   },
   {
     "id": "nkhoit-fzgx",
@@ -174,6 +181,7 @@
     "region": "USA",
     "repo": "nkhoit/fzgx",
     "branch": "main",
+    "lastActivity": "2026-10-23T05:01:36Z",
     "version": "GFZE01",
     "emoji": "🎮",
     "color": "#42a5f5",
@@ -189,7 +197,7 @@
     "gate": "",
     "rules": "CONTRIBUTING.md",
     "finished": false,
-    "lastActivity": "2026-10-23T05:01:36Z"
+    "pin": "6025590fd9777b610cb8d7916a4ef8d7ef2e2c24"
   },
   {
     "id": "fzgx",
@@ -198,6 +206,7 @@
     "region": "USA",
     "repo": "rayanht/fzgx",
     "branch": "main",
+    "lastActivity": "2026-09-16T20:40:33Z",
     "version": "GFZE01",
     "emoji": "🎮",
     "color": "#42a5f5",
@@ -213,7 +222,7 @@
     "gate": "",
     "rules": "CONTRIBUTING.md",
     "finished": false,
-    "lastActivity": "2026-09-16T20:40:33Z"
+    "pin": "3a0542c9d1b58f7a907f932bc00e3657b382e9aa"
   },
   {
     "id": "ffcc",
@@ -222,6 +231,7 @@
     "region": "USA",
     "repo": "zcanann/FFCC-Decomp",
     "branch": "main",
+    "lastActivity": "2026-11-26T01:21:37Z",
     "version": "GCCE01",
     "emoji": "🎮",
     "color": "#78909c",
@@ -237,7 +247,7 @@
     "gate": "",
     "rules": "",
     "finished": false,
-    "lastActivity": "2026-11-26T01:21:37Z"
+    "pin": "7e83f88e94bed4cda30c5b3d2168604f1c57cf3c"
   },
   {
     "id": "fepor",
@@ -246,6 +256,7 @@
     "region": "USA",
     "repo": "persecom/fepor-decomp",
     "branch": "main",
+    "lastActivity": "2026-11-29T04:09:27Z",
     "version": "GFEE01",
     "emoji": "⚔️",
     "color": "#3949ab",
@@ -260,8 +271,7 @@
     "sha1": "9d00d7d407750b82cb1cfccc56f8aa8a89cc8851",
     "gate": "",
     "rules": "",
-    "finished": false,
-    "lastActivity": "2026-11-29T04:09:27Z"
+    "finished": false
   },
   {
     "id": "gauntlet-dark-legacy",
@@ -270,6 +280,7 @@
     "region": "USA",
     "repo": "sabishii-bit/Gauntlet-Dark-Legacy-Decompilation",
     "branch": "main",
+    "lastActivity": "2026-09-25T14:24:41Z",
     "version": "GUNE5D",
     "revision": "1",
     "emoji": "🎮",
@@ -286,7 +297,7 @@
     "gate": "",
     "rules": "",
     "finished": false,
-    "lastActivity": "2026-09-25T14:24:41Z"
+    "pin": "4fdf0492d5d828b16ee1a961c17bf855a8d2668f"
   },
   {
     "id": "mkgp2",
@@ -295,6 +306,7 @@
     "region": "JPN",
     "repo": "naari3/mkgp2-decomp",
     "branch": "main",
+    "lastActivity": "2026-12-02T14:17:19Z",
     "version": "GNLJ82",
     "emoji": "🏎️",
     "color": "#e53935",
@@ -310,7 +322,7 @@
     "gate": "",
     "rules": "CONTRIBUTING.md",
     "finished": false,
-    "lastActivity": "2026-12-02T14:17:19Z"
+    "pin": "378722a4d7102d97fd92784658b0003113bcd728"
   },
   {
     "id": "marioparty8",
@@ -319,6 +331,7 @@
     "region": "USA",
     "repo": "benhazey/marioparty8-decomp",
     "branch": "main",
+    "lastActivity": "2026-10-25T22:53:14Z",
     "version": "RM8E01",
     "emoji": "🍄",
     "color": "#e53935",
@@ -334,7 +347,7 @@
     "gate": "",
     "rules": "",
     "finished": false,
-    "lastActivity": "2026-10-25T22:53:14Z"
+    "pin": "47a3d4b6541ca14cb83da9921297eb1dfb5ea281"
   },
   {
     "id": "mhtri",
@@ -343,6 +356,7 @@
     "region": "USA",
     "repo": "InusualZ/mhtri-decomp",
     "branch": "main",
+    "lastActivity": "2026-11-28T19:27:49Z",
     "version": "RMHE08",
     "emoji": "🎮",
     "color": "#ffa726",
@@ -358,7 +372,7 @@
     "gate": "",
     "rules": "",
     "finished": false,
-    "lastActivity": "2026-11-28T19:27:49Z"
+    "pin": "c5a162264c50cfd1dd74acecee2cc16ac87cae34"
   },
   {
     "id": "mvp2005",
@@ -367,6 +381,7 @@
     "region": "USA",
     "repo": "mitsevox/mvp2005",
     "branch": "main",
+    "lastActivity": "2026-12-02T14:16:05Z",
     "version": "GV4E69-rev0",
     "revision": "0",
     "emoji": "⚽",
@@ -383,7 +398,7 @@
     "gate": "",
     "rules": "CONTRIBUTING.md",
     "finished": false,
-    "lastActivity": "2026-12-02T14:16:05Z"
+    "pin": "b0a43684004355ab0a19f1117df047b793a107bd"
   },
   {
     "id": "pbr",
@@ -392,6 +407,7 @@
     "region": "EUR",
     "repo": "pbr-ret/pbr-decomp",
     "branch": "main",
+    "lastActivity": "2026-12-02T12:08:19Z",
     "version": "RPBP01",
     "emoji": "⚡",
     "color": "#fbc02d",
@@ -407,7 +423,7 @@
     "gate": "",
     "rules": "CONTRIBUTING.md",
     "finished": false,
-    "lastActivity": "2026-12-02T12:08:19Z"
+    "pin": "7b3dbe7fd7f3f6c7739945cce035b72eebffc76d"
   },
   {
     "id": "n100f",
@@ -416,6 +432,7 @@
     "region": "USA",
     "repo": "mitsevox/n100f",
     "branch": "main",
+    "lastActivity": "2026-11-16T07:38:46Z",
     "version": "GIHE78-rev0",
     "revision": "0",
     "emoji": "🎮",
@@ -432,7 +449,7 @@
     "gate": "",
     "rules": "CONTRIBUTING.md",
     "finished": false,
-    "lastActivity": "2026-11-16T07:38:46Z"
+    "pin": "680b08782b0044854b853c7cc47a69ca8ac5ec6a"
   },
   {
     "id": "sdwiidecomp",
@@ -441,6 +458,7 @@
     "region": "USA",
     "repo": "Grien25/SDWiiDecomp",
     "branch": "main",
+    "lastActivity": "2025-07-27T22:08:46Z",
     "version": "SPDE52",
     "emoji": "🎮",
     "color": "#42a5f5",
@@ -456,7 +474,7 @@
     "gate": "",
     "rules": "",
     "finished": false,
-    "lastActivity": "2025-07-27T22:08:46Z"
+    "pin": "b3e9a0af5c725a6ce727bbbaa8243e2ac2ce3fb8"
   },
   {
     "id": "shsm",
@@ -465,6 +483,7 @@
     "region": "USA",
     "repo": "jeejfaafq1-deu/shsm-decomp",
     "branch": "main",
+    "lastActivity": "2026-11-16T16:54:59Z",
     "version": "R5WEA4",
     "emoji": "🎮",
     "color": "#8d6e63",
@@ -480,7 +499,7 @@
     "gate": "",
     "rules": "",
     "finished": false,
-    "lastActivity": "2026-11-16T16:54:59Z"
+    "pin": "af8e248059fbd7ff77cc7d3c794016ee96800c7c"
   },
   {
     "id": "sonicheroes",
@@ -489,6 +508,7 @@
     "region": "USA",
     "repo": "Jovinull/sonicheroes",
     "branch": "main",
+    "lastActivity": "2026-11-24T18:00:21Z",
     "version": "G9SE8P",
     "emoji": "💨",
     "color": "#1e88e5",
@@ -504,7 +524,7 @@
     "gate": "",
     "rules": "CONTRIBUTING.md",
     "finished": false,
-    "lastActivity": "2026-11-24T18:00:21Z"
+    "pin": "2d7a2ba54d4b389ef88c1121d50831991ab43af6"
   },
   {
     "id": "sms-english",
@@ -513,6 +533,7 @@
     "region": "USA",
     "repo": "chasem-dev/sms-english",
     "branch": "main",
+    "lastActivity": "2026-10-07T01:58:38Z",
     "version": "GMSE01",
     "emoji": "☀️",
     "color": "#f39c12",
@@ -528,7 +549,7 @@
     "gate": "",
     "rules": "",
     "finished": false,
-    "lastActivity": "2026-10-07T01:58:38Z"
+    "pin": "d5f4eb3eb54ac49638b5513efb1fc368068805da"
   },
   {
     "id": "sms",
@@ -537,6 +558,7 @@
     "region": "JPN",
     "repo": "doldecomp/sms",
     "branch": "main",
+    "lastActivity": "2026-12-02T11:18:02Z",
     "version": "GMSJ01",
     "emoji": "☀️",
     "color": "#f39c12",
@@ -552,7 +574,7 @@
     "gate": "",
     "rules": "",
     "finished": false,
-    "lastActivity": "2026-12-02T11:18:02Z"
+    "pin": "c565b1296cad0e92fa37ef6864ef762934d80a1a"
   },
   {
     "id": "graffito",
@@ -561,6 +583,7 @@
     "region": "JPN",
     "repo": "ryanbevins/Graffito-Decomp",
     "branch": "main",
+    "lastActivity": "2026-10-04T16:39:10Z",
     "version": "GMSJ01",
     "emoji": "☀️",
     "color": "#f39c12",
@@ -576,7 +599,7 @@
     "gate": "",
     "rules": "CONTRIBUTING.md",
     "finished": false,
-    "lastActivity": "2026-10-04T16:39:10Z"
+    "pin": "76ff03cdd5ed8855148a11dc3fa8f11425fd31f0"
   },
   {
     "id": "ssgs2",
@@ -585,6 +608,7 @@
     "region": "USA",
     "repo": "SSGS2/ssgs2-decomp",
     "branch": "main",
+    "lastActivity": "2026-11-26T22:48:43Z",
     "version": "R2PE9B",
     "emoji": "⚽",
     "color": "#2e7d32",
@@ -600,7 +624,7 @@
     "gate": "",
     "rules": "",
     "finished": false,
-    "lastActivity": "2026-11-26T22:48:43Z"
+    "pin": "7c886a818f3f5adb1aeeaea4a39766d1eb777b86"
   },
   {
     "id": "incredibles",
@@ -609,6 +633,7 @@
     "region": "USA",
     "repo": "seilc/incredibles",
     "branch": "main",
+    "lastActivity": "2026-11-25T18:00:25Z",
     "version": "GICE78",
     "emoji": "🎮",
     "color": "#5c6bc0",
@@ -623,8 +648,7 @@
     "sha1": "c7413be2fba5b8cc47b7506ecb7785677a4a1c12",
     "gate": "",
     "rules": "",
-    "finished": false,
-    "lastActivity": "2026-11-25T18:00:25Z"
+    "finished": false
   },
   {
     "id": "thelaststorydecomp",
@@ -633,6 +657,7 @@
     "region": "EUR",
     "repo": "TheSoraHD/TheLastStoryDecomp",
     "branch": "main",
+    "lastActivity": "2026-12-02T10:47:52Z",
     "version": "SLSP01",
     "emoji": "🎮",
     "color": "#26a69a",
@@ -648,7 +673,7 @@
     "gate": "",
     "rules": "",
     "finished": false,
-    "lastActivity": "2026-12-02T10:47:52Z"
+    "pin": "17e0b773acba0fb6c119a5af0603a5f15370d059"
   },
   {
     "id": "sims2decomp",
@@ -657,6 +682,7 @@
     "region": "USA",
     "repo": "natebag/Sims2DECOMP",
     "branch": "main",
+    "lastActivity": "2026-06-10T04:16:10Z",
     "version": "G4ZE69",
     "emoji": "🎮",
     "color": "#8d6e63",
@@ -672,7 +698,7 @@
     "gate": "",
     "rules": "CONTRIBUTING.md",
     "finished": false,
-    "lastActivity": "2026-06-10T04:16:10Z"
+    "pin": "72278b244e431de11a88e658fb81df8e5057a3aa"
   },
   {
     "id": "bustin-out",
@@ -681,6 +707,7 @@
     "region": "USA",
     "repo": "daftblazer/bustin-out-decomp",
     "branch": "main",
+    "lastActivity": "2026-10-11T00:02:02Z",
     "version": "G4ME69",
     "emoji": "🎮",
     "color": "#ef5350",
@@ -696,7 +723,7 @@
     "gate": "",
     "rules": "",
     "finished": false,
-    "lastActivity": "2026-10-11T00:02:02Z"
+    "pin": "d8483a607d42e0d710bb9e2d6b27f56630d4b09c"
   },
   {
     "id": "wiiplay",
@@ -705,6 +732,7 @@
     "region": "USA",
     "repo": "Nikman800/wiiplay",
     "branch": "main",
+    "lastActivity": "2026-10-30T07:38:48Z",
     "version": "RHAE01",
     "emoji": "🎮",
     "color": "#8d6e63",
@@ -720,7 +748,7 @@
     "gate": "",
     "rules": "",
     "finished": false,
-    "lastActivity": "2026-10-30T07:38:48Z"
+    "pin": "abd0cbf94569add3cd619f62bb7733b2bf78f661"
   },
   {
     "id": "crackdown2",
@@ -729,6 +757,7 @@
     "region": "",
     "repo": "matty45/Crackdown2-Decomp",
     "branch": "main",
+    "lastActivity": "2026-12-02T11:55:57Z",
     "version": "",
     "emoji": "🎮",
     "color": "#ef5350",
@@ -744,8 +773,7 @@
     "sha1": "",
     "gate": "",
     "rules": "CONTRIBUTING.md",
-    "finished": false,
-    "lastActivity": "2026-12-02T11:55:57Z"
+    "finished": false
   },
   {
     "id": "moh-frontline",
@@ -754,6 +782,7 @@
     "region": "USA",
     "repo": "kyleckroeger/moh-frontline-decomp",
     "branch": "main",
+    "lastActivity": "2026-12-02T11:57:59Z",
     "version": "GMFE69",
     "emoji": "🎮",
     "color": "#ffa726",
@@ -769,8 +798,7 @@
     "sha1": "",
     "gate": "",
     "rules": "CONTRIBUTING.md",
-    "finished": false,
-    "lastActivity": "2026-12-02T11:57:59Z"
+    "finished": false
   },
   {
     "id": "moh-rising-sun",
@@ -779,6 +807,7 @@
     "region": "USA",
     "repo": "lifewillbeokay/moh-rising-sun",
     "branch": "main",
+    "lastActivity": "2026-11-29T04:26:23Z",
     "version": "GR8E69",
     "emoji": "🎮",
     "color": "#78909c",
@@ -794,8 +823,7 @@
     "sha1": "",
     "gate": "",
     "rules": "CONTRIBUTING.md",
-    "finished": false,
-    "lastActivity": "2026-11-29T04:26:23Z"
+    "finished": false
   },
   {
     "id": "scott-pilgrim-switch",
@@ -804,6 +832,7 @@
     "region": "",
     "repo": "jwfeniello/scott-pilgrim-switch-decomp",
     "branch": "main",
+    "lastActivity": "2026-11-25T21:48:13Z",
     "version": "switch",
     "emoji": "🎮",
     "color": "#26a69a",
@@ -819,8 +848,7 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": false,
-    "lastActivity": "2026-11-25T21:48:13Z"
+    "finished": false
   },
   {
     "id": "stretch-panic-usa",
@@ -829,6 +857,7 @@
     "region": "USA",
     "repo": "Harskov/stretch-panic-usa",
     "branch": "main",
+    "lastActivity": "2026-11-26T11:01:00Z",
     "version": "SLUS_201.82",
     "emoji": "🎮",
     "color": "#42a5f5",
@@ -844,8 +873,7 @@
     "sha1": "0a330e76424b7254e4096d8809b2a927603d3581",
     "gate": "",
     "rules": "CONTRIBUTING.md",
-    "finished": false,
-    "lastActivity": "2026-11-26T11:01:00Z"
+    "finished": false
   },
   {
     "id": "thps64",
@@ -854,6 +882,7 @@
     "region": "",
     "repo": "andrewnakas/thps64",
     "branch": "main",
+    "lastActivity": "2026-10-24T18:19:07Z",
     "version": "",
     "emoji": "🎮",
     "color": "#8d6e63",
@@ -869,8 +898,7 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": false,
-    "lastActivity": "2026-10-24T18:19:07Z"
+    "finished": false
   },
   {
     "id": "acnl",
@@ -879,6 +907,7 @@
     "region": "",
     "repo": "RedShyGuy/acnl-decomp",
     "branch": "master",
+    "lastActivity": "2026-11-24T19:01:14Z",
     "version": "0004000000086300",
     "emoji": "🍃",
     "color": "#66bb6a",
@@ -894,16 +923,16 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": false,
-    "lastActivity": "2026-11-24T19:01:14Z"
+    "finished": false
   },
   {
     "id": "bw1",
-    "game": "Black & White",
+    "game": "Black \u0026 White",
     "console": "PC",
     "region": "",
     "repo": "openblack/bw1-decomp",
     "branch": "main",
+    "lastActivity": "2026-11-30T19:50:19Z",
     "version": "BW1W120",
     "emoji": "🎮",
     "color": "#78909c",
@@ -919,8 +948,7 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": false,
-    "lastActivity": "2026-11-30T19:50:19Z"
+    "finished": false
   },
   {
     "id": "bof3",
@@ -929,6 +957,7 @@
     "region": "",
     "repo": "raulcorreia7/bof3-decomp",
     "branch": "main",
+    "lastActivity": "2026-12-02T10:08:42Z",
     "version": "",
     "emoji": "🎮",
     "color": "#26a69a",
@@ -944,8 +973,7 @@
     "sha1": "",
     "gate": "",
     "rules": "CONTRIBUTING.md",
-    "finished": false,
-    "lastActivity": "2026-12-02T10:08:42Z"
+    "finished": false
   },
   {
     "id": "cmr2decomp",
@@ -954,11 +982,12 @@
     "region": "",
     "repo": "pablocpas/CMR2Decomp",
     "branch": "main",
+    "lastActivity": "2026-11-07T09:50:46Z",
     "version": "CMR2",
     "emoji": "🏁",
     "color": "#546e7a",
     "aiPolicy": "assisted",
-    "aiEvidence": "README.md: \"> [!NOTE] > This project is heavily AI-assisted. Most of the decompiled source, > tooling and documentation was written by AI coding agents (Anthropic's Claude > and OpenAI's Codex) under human direction\"",
+    "aiEvidence": "README.md: \"\u003e [!NOTE] \u003e This project is heavily AI-assisted. Most of the decompiled source, \u003e tooling and documentation was written by AI coding agents (Anthropic's Claude \u003e and OpenAI's Codex) under human direction\"",
     "progressPct": 56.34,
     "template": "",
     "supported": false,
@@ -969,8 +998,7 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": false,
-    "lastActivity": "2026-11-07T09:50:46Z"
+    "finished": false
   },
   {
     "id": "conkers-bfd",
@@ -979,6 +1007,7 @@
     "region": "USA",
     "repo": "DevOldSchool/conkers-bfd-decomp",
     "branch": "main",
+    "lastActivity": "2026-12-02T09:27:46Z",
     "version": "us",
     "emoji": "🎮",
     "color": "#26a69a",
@@ -994,8 +1023,7 @@
     "sha1": "",
     "gate": "",
     "rules": "CONTRIBUTING.md",
-    "finished": false,
-    "lastActivity": "2026-12-02T09:27:46Z"
+    "finished": false
   },
   {
     "id": "conker",
@@ -1004,6 +1032,7 @@
     "region": "",
     "repo": "sholdee/conker-decomp",
     "branch": "master",
+    "lastActivity": "2026-12-02T08:28:49Z",
     "version": "",
     "emoji": "🎮",
     "color": "#26a69a",
@@ -1019,8 +1048,7 @@
     "sha1": "",
     "gate": "",
     "rules": "CONTRIBUTING.md",
-    "finished": false,
-    "lastActivity": "2026-12-02T08:28:49Z"
+    "finished": false
   },
   {
     "id": "desktop-melee",
@@ -1029,6 +1057,7 @@
     "region": "",
     "repo": "Mwrnk/desktop-melee",
     "branch": "main",
+    "lastActivity": "2026-11-09T04:13:40Z",
     "version": "",
     "emoji": "🥊",
     "color": "#c0392b",
@@ -1044,8 +1073,7 @@
     "sha1": "",
     "gate": "",
     "rules": "CONTRIBUTING.md",
-    "finished": false,
-    "lastActivity": "2026-11-09T04:13:40Z"
+    "finished": false
   },
   {
     "id": "dw4",
@@ -1054,6 +1082,7 @@
     "region": "USA",
     "repo": "crashbashash/DW4_Decomp",
     "branch": "main",
+    "lastActivity": "2026-11-24T12:22:10Z",
     "version": "SLUS-20836",
     "emoji": "🎮",
     "color": "#ffa726",
@@ -1069,8 +1098,7 @@
     "sha1": "",
     "gate": "",
     "rules": "CONTRIBUTING.md",
-    "finished": false,
-    "lastActivity": "2026-11-24T12:22:10Z"
+    "finished": false
   },
   {
     "id": "emeraldff-romhack",
@@ -1079,6 +1107,7 @@
     "region": "",
     "repo": "alvarollopezgarcia-cpu/emeraldFF-romhack",
     "branch": "main",
+    "lastActivity": "2026-11-20T10:49:25Z",
     "version": "",
     "emoji": "🎮",
     "color": "#42a5f5",
@@ -1094,8 +1123,7 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": false,
-    "lastActivity": "2026-11-20T10:49:25Z"
+    "finished": false
   },
   {
     "id": "ff7",
@@ -1104,6 +1132,7 @@
     "region": "USA",
     "repo": "Xeeynamo/ff7-decomp",
     "branch": "main",
+    "lastActivity": "2026-11-15T10:08:34Z",
     "version": "us",
     "emoji": "🎮",
     "color": "#42a5f5",
@@ -1119,8 +1148,7 @@
     "sha1": "",
     "gate": "",
     "rules": "CONTRIBUTING.md",
-    "finished": false,
-    "lastActivity": "2026-11-15T10:08:34Z"
+    "finished": false
   },
   {
     "id": "germs",
@@ -1129,6 +1157,7 @@
     "region": "JPN",
     "repo": "klNuno/germs-decomp",
     "branch": "main",
+    "lastActivity": "2026-11-22T20:08:37Z",
     "version": "SLPS-02107",
     "emoji": "🎮",
     "color": "#42a5f5",
@@ -1144,8 +1173,7 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": false,
-    "lastActivity": "2026-11-22T20:08:37Z"
+    "finished": false
   },
   {
     "id": "gex64decomp",
@@ -1154,6 +1182,7 @@
     "region": "USA",
     "repo": "MatBourgon/Gex64Decomp",
     "branch": "master",
+    "lastActivity": "2026-09-03T02:38:33Z",
     "version": "US",
     "emoji": "🎮",
     "color": "#8d6e63",
@@ -1169,8 +1198,7 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": false,
-    "lastActivity": "2026-09-03T02:38:33Z"
+    "finished": false
   },
   {
     "id": "gex64-ai-fork",
@@ -1179,6 +1207,7 @@
     "region": "USA",
     "repo": "Teraunce/Gex64Decomp",
     "branch": "master",
+    "lastActivity": "2026-07-14T21:06:01Z",
     "version": "US",
     "emoji": "🎮",
     "color": "#8d6e63",
@@ -1194,8 +1223,7 @@
     "sha1": "16042cd0dfa5439ca436f1bf05ebfb7e9f730cda",
     "gate": "",
     "rules": "",
-    "finished": false,
-    "lastActivity": "2026-07-14T21:06:01Z"
+    "finished": false
   },
   {
     "id": "glover",
@@ -1204,6 +1232,7 @@
     "region": "",
     "repo": "tokenbroker/glover",
     "branch": "main",
+    "lastActivity": "2026-11-21T03:23:14Z",
     "version": "",
     "emoji": "🎮",
     "color": "#ffa726",
@@ -1219,8 +1248,7 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": false,
-    "lastActivity": "2026-11-21T03:23:14Z"
+    "finished": false
   },
   {
     "id": "god-hand",
@@ -1229,6 +1257,7 @@
     "region": "USA",
     "repo": "LucasPicoli/god-hand-decomp",
     "branch": "main",
+    "lastActivity": "2026-12-01T19:18:10Z",
     "version": "SLUS_215.03",
     "emoji": "🎮",
     "color": "#8d6e63",
@@ -1244,8 +1273,7 @@
     "sha1": "",
     "gate": "",
     "rules": "CONTRIBUTING.md",
-    "finished": false,
-    "lastActivity": "2026-12-01T19:18:10Z"
+    "finished": false
   },
   {
     "id": "gt4",
@@ -1254,6 +1282,7 @@
     "region": "USA",
     "repo": "gustavocanepa/gt4-decomp",
     "branch": "master",
+    "lastActivity": "2026-11-28T14:46:02Z",
     "version": "SCUS-97328",
     "emoji": "🎮",
     "color": "#5c6bc0",
@@ -1269,8 +1298,7 @@
     "sha1": "",
     "gate": "",
     "rules": "CONTRIBUTING.md",
-    "finished": false,
-    "lastActivity": "2026-11-28T14:46:02Z"
+    "finished": false
   },
   {
     "id": "gh3",
@@ -1279,6 +1307,7 @@
     "region": "USA",
     "repo": "Ketbome/gh3-decomp",
     "branch": "main",
+    "lastActivity": "2026-10-25T16:45:56Z",
     "version": "SLUS-21672",
     "emoji": "🎸",
     "color": "#d81b60",
@@ -1294,8 +1323,7 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": false,
-    "lastActivity": "2026-10-25T16:45:56Z"
+    "finished": false
   },
   {
     "id": "halocea",
@@ -1304,6 +1332,7 @@
     "region": "",
     "repo": "surreptitiousresearch/halocea",
     "branch": "main",
+    "lastActivity": "2026-08-20T08:18:37Z",
     "version": "",
     "emoji": "🎮",
     "color": "#8d6e63",
@@ -1319,8 +1348,7 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": false,
-    "lastActivity": "2026-08-20T08:18:37Z"
+    "finished": false
   },
   {
     "id": "homm3",
@@ -1329,6 +1357,7 @@
     "region": "",
     "repo": "sushi-shi/homm3-decomp",
     "branch": "decomp-complete-4.0",
+    "lastActivity": "2026-12-02T13:52:59Z",
     "version": "",
     "emoji": "🎮",
     "color": "#ab47bc",
@@ -1344,16 +1373,16 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": false,
-    "lastActivity": "2026-12-02T13:52:59Z"
+    "finished": false
   },
   {
     "id": "katam",
-    "game": "Kirby & The Amazing Mirror",
+    "game": "Kirby \u0026 The Amazing Mirror",
     "console": "GBA",
     "region": "",
     "repo": "jiangzhengwenjz/katam",
     "branch": "master",
+    "lastActivity": "2026-11-29T10:27:01Z",
     "version": "",
     "emoji": "🌸",
     "color": "#f48fb1",
@@ -1369,8 +1398,7 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": false,
-    "lastActivity": "2026-11-29T10:27:01Z"
+    "finished": false
   },
   {
     "id": "kl-eod",
@@ -1379,6 +1407,7 @@
     "region": "USA",
     "repo": "Dream-Atelier/kl-eod-decomp",
     "branch": "main",
+    "lastActivity": "2026-10-05T00:47:28Z",
     "version": "us",
     "emoji": "🎮",
     "color": "#78909c",
@@ -1394,8 +1423,7 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": false,
-    "lastActivity": "2026-10-05T00:47:28Z"
+    "finished": false
   },
   {
     "id": "kknd",
@@ -1404,6 +1432,7 @@
     "region": "",
     "repo": "Wyrelade/KKND-Decomp",
     "branch": "main",
+    "lastActivity": "2026-09-24T19:24:07Z",
     "version": "DOS",
     "emoji": "🎮",
     "color": "#ab47bc",
@@ -1419,8 +1448,7 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": false,
-    "lastActivity": "2026-09-24T19:24:07Z"
+    "finished": false
   },
   {
     "id": "legaia2",
@@ -1429,6 +1457,7 @@
     "region": "EUR",
     "repo": "WeAreTommyBruh/Legaia2-Decomp",
     "branch": "main",
+    "lastActivity": "2026-11-28T12:09:56Z",
     "version": "SLES_508.91",
     "emoji": "🎮",
     "color": "#ef5350",
@@ -1444,8 +1473,7 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": false,
-    "lastActivity": "2026-11-28T12:09:56Z"
+    "finished": false
   },
   {
     "id": "lego-pirates-of-the-caribbean",
@@ -1454,6 +1482,7 @@
     "region": "",
     "repo": "lasscat/lego-pirates-of-the-caribbean-decomp",
     "branch": "main",
+    "lastActivity": "2026-11-25T04:25:38Z",
     "version": "",
     "emoji": "🎮",
     "color": "#78909c",
@@ -1469,8 +1498,7 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": false,
-    "lastActivity": "2026-11-25T04:25:38Z"
+    "finished": false
   },
   {
     "id": "lego-star-wars-ii-the-original-trilogy",
@@ -1479,6 +1507,7 @@
     "region": "",
     "repo": "liolu/lego-star-wars-ii-the-original-trilogy-decomp",
     "branch": "main",
+    "lastActivity": "2026-11-19T21:15:51Z",
     "version": "",
     "emoji": "🎮",
     "color": "#ef5350",
@@ -1494,8 +1523,7 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": false,
-    "lastActivity": "2026-11-19T21:15:51Z"
+    "finished": false
   },
   {
     "id": "legoland",
@@ -1504,6 +1532,7 @@
     "region": "",
     "repo": "marijnvdwerf/legoland",
     "branch": "main",
+    "lastActivity": "2026-09-26T18:30:27Z",
     "version": "LEGOLAND",
     "emoji": "🎮",
     "color": "#42a5f5",
@@ -1519,8 +1548,7 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": false,
-    "lastActivity": "2026-09-26T18:30:27Z"
+    "finished": false
   },
   {
     "id": "lemball",
@@ -1529,6 +1557,7 @@
     "region": "",
     "repo": "vonhoff/lemball-decomp",
     "branch": "main",
+    "lastActivity": "2026-11-17T10:55:39Z",
     "version": "LEMBALL",
     "emoji": "🎮",
     "color": "#5c6bc0",
@@ -1544,8 +1573,7 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": false,
-    "lastActivity": "2026-11-17T10:55:39Z"
+    "finished": false
   },
   {
     "id": "lsd",
@@ -1554,6 +1582,7 @@
     "region": "JPN",
     "repo": "klNuno/lsd-decomp",
     "branch": "main",
+    "lastActivity": "2026-11-15T02:55:13Z",
     "version": "SLPS-01556",
     "emoji": "🎮",
     "color": "#5c6bc0",
@@ -1569,16 +1598,16 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": false,
-    "lastActivity": "2026-11-15T02:55:13Z"
+    "finished": false
   },
   {
     "id": "bowsers-inside-story",
-    "game": "Mario & Luigi: Bowser's Inside Story",
+    "game": "Mario \u0026 Luigi: Bowser's Inside Story",
     "console": "DS",
     "region": "USA",
     "repo": "istornz/bowsers-inside-story-decomp",
     "branch": "main",
+    "lastActivity": "2026-10-26T10:04:48Z",
     "version": "usa",
     "emoji": "🍄",
     "color": "#e53935",
@@ -1594,8 +1623,7 @@
     "sha1": "",
     "gate": "",
     "rules": "CONTRIBUTING.md",
-    "finished": false,
-    "lastActivity": "2026-10-26T10:04:48Z"
+    "finished": false
   },
   {
     "id": "mkds",
@@ -1604,6 +1632,7 @@
     "region": "",
     "repo": "ai-tdd-labs/mkds-decomp",
     "branch": "main",
+    "lastActivity": "2026-07-24T05:47:35Z",
     "version": "",
     "emoji": "🏎️",
     "color": "#e53935",
@@ -1619,8 +1648,7 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": false,
-    "lastActivity": "2026-07-24T05:47:35Z"
+    "finished": false
   },
   {
     "id": "medabots-expansion",
@@ -1629,11 +1657,12 @@
     "region": "",
     "repo": "jvsdm/medabots-expansion",
     "branch": "main",
+    "lastActivity": "2026-12-01T00:17:18Z",
     "version": "",
     "emoji": "🎮",
     "color": "#78909c",
     "aiPolicy": "assisted",
-    "aiEvidence": "README.md: \"> AI disclaimer: this project was made with heavy AI use. Most of the code, the reverse engineering of the game, the expansion built on the game's decompilation and some of the testing were done by an AI assistant, directed and reviewed by jvsdm\"",
+    "aiEvidence": "README.md: \"\u003e AI disclaimer: this project was made with heavy AI use. Most of the code, the reverse engineering of the game, the expansion built on the game's decompilation and some of the testing were done by an AI assistant, directed and reviewed by jvsdm\"",
     "progressPct": 0,
     "template": "",
     "supported": false,
@@ -1644,8 +1673,7 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": false,
-    "lastActivity": "2026-12-01T00:17:18Z"
+    "finished": false
   },
   {
     "id": "ptitty12-mvp2005",
@@ -1654,6 +1682,7 @@
     "region": "USA",
     "repo": "ptitty12/mvp2005-decomp",
     "branch": "main",
+    "lastActivity": "2026-12-02T14:11:05Z",
     "version": "GV4E69",
     "emoji": "⚽",
     "color": "#2e7d32",
@@ -1669,8 +1698,7 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": false,
-    "lastActivity": "2026-12-02T14:11:05Z"
+    "finished": false
   },
   {
     "id": "miyoo64",
@@ -1679,6 +1707,7 @@
     "region": "",
     "repo": "mr-finster/miyoo64",
     "branch": "main",
+    "lastActivity": "2026-12-02T13:58:19Z",
     "version": "",
     "emoji": "🎮",
     "color": "#42a5f5",
@@ -1694,8 +1723,7 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": false,
-    "lastActivity": "2026-12-02T13:58:19Z"
+    "finished": false
   },
   {
     "id": "nflstreet2",
@@ -1704,6 +1732,7 @@
     "region": "USA",
     "repo": "mitsevox/nflstreet2",
     "branch": "main",
+    "lastActivity": "2026-12-02T12:51:08Z",
     "version": "GN7E69",
     "emoji": "🎮",
     "color": "#ffa726",
@@ -1719,8 +1748,7 @@
     "sha1": "",
     "gate": "",
     "rules": "CONTRIBUTING.md",
-    "finished": false,
-    "lastActivity": "2026-12-02T12:51:08Z"
+    "finished": false
   },
   {
     "id": "open-sinnoh",
@@ -1729,6 +1757,7 @@
     "region": "",
     "repo": "DennisSnijder/open-sinnoh",
     "branch": "main",
+    "lastActivity": "2026-12-01T07:33:47Z",
     "version": "",
     "emoji": "🎮",
     "color": "#78909c",
@@ -1744,8 +1773,7 @@
     "sha1": "",
     "gate": "",
     "rules": "CONTRIBUTING.md",
-    "finished": false,
-    "lastActivity": "2026-12-01T07:33:47Z"
+    "finished": false
   },
   {
     "id": "paperboy-n64",
@@ -1754,6 +1782,7 @@
     "region": "",
     "repo": "marijnvdwerf/paperboy-n64",
     "branch": "main",
+    "lastActivity": "2026-09-27T11:51:21Z",
     "version": "ntsc",
     "emoji": "🎮",
     "color": "#26a69a",
@@ -1769,8 +1798,7 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": false,
-    "lastActivity": "2026-09-27T11:51:21Z"
+    "finished": false
   },
   {
     "id": "pokemontrinity",
@@ -1779,6 +1807,7 @@
     "region": "",
     "repo": "jps7878/pokemontrinity",
     "branch": "main",
+    "lastActivity": "2026-09-28T20:50:05Z",
     "version": "",
     "emoji": "⚡",
     "color": "#fbc02d",
@@ -1794,8 +1823,7 @@
     "sha1": "",
     "gate": "",
     "rules": "CONTRIBUTING.md",
-    "finished": false,
-    "lastActivity": "2026-09-28T20:50:05Z"
+    "finished": false
   },
   {
     "id": "crystalosd",
@@ -1804,6 +1832,7 @@
     "region": "",
     "repo": "JeanxPereira/CrystalOSD",
     "branch": "main",
+    "lastActivity": "2026-10-12T23:46:53Z",
     "version": "default",
     "emoji": "🎮",
     "color": "#42a5f5",
@@ -1819,8 +1848,7 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": false,
-    "lastActivity": "2026-10-12T23:46:53Z"
+    "finished": false
   },
   {
     "id": "ps2-decomp-kit-windows",
@@ -1829,6 +1857,7 @@
     "region": "",
     "repo": "FIZL0/ps2-decomp-kit-windows",
     "branch": "main",
+    "lastActivity": "2026-11-21T17:40:11Z",
     "version": "",
     "emoji": "🎮",
     "color": "#ffa726",
@@ -1844,16 +1873,16 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": false,
-    "lastActivity": "2026-11-21T17:40:11Z"
+    "finished": false
   },
   {
     "id": "rac5-sm",
-    "game": "Ratchet & Clank: Size Matters",
+    "game": "Ratchet \u0026 Clank: Size Matters",
     "console": "PS2",
     "region": "USA",
     "repo": "OpenRAC/rac5-sm-decomp",
     "branch": "master",
+    "lastActivity": "2026-12-02T14:15:43Z",
     "version": "SCUS-97615",
     "emoji": "🎮",
     "color": "#5c6bc0",
@@ -1869,16 +1898,16 @@
     "sha1": "",
     "gate": "",
     "rules": "CONTRIBUTING.md",
-    "finished": false,
-    "lastActivity": "2026-12-02T14:15:43Z"
+    "finished": false
   },
   {
     "id": "rac3",
-    "game": "Ratchet & Clank: Up Your Arsenal",
+    "game": "Ratchet \u0026 Clank: Up Your Arsenal",
     "console": "PS2",
     "region": "",
     "repo": "OpenRAC/rac3-decomp",
     "branch": "master",
+    "lastActivity": "2026-12-02T13:24:15Z",
     "version": "",
     "emoji": "🎮",
     "color": "#78909c",
@@ -1894,8 +1923,7 @@
     "sha1": "",
     "gate": "",
     "rules": "CONTRIBUTING.md",
-    "finished": false,
-    "lastActivity": "2026-12-02T13:24:15Z"
+    "finished": false
   },
   {
     "id": "rac4",
@@ -1904,6 +1932,7 @@
     "region": "USA",
     "repo": "OpenRAC/rac4-decomp",
     "branch": "main",
+    "lastActivity": "2026-11-21T21:07:16Z",
     "version": "SCUS_974.65",
     "emoji": "🎮",
     "color": "#5c6bc0",
@@ -1919,8 +1948,7 @@
     "sha1": "",
     "gate": "",
     "rules": "CONTRIBUTING.md",
-    "finished": false,
-    "lastActivity": "2026-11-21T21:07:16Z"
+    "finished": false
   },
   {
     "id": "recvx",
@@ -1929,6 +1957,7 @@
     "region": "USA",
     "repo": "AshfordFamily/recvx-decomp",
     "branch": "master",
+    "lastActivity": "2026-11-06T18:26:39Z",
     "version": "SLUS_201.84",
     "emoji": "🎮",
     "color": "#78909c",
@@ -1944,8 +1973,7 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": false,
-    "lastActivity": "2026-11-06T18:26:39Z"
+    "finished": false
   },
   {
     "id": "tenchu",
@@ -1954,6 +1982,7 @@
     "region": "",
     "repo": "Fuuzetsu/tenchu-decomp",
     "branch": "master",
+    "lastActivity": "2026-10-31T22:36:55Z",
     "version": "jp",
     "emoji": "🎮",
     "color": "#ab47bc",
@@ -1969,8 +1998,7 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": false,
-    "lastActivity": "2026-10-31T22:36:55Z"
+    "finished": false
   },
   {
     "id": "rb3-xenon",
@@ -1979,6 +2007,7 @@
     "region": "",
     "repo": "freeqaz/rb3-xenon",
     "branch": "main",
+    "lastActivity": "2026-11-29T06:59:44Z",
     "version": "",
     "emoji": "🎸",
     "color": "#d81b60",
@@ -1994,8 +2023,7 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": false,
-    "lastActivity": "2026-11-29T06:59:44Z"
+    "finished": false
   },
   {
     "id": "scarface",
@@ -2004,6 +2032,7 @@
     "region": "",
     "repo": "scarface-decomp/scarface_decomp",
     "branch": "main",
+    "lastActivity": "2026-12-02T11:43:16Z",
     "version": "",
     "emoji": "🎮",
     "color": "#8d6e63",
@@ -2019,8 +2048,7 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": false,
-    "lastActivity": "2026-12-02T11:43:16Z"
+    "finished": false
   },
   {
     "id": "ss2decomp",
@@ -2029,6 +2057,7 @@
     "region": "",
     "repo": "MatyMeatBoy/SS2Decomp",
     "branch": "claude/rom-decompilation-research-obsal6",
+    "lastActivity": "2026-11-26T06:13:41Z",
     "version": "",
     "emoji": "🎮",
     "color": "#5c6bc0",
@@ -2044,8 +2073,7 @@
     "sha1": "",
     "gate": "",
     "rules": "CONTRIBUTING.md",
-    "finished": false,
-    "lastActivity": "2026-11-26T06:13:41Z"
+    "finished": false
   },
   {
     "id": "sly2",
@@ -2054,6 +2082,7 @@
     "region": "",
     "repo": "OpenThievius/sly2-decomp",
     "branch": "main",
+    "lastActivity": "2026-12-02T12:11:19Z",
     "version": "",
     "emoji": "🎮",
     "color": "#ef5350",
@@ -2069,8 +2098,7 @@
     "sha1": "",
     "gate": "",
     "rules": "CONTRIBUTING.md",
-    "finished": false,
-    "lastActivity": "2026-12-02T12:11:19Z"
+    "finished": false
   },
   {
     "id": "sly1",
@@ -2079,6 +2107,7 @@
     "region": "USA",
     "repo": "OpenThievius/sly1-decomp",
     "branch": "master",
+    "lastActivity": "2026-11-26T04:27:19Z",
     "version": "SCUS-971.98",
     "emoji": "🎮",
     "color": "#78909c",
@@ -2094,8 +2123,7 @@
     "sha1": "",
     "gate": "",
     "rules": "CONTRIBUTING.md",
-    "finished": false,
-    "lastActivity": "2026-11-26T04:27:19Z"
+    "finished": false
   },
   {
     "id": "sm64ds",
@@ -2104,6 +2132,7 @@
     "region": "",
     "repo": "tangosdev/sm64ds-decomp",
     "branch": "main",
+    "lastActivity": "2026-12-01T21:28:29Z",
     "version": "sm64ds",
     "emoji": "🍄",
     "color": "#e53935",
@@ -2119,8 +2148,7 @@
     "sha1": "",
     "gate": "",
     "rules": "CONTRIBUTING.md",
-    "finished": false,
-    "lastActivity": "2026-12-01T21:28:29Z"
+    "finished": false
   },
   {
     "id": "tbg",
@@ -2129,6 +2157,7 @@
     "region": "",
     "repo": "lhsazevedo/tbg-decomp",
     "branch": "main",
+    "lastActivity": "2026-12-02T13:14:19Z",
     "version": "",
     "emoji": "🎮",
     "color": "#ffa726",
@@ -2144,8 +2173,7 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": false,
-    "lastActivity": "2026-12-02T13:14:19Z"
+    "finished": false
   },
   {
     "id": "botw",
@@ -2154,6 +2182,7 @@
     "region": "",
     "repo": "zeldaret/botw",
     "branch": "master",
+    "lastActivity": "2026-11-30T22:16:21Z",
     "version": "",
     "emoji": "🗡️",
     "color": "#3fa34d",
@@ -2169,8 +2198,7 @@
     "sha1": "",
     "gate": "",
     "rules": "Contributing.md",
-    "finished": false,
-    "lastActivity": "2026-11-30T22:16:21Z"
+    "finished": false
   },
   {
     "id": "sims-2-the",
@@ -2179,6 +2207,7 @@
     "region": "",
     "repo": "liolu/sims-2-the-decomp",
     "branch": "main",
+    "lastActivity": "2026-11-28T15:34:04Z",
     "version": "",
     "emoji": "🎮",
     "color": "#8d6e63",
@@ -2194,8 +2223,7 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": false,
-    "lastActivity": "2026-11-28T15:34:04Z"
+    "finished": false
   },
   {
     "id": "thug",
@@ -2204,6 +2232,7 @@
     "region": "USA",
     "repo": "andrewnakas/thug-decomp",
     "branch": "main",
+    "lastActivity": "2026-11-15T00:03:02Z",
     "version": "SLUS-20731",
     "emoji": "🎮",
     "color": "#26a69a",
@@ -2219,8 +2248,7 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": false,
-    "lastActivity": "2026-11-15T00:03:02Z"
+    "finished": false
   },
   {
     "id": "topspin4",
@@ -2229,6 +2257,7 @@
     "region": "",
     "repo": "g-guthrie/topspin4-decomp",
     "branch": "main",
+    "lastActivity": "2026-12-02T14:12:02Z",
     "version": "54540859",
     "emoji": "🎮",
     "color": "#5c6bc0",
@@ -2244,8 +2273,7 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": false,
-    "lastActivity": "2026-12-02T14:12:02Z"
+    "finished": false
   },
   {
     "id": "tt",
@@ -2254,6 +2282,7 @@
     "region": "USA",
     "repo": "gustavocanepa/tt-decomp",
     "branch": "master",
+    "lastActivity": "2026-11-27T00:55:43Z",
     "version": "SCUS-97502",
     "emoji": "🎮",
     "color": "#42a5f5",
@@ -2269,8 +2298,7 @@
     "sha1": "",
     "gate": "",
     "rules": "CONTRIBUTING.md",
-    "finished": false,
-    "lastActivity": "2026-11-27T00:55:43Z"
+    "finished": false
   },
   {
     "id": "xenogears",
@@ -2279,11 +2307,12 @@
     "region": "",
     "repo": "EtherAura/xenogears",
     "branch": "main",
+    "lastActivity": "2026-12-02T10:04:34Z",
     "version": "",
     "emoji": "🎮",
     "color": "#ef5350",
     "aiPolicy": "assisted",
-    "aiEvidence": "README.md: \"<a id=\\\"original-work\\\"></a> Original work. The C here was written for this project, with AI assistance (Claude), from the retail program's machine code, and a function counts as matched only when it compiles to the retail bytes\"",
+    "aiEvidence": "README.md: \"\u003ca id=\\\"original-work\\\"\u003e\u003c/a\u003e Original work. The C here was written for this project, with AI assistance (Claude), from the retail program's machine code, and a function counts as matched only when it compiles to the retail bytes\"",
     "progressPct": 0,
     "template": "",
     "supported": false,
@@ -2294,8 +2323,7 @@
     "sha1": "",
     "gate": "",
     "rules": "CONTRIBUTING.md",
-    "finished": false,
-    "lastActivity": "2026-12-02T10:04:34Z"
+    "finished": false
   },
   {
     "id": "virtua-tennis",
@@ -2304,6 +2332,7 @@
     "region": "",
     "repo": "consolesplayingconsoles/virtua-tennis-decomp",
     "branch": "main",
+    "lastActivity": "2026-11-23T12:05:43Z",
     "version": "",
     "emoji": "⚽",
     "color": "#2e7d32",
@@ -2319,8 +2348,7 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": false,
-    "lastActivity": "2026-11-23T12:05:43Z"
+    "finished": false
   },
   {
     "id": "dbz-bt4-tag-team",
@@ -2329,6 +2357,7 @@
     "region": "USA",
     "repo": "NauTaro/DBZ-BT4-Tag-Team-Decomp",
     "branch": "main",
+    "lastActivity": "2026-12-01T23:23:48Z",
     "version": "SLUS-21678",
     "emoji": "🎮",
     "color": "#ab47bc",
@@ -2344,8 +2373,7 @@
     "sha1": "",
     "gate": "",
     "rules": "CONTRIBUTING.md",
-    "finished": false,
-    "lastActivity": "2026-12-01T23:23:48Z"
+    "finished": false
   },
   {
     "id": "zoidslegacydecomp",
@@ -2354,6 +2382,7 @@
     "region": "",
     "repo": "jmacato/ZoidsLegacyDecomp",
     "branch": "main",
+    "lastActivity": "2026-11-26T17:12:52Z",
     "version": "",
     "emoji": "🎮",
     "color": "#78909c",
@@ -2369,8 +2398,7 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": false,
-    "lastActivity": "2026-11-26T17:12:52Z"
+    "finished": false
   },
   {
     "id": "crashbandicootxs",
@@ -2379,6 +2407,7 @@
     "region": "",
     "repo": "Almamu/CrashBandicootXS-decomp",
     "branch": "main",
+    "lastActivity": "2026-10-21T19:54:27Z",
     "version": "europe",
     "emoji": "🦊",
     "color": "#ef6c00",
@@ -2394,8 +2423,7 @@
     "sha1": "",
     "gate": "",
     "rules": "CONTRIBUTING.md",
-    "finished": true,
-    "lastActivity": "2026-10-21T19:54:27Z"
+    "finished": true
   },
   {
     "id": "gba-beyblade-vforce",
@@ -2404,6 +2432,7 @@
     "region": "",
     "repo": "marijnvdwerf/gba-beyblade-vforce",
     "branch": "main",
+    "lastActivity": "2026-09-24T13:23:41Z",
     "version": "default",
     "emoji": "🎮",
     "color": "#26a69a",
@@ -2419,8 +2448,7 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": true,
-    "lastActivity": "2026-09-24T13:23:41Z"
+    "finished": true
   },
   {
     "id": "bfm",
@@ -2429,6 +2457,7 @@
     "region": "USA",
     "repo": "Druthulu/BFM-decomp",
     "branch": "main",
+    "lastActivity": "2026-11-23T20:10:15Z",
     "version": "SLUS_007.26",
     "emoji": "🎮",
     "color": "#ab47bc",
@@ -2444,8 +2473,7 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": true,
-    "lastActivity": "2026-11-23T20:10:15Z"
+    "finished": true
   },
   {
     "id": "crashwoc-decomp-ps2",
@@ -2454,6 +2482,7 @@
     "region": "EUR",
     "repo": "denzi-gh/crashwoc-decomp-ps2",
     "branch": "main",
+    "lastActivity": "2026-11-15T11:17:56Z",
     "version": "SLES_503.86",
     "emoji": "🦊",
     "color": "#ef6c00",
@@ -2469,8 +2498,7 @@
     "sha1": "",
     "gate": "",
     "rules": "CONTRIBUTING.md",
-    "finished": true,
-    "lastActivity": "2026-11-15T11:17:56Z"
+    "finished": true
   },
   {
     "id": "fzero-gx",
@@ -2479,6 +2507,7 @@
     "region": "USA",
     "repo": "karamzov123/fzero-gx-decomp",
     "branch": "main",
+    "lastActivity": "2026-12-02T14:15:57Z",
     "version": "GFZE01",
     "emoji": "🎮",
     "color": "#42a5f5",
@@ -2494,7 +2523,7 @@
     "gate": "",
     "rules": "CONTRIBUTING.md",
     "finished": true,
-    "lastActivity": "2026-12-02T14:15:57Z"
+    "pin": "2a22f50efc0b29dda55dc9c20c587a3de520b885"
   },
   {
     "id": "forecast",
@@ -2503,6 +2532,7 @@
     "region": "",
     "repo": "doldecomp/forecast",
     "branch": "main",
+    "lastActivity": "2026-11-01T21:03:47Z",
     "version": "HAFE",
     "emoji": "🎮",
     "color": "#ef5350",
@@ -2518,8 +2548,7 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": true,
-    "lastActivity": "2026-11-01T21:03:47Z"
+    "finished": true
   },
   {
     "id": "knidl",
@@ -2528,6 +2557,7 @@
     "region": "",
     "repo": "overjt/knidl",
     "branch": "master",
+    "lastActivity": "2026-10-05T15:17:19Z",
     "version": "A7KE",
     "emoji": "🌸",
     "color": "#f48fb1",
@@ -2543,8 +2573,7 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": true,
-    "lastActivity": "2026-10-05T15:17:19Z"
+    "finished": true
   },
   {
     "id": "kleod",
@@ -2553,6 +2582,7 @@
     "region": "USA",
     "repo": "testyourmine/kleod",
     "branch": "main",
+    "lastActivity": "2026-12-01T04:53:58Z",
     "version": "us",
     "emoji": "🎮",
     "color": "#78909c",
@@ -2568,8 +2598,7 @@
     "sha1": "",
     "gate": "",
     "rules": "CONTRIBUTING.md",
-    "finished": true,
-    "lastActivity": "2026-12-01T04:53:58Z"
+    "finished": true
   },
   {
     "id": "lsddecomp",
@@ -2578,6 +2607,7 @@
     "region": "JPN",
     "repo": "brian-oblivion/lsddecomp",
     "branch": "main",
+    "lastActivity": "2026-10-17T12:49:07Z",
     "version": "SLPS_015.56",
     "emoji": "🎮",
     "color": "#78909c",
@@ -2593,8 +2623,7 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": true,
-    "lastActivity": "2026-10-17T12:49:07Z"
+    "finished": true
   },
   {
     "id": "nagano-winter-olympics-98-n64",
@@ -2603,6 +2632,7 @@
     "region": "",
     "repo": "TheGh0stShip/Nagano-Winter-Olympics-98-N64",
     "branch": "main",
+    "lastActivity": "2026-10-30T19:41:09Z",
     "version": "NH5E",
     "emoji": "🎮",
     "color": "#5c6bc0",
@@ -2618,8 +2648,7 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": true,
-    "lastActivity": "2026-10-30T19:41:09Z"
+    "finished": true
   },
   {
     "id": "nfshs-psx",
@@ -2628,6 +2657,7 @@
     "region": "",
     "repo": "Caesar0007/NFSHS-PSX-decomp",
     "branch": "main",
+    "lastActivity": "2026-11-20T08:51:42Z",
     "version": "nfs4-f",
     "emoji": "🏁",
     "color": "#546e7a",
@@ -2643,8 +2673,7 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": true,
-    "lastActivity": "2026-11-20T08:51:42Z"
+    "finished": true
   },
   {
     "id": "ttyd",
@@ -2653,6 +2682,7 @@
     "region": "JPN",
     "repo": "LLCOOLT/ttyd",
     "branch": "main",
+    "lastActivity": "2026-11-25T22:12:56Z",
     "version": "G8MJ01",
     "emoji": "📜",
     "color": "#d35400",
@@ -2668,7 +2698,7 @@
     "gate": "",
     "rules": "",
     "finished": true,
-    "lastActivity": "2026-11-25T22:12:56Z"
+    "pin": "5dbd96290e1116c975a260151d88512c0137dc4f"
   },
   {
     "id": "parasite-eve-2",
@@ -2677,6 +2707,7 @@
     "region": "USA",
     "repo": "GabeRealB/parasite-eve-2-decomp",
     "branch": "main",
+    "lastActivity": "2026-11-17T13:24:08Z",
     "version": "SLUS-01042",
     "emoji": "🎮",
     "color": "#ffa726",
@@ -2692,8 +2723,7 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": true,
-    "lastActivity": "2026-11-17T13:24:08Z"
+    "finished": true
   },
   {
     "id": "pkmn-colosseum",
@@ -2702,6 +2732,7 @@
     "region": "USA",
     "repo": "dougchansan/pkmn-colosseum",
     "branch": "master",
+    "lastActivity": "2026-11-08T00:24:53Z",
     "version": "GC6E01",
     "emoji": "⚡",
     "color": "#fbc02d",
@@ -2717,15 +2748,16 @@
     "gate": "",
     "rules": "CONTRIBUTING.md",
     "finished": true,
-    "lastActivity": "2026-11-08T00:24:53Z"
+    "pin": "276ea9505643b7b392638811e1c09edae06c1a8f"
   },
   {
     "id": "rac1",
-    "game": "Ratchet & Clank (PAL)",
+    "game": "Ratchet \u0026 Clank (PAL)",
     "console": "PS2",
     "region": "EUR",
     "repo": "OpenRAC/rac1-decomp",
     "branch": "main",
+    "lastActivity": "2026-11-15T16:04:49Z",
     "version": "SCES_509.16",
     "emoji": "🎮",
     "color": "#26a69a",
@@ -2741,16 +2773,16 @@
     "sha1": "",
     "gate": "",
     "rules": "CONTRIBUTING.md",
-    "finished": true,
-    "lastActivity": "2026-11-15T16:04:49Z"
+    "finished": true
   },
   {
     "id": "rac2",
-    "game": "Ratchet & Clank: Going Commando (USA v1.01)",
+    "game": "Ratchet \u0026 Clank: Going Commando (USA v1.01)",
     "console": "PS2",
     "region": "USA",
     "repo": "OpenRAC/rac2-decomp",
     "branch": "master",
+    "lastActivity": "2026-11-27T19:42:58Z",
     "version": "SCUS_972.68",
     "emoji": "🎮",
     "color": "#ef5350",
@@ -2766,8 +2798,7 @@
     "sha1": "",
     "gate": "",
     "rules": "CONTRIBUTING.md",
-    "finished": true,
-    "lastActivity": "2026-11-27T19:42:58Z"
+    "finished": true
   },
   {
     "id": "snowboardkids",
@@ -2776,6 +2807,7 @@
     "region": "",
     "repo": "cdlewis/snowboardkids-decomp",
     "branch": "main",
+    "lastActivity": "2026-10-31T14:12:32Z",
     "version": "jp",
     "emoji": "🎮",
     "color": "#ef5350",
@@ -2791,8 +2823,7 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": true,
-    "lastActivity": "2026-10-31T14:12:32Z"
+    "finished": true
   },
   {
     "id": "snowboardkids2",
@@ -2801,6 +2832,7 @@
     "region": "USA",
     "repo": "cdlewis/snowboardkids2-decomp",
     "branch": "main",
+    "lastActivity": "2026-10-23T00:58:57Z",
     "version": "us",
     "emoji": "🎮",
     "color": "#26a69a",
@@ -2816,8 +2848,7 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": true,
-    "lastActivity": "2026-10-23T00:58:57Z"
+    "finished": true
   },
   {
     "id": "sfa",
@@ -2826,6 +2857,7 @@
     "region": "USA",
     "repo": "zcanann/SFA-Decomp",
     "branch": "main",
+    "lastActivity": "2026-11-12T00:00:08Z",
     "version": "GSAE01",
     "emoji": "🦊",
     "color": "#ff8f00",
@@ -2841,7 +2873,7 @@
     "gate": "",
     "rules": "",
     "finished": true,
-    "lastActivity": "2026-11-12T00:00:08Z"
+    "pin": "0c78175e0e339e2acf0ee2c9631c93c745075c6a"
   },
   {
     "id": "ssb-decomp-re",
@@ -2850,6 +2882,7 @@
     "region": "",
     "repo": "VetriTheRetri/ssb-decomp-re",
     "branch": "main",
+    "lastActivity": "2026-10-20T21:20:01Z",
     "version": "jp",
     "emoji": "🥊",
     "color": "#c0392b",
@@ -2865,8 +2898,7 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": true,
-    "lastActivity": "2026-10-20T21:20:01Z"
+    "finished": true
   },
   {
     "id": "tw2004",
@@ -2875,6 +2907,7 @@
     "region": "USA",
     "repo": "mitsevox/tw2004",
     "branch": "main",
+    "lastActivity": "2026-10-28T13:11:15Z",
     "version": "GW4E69-rev0",
     "revision": "0",
     "emoji": "🎮",
@@ -2891,7 +2924,7 @@
     "gate": "",
     "rules": "CONTRIBUTING.md",
     "finished": true,
-    "lastActivity": "2026-10-28T13:11:15Z"
+    "pin": "3730ac9a8250d15cf1f601555fa9fd5256848544"
   },
   {
     "id": "tokimemo-ps1",
@@ -2900,6 +2933,7 @@
     "region": "JPN",
     "repo": "CosmicScribe64/tokimemo-ps1-decomp",
     "branch": "main",
+    "lastActivity": "2026-11-03T16:00:32Z",
     "version": "SLPM_86.053",
     "emoji": "🎮",
     "color": "#5c6bc0",
@@ -2915,8 +2949,7 @@
     "sha1": "",
     "gate": "",
     "rules": "CONTRIBUTING.md",
-    "finished": true,
-    "lastActivity": "2026-11-03T16:00:32Z"
+    "finished": true
   },
   {
     "id": "eds",
@@ -2925,6 +2958,7 @@
     "region": "",
     "repo": "CosmicScribe64/eds-decomp",
     "branch": "main",
+    "lastActivity": "2026-10-04T21:06:47Z",
     "version": "AY5E",
     "emoji": "🎮",
     "color": "#ffa726",
@@ -2940,8 +2974,7 @@
     "sha1": "",
     "gate": "",
     "rules": "",
-    "finished": true,
-    "lastActivity": "2026-10-04T21:06:47Z"
+    "finished": true
   },
   {
     "id": "champions-of-norrath",
@@ -2950,6 +2983,7 @@
     "region": "USA",
     "repo": "ensapra/champions-of-norrath",
     "branch": "main",
+    "lastActivity": "2026-10-31T15:23:23Z",
     "version": "SLUS_205.65",
     "emoji": "⚔️",
     "color": "#8d6e63",
@@ -2965,7 +2999,6 @@
     "sha1": "89fc400cf533d3eacca4264c8c315ad30d9fd735",
     "gate": "",
     "rules": "README.md",
-    "finished": false,
-    "lastActivity": "2026-10-31T15:23:23Z"
+    "finished": false
   }
 ]

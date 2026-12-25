@@ -1,5 +1,238 @@
 {
   "schema": 1,
   "note": "One checked commit per project, written by the hourly job (docs/service.md). How \"starting point, not read by a person\" means exactly that: the scripts of the first day were taken as they were, and are only guarded against changing unnoticed.",
-  "projects": []
+  "projects": [
+    {
+      "repo": "Alice-2010/Decomp",
+      "repoId": 835375144,
+      "commit": "768231d6d37f2065a12825deb6bb968cfa660004",
+      "scripts": "b828895d011f0d7a1aa75cdd08b6772ab7b412a48e86ea23050021fbdfcd6506",
+      "how": "starting point, not read by a person"
+    },
+    {
+      "repo": "Armusss/geist-decompiled",
+      "repoId": 1430533778,
+      "commit": "da48b16efd7b1df89577b246823f2efefb063b4f",
+      "scripts": "56a517fb020c94acab3da5f9cdf92ac406fc0774b6e76f4873d952da2b61210b",
+      "how": "template"
+    },
+    {
+      "repo": "benhazey/marioparty8-decomp",
+      "repoId": 1433691549,
+      "commit": "47a3d4b6541ca14cb83da9921297eb1dfb5ea281",
+      "scripts": "501f444293b090715aed931eff0caadee2769bd59f9a7521769c279c6dbe995d",
+      "how": "starting point, not read by a person"
+    },
+    {
+      "repo": "Cenzo239/radiant-dawn-decomp",
+      "repoId": 1469285178,
+      "commit": "bff30ad7d254ca1e8fa1f77be2f58916e6ae4207",
+      "scripts": "06309d64f98493b65eeb135cf330a4f5a2c1ab2451f7478820fa6d1eac72e56e",
+      "how": "starting point, not read by a person"
+    },
+    {
+      "repo": "chasem-dev/sms-english",
+      "repoId": 1378389299,
+      "commit": "d5f4eb3eb54ac49638b5513efb1fc368068805da",
+      "scripts": "152f19ca011005e0de84655e844c802c1b56f0d1d9588957621d290784d288f7",
+      "how": "starting point, not read by a person"
+    },
+    {
+      "repo": "daftblazer/bustin-out-decomp",
+      "repoId": 1403547452,
+      "commit": "d8483a607d42e0d710bb9e2d6b27f56630d4b09c",
+      "scripts": "286641b8209fe7aa02a351e00d060cb0714338cd65059feeba76048eac189a5c",
+      "how": "starting point, not read by a person"
+    },
+    {
+      "repo": "denzi-gh/crashwoc-decomp-gc",
+      "repoId": 1167384054,
+      "commit": "9ab3fa7e18c2201bbd3da865bcd178e9188fcda6",
+      "scripts": "95dd2a19f5e48bc534af3dd3f6a00017b293751b6643a451658476be10c8b90b",
+      "how": "starting point, not read by a person"
+    },
+    {
+      "repo": "doldecomp/sms",
+      "repoId": 367915061,
+      "commit": "c565b1296cad0e92fa37ef6864ef762934d80a1a",
+      "scripts": "04dd2dcd911f0b2e4589407129ae59f93aa79a5c8ef33b486983a117b68a6999",
+      "how": "starting point, not read by a person"
+    },
+    {
+      "repo": "dougchansan/pkmn-colosseum",
+      "repoId": 1195896147,
+      "commit": "276ea9505643b7b392638811e1c09edae06c1a8f",
+      "scripts": "189490bdb2a4ef40d0a6453fcbc5dffabe068852d4cc57928e22cd4ba9ca0a14",
+      "how": "starting point, not read by a person"
+    },
+    {
+      "repo": "freeqaz/rb3",
+      "repoId": 1186735351,
+      "commit": "cfd6122aacb97ad09187436787a9a0ff371845a1",
+      "scripts": "d0062dc4bc2c14a445440baa9e56c18c22f050f4858008fb29096bce486579c0",
+      "how": "starting point, not read by a person"
+    },
+    {
+      "repo": "Grien25/SDWiiDecomp",
+      "repoId": 1016251925,
+      "commit": "b3e9a0af5c725a6ce727bbbaa8243e2ac2ce3fb8",
+      "scripts": "410fb16dea95f69193f88b4f99f92791214d55036d9f34719b7e80a14b5cfa03",
+      "how": "starting point, not read by a person"
+    },
+    {
+      "repo": "InusualZ/mhtri-decomp",
+      "repoId": 1380470765,
+      "commit": "c5a162264c50cfd1dd74acecee2cc16ac87cae34",
+      "scripts": "849db4c7a9695598eeae6dbe6b710e9a30f965a794533ae7d3faedf7bab84186",
+      "how": "starting point, not read by a person"
+    },
+    {
+      "repo": "jeejfaafq1-deu/shsm-decomp",
+      "repoId": 1460417686,
+      "commit": "af8e248059fbd7ff77cc7d3c794016ee96800c7c",
+      "scripts": "bd92bd26b3ffdca9b7e7a699524f79cceac9e7cb9ed4045c837c8f1ac770fc9e",
+      "how": "starting point, not read by a person"
+    },
+    {
+      "repo": "Jovinull/sonicheroes",
+      "repoId": 1305725616,
+      "commit": "2d7a2ba54d4b389ef88c1121d50831991ab43af6",
+      "scripts": "72d6cf8b665fbc9d993556856df10bfc35428438231c374bcaececc8a5647071",
+      "how": "starting point, not read by a person"
+    },
+    {
+      "repo": "karamzov123/fzero-gx-decomp",
+      "repoId": 1346672009,
+      "commit": "2a22f50efc0b29dda55dc9c20c587a3de520b885",
+      "scripts": "d552dc444b581f6e4c8ad85ea9c2dfbbe5c2b84953a6feaedf5bae1c112b2350",
+      "how": "starting point, not read by a person"
+    },
+    {
+      "repo": "LLCOOLT/ttyd",
+      "repoId": 1413546254,
+      "commit": "5dbd96290e1116c975a260151d88512c0137dc4f",
+      "scripts": "aa53ed90d97e18ea68431074afe35ee6ff910191e2714fa8bb6c75337ec8d95f",
+      "how": "starting point, not read by a person"
+    },
+    {
+      "repo": "MedicineHatMan/EggGame",
+      "repoId": 1458440723,
+      "commit": "7772c0cf7e142eeee0cdb841acd7a97be5e73b83",
+      "scripts": "bb89c7ba9a358c844f7c0de9401cb7777cb82de63594975d64bca67d052d69bd",
+      "how": "starting point, not read by a person"
+    },
+    {
+      "repo": "mitsevox/mvp2005",
+      "repoId": 1395498524,
+      "commit": "b0a43684004355ab0a19f1117df047b793a107bd",
+      "scripts": "8a03ef72c5f3679aa6c3f97e485f8a07ca7cce63b88e6a307074906253169eba",
+      "how": "starting point, not read by a person"
+    },
+    {
+      "repo": "mitsevox/n100f",
+      "repoId": 1434530518,
+      "commit": "680b08782b0044854b853c7cc47a69ca8ac5ec6a",
+      "scripts": "1598117ef526b5859518dd659ee26ffded0ede7712baadfa894cdc5880ffe3cc",
+      "how": "starting point, not read by a person"
+    },
+    {
+      "repo": "mitsevox/tw2004",
+      "repoId": 1380401894,
+      "commit": "3730ac9a8250d15cf1f601555fa9fd5256848544",
+      "scripts": "1fd207ed1f29c2730ff9eebdd8fee4373a62aa2756042b5ac2dbef29fe03b504",
+      "how": "starting point, not read by a person"
+    },
+    {
+      "repo": "naari3/mkgp2-decomp",
+      "repoId": 1241147649,
+      "commit": "378722a4d7102d97fd92784658b0003113bcd728",
+      "scripts": "d729780f3808f10132deadca0943836c68f1bd0890af4754293e5e3a7050dc52",
+      "how": "starting point, not read by a person"
+    },
+    {
+      "repo": "natebag/Sims2DECOMP",
+      "repoId": 1187750370,
+      "commit": "72278b244e431de11a88e658fb81df8e5057a3aa",
+      "scripts": "99deb081c505fcc64867804062c240e140c15c3e41aba3e3bfb0a56c35b60e42",
+      "how": "starting point, not read by a person"
+    },
+    {
+      "repo": "Nikman800/wiiplay",
+      "repoId": 1439421332,
+      "commit": "abd0cbf94569add3cd619f62bb7733b2bf78f661",
+      "scripts": "fb3b28b8fb1783e3f9c7a311bb17651b013f7332e36da54836c8baf11b296621",
+      "how": "starting point, not read by a person",
+      "config": "config/RHAE01/config.yml names a place outside the project."
+    },
+    {
+      "repo": "nkhoit/fzgx",
+      "repoId": 1424727149,
+      "commit": "6025590fd9777b610cb8d7916a4ef8d7ef2e2c24",
+      "scripts": "bbe096d3dcec5df09be118af8637c64634c1a7dc2fde0d4076153591333ab108",
+      "how": "starting point, not read by a person"
+    },
+    {
+      "repo": "pbr-ret/pbr-decomp",
+      "repoId": 992859343,
+      "commit": "7b3dbe7fd7f3f6c7739945cce035b72eebffc76d",
+      "scripts": "952640c4324ec01172c3102a16b13c59f3932eb2d58cdf47ee0183f79301a6bd",
+      "how": "starting point, not read by a person"
+    },
+    {
+      "repo": "rayanht/fzgx",
+      "repoId": 1360795126,
+      "commit": "3a0542c9d1b58f7a907f932bc00e3657b382e9aa",
+      "scripts": "4662b899801a11715aa0fe96f059012284b189f6580f47fe7c0423cc6af76a62",
+      "how": "starting point, not read by a person"
+    },
+    {
+      "repo": "ryanbevins/Graffito-Decomp",
+      "repoId": 1151471369,
+      "commit": "76ff03cdd5ed8855148a11dc3fa8f11425fd31f0",
+      "scripts": "c80f68ee6a7595afe1cb1c19bb2062b0959c1c39c8a627419f29691cf921ce47",
+      "how": "starting point, not read by a person"
+    },
+    {
+      "repo": "sabishii-bit/Gauntlet-Dark-Legacy-Decompilation",
+      "repoId": 1078962432,
+      "commit": "4fdf0492d5d828b16ee1a961c17bf855a8d2668f",
+      "scripts": "57575183593bda9bd1c8dfa9b0d6972c3b93f3bd70e9e2836aeeb6fc7c2682a3",
+      "how": "starting point, not read by a person"
+    },
+    {
+      "repo": "sh1ftmaker/fsa",
+      "repoId": 1210908637,
+      "commit": "149e2d9990acaa898074eb3afae0f925060b040e",
+      "scripts": "58dca54bcabee312265c769472def67d9da2f0e70bd26871265718a75aa5a8fd",
+      "how": "starting point, not read by a person"
+    },
+    {
+      "repo": "SSGS2/ssgs2-decomp",
+      "repoId": 1466717248,
+      "commit": "7c886a818f3f5adb1aeeaea4a39766d1eb777b86",
+      "scripts": "f7863b8f95afadb76cc96332dd0691476cdec676ea07e021f5a32fb267d8cc83",
+      "how": "template"
+    },
+    {
+      "repo": "TheSoraHD/TheLastStoryDecomp",
+      "repoId": 1415715141,
+      "commit": "17e0b773acba0fb6c119a5af0603a5f15370d059",
+      "scripts": "c9519391a9bc026f404692fa9b89d1ee96024470f15b5ab06fad6c09f77dbdc0",
+      "how": "starting point, not read by a person"
+    },
+    {
+      "repo": "zcanann/FFCC-Decomp",
+      "repoId": 1102117447,
+      "commit": "7e83f88e94bed4cda30c5b3d2168604f1c57cf3c",
+      "scripts": "831101028bf60e4c16415014aa859127669a86e4977948772e758ec742ed1542",
+      "how": "starting point, not read by a person"
+    },
+    {
+      "repo": "zcanann/SFA-Decomp",
+      "repoId": 1154055070,
+      "commit": "0c78175e0e339e2acf0ee2c9631c93c745075c6a",
+      "scripts": "81755ac53528f4f5853a544d9359d285e1dc9dc4f6bbb7e814fb49759b45eca6",
+      "how": "starting point, not read by a person"
+    }
+  ]
 }

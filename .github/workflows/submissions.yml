@@ -1,6 +1,6 @@
 name: Submitted projects
 
-# Reads the projects whose own teams submitted them and opens one pull request with the result. It never merges.
+# Reads the projects whose own teams submitted them, moves every project's checked commit, and opens one pull request with the result. It never merges.
 # tools/ci/registry_merge.py writes into the run's summary whether the change would be safe to merge by itself.
 on:
   schedule:
@@ -40,7 +40,7 @@ jobs:
       - name: Say whether this change could merge by itself
         run: |
           git worktree add --detach "$RUNNER_TEMP/head" HEAD
-          cp registry/submissions.json registry/projects.json registry/launch.json "$RUNNER_TEMP/head/registry/"
+          cp registry/pins.json registry/submissions.json registry/projects.json registry/launch.json "$RUNNER_TEMP/head/registry/"
           cp app/projects.json "$RUNNER_TEMP/head/app/"
           rm "$RUNNER_TEMP/base/.git" "$RUNNER_TEMP/head/.git"
           python3 tools/ci/registry_merge.py --base "$RUNNER_TEMP/base" --head "$RUNNER_TEMP/head" --again "$RUNNER_TEMP/again" \
@@ -58,6 +58,7 @@ jobs:
             Automated. Every change comes from a project's own repository and its decompquest.json; see docs/team-file.md.
           labels: automation,project-policy,human-review-required
           add-paths: |
+            registry/pins.json
             registry/submissions.json
             registry/projects.json
             app/projects.json
