@@ -45,9 +45,13 @@ def check_first_run(browser, app_bin, width, height):
         (games / "racer.dol").write_bytes(program)
         (games / "<img id=file-injection>.iso").write_bytes(synthetic_disc("GMSP01"))
         catalogue = json.loads((ROOT / "app" / "projects.json").read_text())
-        forks = [p for p in catalogue if p["supported"] and not p["finished"] and p["version"] == "GFZE01"]
+        # Two teams for one game version. The fixture marks them workable itself, so the test
+        # does not depend on which real projects can be built this week.
+        forks = [p for p in catalogue if not p["finished"] and p["version"] == "GFZE01" and p.get("pin")]
         assert len(forks) > 1, "fixture needs a game version with several teams"
         for project in forks:
+            project["supported"] = True
+            project.pop("supportNote", None)
             project["sha1"] = hashlib.sha1(program).hexdigest()
         forks[0]["game"] = "Racer <img id=game-injection>"
         forks[1]["game"] = forks[0]["game"]
