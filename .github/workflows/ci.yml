@@ -5,6 +5,7 @@ on:
   push:
     branches: [main]
   merge_group:
+  workflow_dispatch: # submissions.yml starts it for the pull requests that workflow opens
 
 permissions:
   contents: read
@@ -40,6 +41,9 @@ jobs:
           python3 tools/package_release_test.py
           python3 internal/projcheck/buildcheck/test_buildcheck.py
           python3 tools/ci/registry_merge_test.py
+          python3 tools/ci/listing_merge_test.py
+          python3 tools/ci/script_facts_test.py
+          python3 tools/ci/review_requests_test.py
           python3 tools/release_config_test.py
           python3 -m py_compile tools/*.py tools/ci/*.py maintainer/*.py 2>/dev/null || \
             python3 -m py_compile tools/*.py tools/ci/*.py

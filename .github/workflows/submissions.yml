@@ -1,65 +1,142 @@
 name: Submitted projects
 
-# Reads the projects whose own teams submitted them, moves every project's checked commit, and opens one pull request with the result. It never merges.
-# tools/ci/registry_merge.py writes into the run's summary whether the change would be safe to merge by itself.
+# Every hour: read the projects whose own teams submitted them, move every project's checked commit, and put the result
+# into one pull request. It merges by itself only while the fixed rules in tools/ci/registry_merge.py allow it and the
+# repository variable AUTO_LISTING is "on". Then ask the owner about build scripts the rules cannot allow; those
+# requests are never merged by a machine. docs/service.md describes both.
 on:
   schedule:
     - cron: "41 * * * *"
   workflow_dispatch:
+  push: # the owner said yes: act on it at once
+    branches: [main]
+    paths: [internal/projcheck/reviewed.json]
 
-permissions:
-  contents: write
-  pull-requests: write
+permissions: {}
 
 concurrency:
   group: submitted-projects
   cancel-in-progress: false
 
 jobs:
-  submissions:
+  # Two separate runs on two separate machines, without any right to write. They read strangers' files.
+  read:
+    name: Read the projects (${{ matrix.run }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      pull-requests: read
+    strategy:
+      matrix:
+        run: [first, again]
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
-
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
-          go-version: "1.22"
-
-      - name: Read the submitted projects
+          go-version-file: go.mod
+          cache: false
+      - name: Only the owner's own merge approves build scripts
         env:
-          GITHUB_TOKEN: ${{ secrets.SCANNER_TOKEN || secrets.GITHUB_TOKEN }}
-        run: |
-          git worktree add --detach "$RUNNER_TEMP/base" HEAD
-          git worktree add --detach "$RUNNER_TEMP/again" HEAD
-          go run ./scanner -submissions https://api.decompquest.com/v1/projects
-          (cd "$RUNNER_TEMP/again" && go run ./scanner -submissions https://api.decompquest.com/v1/projects)
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 tools/ci/review_requests.py check-approvals --repo "$GITHUB_REPOSITORY"
+      - name: Read every project again
+        env:
+          GITHUB_TOKEN: ${{ secrets.SCANNER_TOKEN || github.token }}
+        run: go run ./scanner -submissions https://api.decompquest.com/v1/projects
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: listing-${{ matrix.run }}
+          retention-days: 3
+          if-no-files-found: error
+          path: |
+            registry/submissions.json
+            registry/pins.json
+            registry/projects.json
+            registry/launch.json
+            app/projects.json
 
-      - name: Say whether this change could merge by itself
+  listing:
+    name: Open the listing pull request, and merge it if the rules allow
+    needs: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      actions: write # starts the pull request checks, which GitHub does not start for a workflow's own changes
+      checks: read
+    steps:
+      # The judge and everything else that runs here comes from main. The pull request's files are only read.
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Take the files of both runs
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          git worktree add --detach "$RUNNER_TEMP/head" HEAD
-          cp registry/pins.json registry/submissions.json registry/projects.json registry/launch.json "$RUNNER_TEMP/head/registry/"
-          cp app/projects.json "$RUNNER_TEMP/head/app/"
-          rm "$RUNNER_TEMP/base/.git" "$RUNNER_TEMP/head/.git"
-          python3 tools/ci/registry_merge.py --base "$RUNNER_TEMP/base" --head "$RUNNER_TEMP/head" --again "$RUNNER_TEMP/again" \
-            | tee -a "$GITHUB_STEP_SUMMARY" || echo "A person is needed." >> "$GITHUB_STEP_SUMMARY"
-
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name listing-first --dir "$RUNNER_TEMP/first"
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name listing-again --dir "$RUNNER_TEMP/again"
+          for file in registry/submissions.json registry/pins.json registry/projects.json registry/launch.json app/projects.json; do
+            cp --no-dereference "$RUNNER_TEMP/first/$file" "$file"
+          done
       - name: Open or refresh the pull request
         uses: peter-evans/create-pull-request@22a9089034f40e5a961c8808d113e2c98fb63676 # v7
         with:
-          token: ${{ secrets.GITHUB_TOKEN }}
+          token: ${{ github.token }}
           branch: automation/submitted-projects
+          base: main
           delete-branch: true
           commit-message: Update submitted projects
           title: "Update submitted projects"
           body: |
-            Automated. Every change comes from a project's own repository and its decompquest.json; see docs/team-file.md.
-          labels: automation,project-policy,human-review-required
+            Automated. Every change comes from a project's own repository; see docs/service.md.
+
+            It merges by itself only if the fixed rules allow it. Otherwise a comment here says why not. The label
+            `no-auto-merge` keeps it for a person.
+          labels: automation,project-policy
           add-paths: |
-            registry/pins.json
             registry/submissions.json
+            registry/pins.json
             registry/projects.json
-            app/projects.json
             registry/launch.json
+            app/projects.json
+      - name: Merge it if the rules allow, or say why not
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          AUTO_LISTING: ${{ vars.AUTO_LISTING }}
+        run: |
+          git checkout --quiet --force "$GITHUB_SHA"
+          python3 tools/ci/listing_merge.py --repo "$GITHUB_REPOSITORY" --again "$RUNNER_TEMP/again"
+
+  ask:
+    name: Ask the owner about new build scripts
+    needs: listing
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      actions: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: main
+          fetch-depth: 0 # how long something has been waiting is read from the history
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Open, replace or close the requests
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 tools/ci/review_requests.py refresh --repo "$GITHUB_REPOSITORY"
