@@ -109,7 +109,7 @@ type clock struct{ t time.Time }
 
 func testService(t *testing.T, gh *fakeGitHub) (*service, *clock) {
 	t.Helper()
-	s, err := newService(t.TempDir(), config{repo: "owner/project", issuesPerDay: 12}, map[string]bool{"tww": true, "tp": true})
+	s, err := newService(t.TempDir(), config{repo: "owner/project", issuesPerDay: 12}, map[string]bool{"tww": true, "tp": true}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -170,8 +170,8 @@ func TestReportFiledWithOwnerTokenIsHeld(t *testing.T) {
 				t.Fatalf("issue is not held: %v", gh.issues)
 			}
 			title, body := gh.issues[0]["title"].(string), gh.issues[0]["body"].(string)
-			if strings.Contains(strings.ToLower(title), "ignore") || !strings.HasSuffix(title, ": problem in tww (0.2.0)") {
-				t.Fatalf("title carries the reporter's words: %q", title)
+			if !regexp.MustCompile(`^App report [a-z0-9]{8}$`).MatchString(title) { // only our own random code
+				t.Fatalf("title has something the sender chose: %q", title)
 			}
 			if !strings.HasPrefix(body, issueMark) || !strings.Contains(body, "**untrusted**") {
 				t.Fatalf("body is not marked:\n%s", body)
@@ -259,9 +259,9 @@ func TestSecondScrubAndStrictShape(t *testing.T) {
 func TestRateLimitForgetsAddresses(t *testing.T) {
 	s, c := testService(t, nil)
 	for i := 0; i < perAddressHour; i++ {
-		send(t, s, "198.51.100.77", report.Report{What: "Same words"})
+		send(t, s, "198.51.100.77", report.Report{What: fmt.Sprint("Words number ", i)})
 	}
-	if w := call(s, "POST", "/v1/reports", "198.51.100.77", report.Report{What: "Same words"}); w.Code != http.StatusTooManyRequests {
+	if w := call(s, "POST", "/v1/reports", "198.51.100.77", report.Report{What: "More words"}); w.Code != http.StatusTooManyRequests {
 		t.Fatal(w.Code)
 	}
 	send(t, s, "198.51.100.78", report.Report{What: "Same words"})
@@ -356,9 +356,9 @@ func TestClosedProblemDoesNotSwallowReportsForever(t *testing.T) {
 	s.fileWaiting()
 	gh.issues[0]["state"], gh.issues[0]["state_reason"] = "closed", "not_planned"
 	s.follow()
-	joined := send(t, s, "198.51.100.1", report.Report{Error: "Boom"})
+	joined := send(t, s, "198.51.100.2", report.Report{Error: "Boom"})
 	c.t = c.t.Add(15 * 24 * time.Hour)
-	fresh := send(t, s, "198.51.100.1", report.Report{Error: "Boom"})
+	fresh := send(t, s, "198.51.100.3", report.Report{Error: "Boom"})
 	a, _ := s.statusOf(joined)
 	b, _ := s.statusOf(fresh)
 	if a.State != stateClosed || b.State != "received" {
@@ -376,7 +376,7 @@ func TestFilingSurvivesFailuresWithoutDuplicates(t *testing.T) {
 	dir := filepath.Dir(s.problems.path)
 	raw, _ := os.ReadFile(s.problems.path)
 	_ = os.WriteFile(s.problems.path, append(raw, []byte(`{"k":"half`)...), 0o600) // the machine lost power while writing
-	next, err := newService(dir, s.cfg, s.projects)
+	next, err := newService(dir, s.cfg, s.projects, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -458,5 +458,65 @@ func TestOlderVersion(t *testing.T) {
 				t.Errorf("olderVersion(%s, %s) = %v", a, b, !(i < j))
 			}
 		}
+	}
+}
+
+func TestRetryOfTheSameReportGetsTheSameLink(t *testing.T) {
+	gh := &fakeGitHub{login: "owner"}
+	s, _ := testService(t, gh)
+	r := report.Report{What: "It stopped", Error: "Boom", Version: "0.2.0"}
+	first := send(t, s, "198.51.100.1", r)
+	s.fileWaiting()
+	for i := 0; i < 2*perAddressHour; i++ { // a retry does not use up the sender's allowance either
+		if again := send(t, s, "198.51.100.1", r); again != first {
+			t.Fatal("a retry became a second report")
+		}
+	}
+	other := send(t, s, "198.51.100.2", r)
+	st, _ := s.statusOf(first)
+	s.fileWaiting()
+	if other == first || st.Reports != 2 || len(gh.issues) != 1 {
+		t.Fatalf("%+v, %d issues", st, len(gh.issues))
+	}
+}
+
+func TestVisitorAddressBehindProxies(t *testing.T) {
+	s, _ := testService(t, nil)
+	who := func(header string, lines ...string) string {
+		r := httptest.NewRequest("GET", "/", nil)
+		r.RemoteAddr = "127.0.0.1:9"
+		for _, l := range lines {
+			r.Header.Add(header, l)
+		}
+		return s.visitor(r)
+	}
+	s.cfg.ipHeader = "X-Forwarded-For"
+	if who("X-Forwarded-For", "1.1.1.1", "198.51.100.5") != who("X-Forwarded-For", "2.2.2.2, 3.3.3.3", "4.4.4.4, 198.51.100.5") {
+		t.Error("the sender's own X-Forwarded-For line decides the address")
+	}
+	if who("X-Forwarded-For", "198.51.100.5") == who("X-Forwarded-For", "198.51.100.6") {
+		t.Error("two visitors look the same")
+	}
+	if who("X-Forwarded-For", "made-up-1") != who("X-Forwarded-For", "made-up-2") {
+		t.Error("text that is not an address gives a fresh allowance")
+	}
+	s.cfg.ipHeader = "CF-Connecting-IP"
+	if who("CF-Connecting-IP", "198.51.100.5") == who("CF-Connecting-IP", "198.51.100.6") {
+		t.Error("CF-Connecting-IP is not used")
+	}
+	if who("X-Forwarded-For", "198.51.100.5") != who("X-Forwarded-For", "198.51.100.6") {
+		t.Error("X-Forwarded-For is trusted although it was not chosen")
+	}
+}
+
+func TestLoginsDoNotReachGitHub(t *testing.T) {
+	gh := &fakeGitHub{login: "owner"}
+	s, _ := testService(t, gh)
+	s.repos = []string{"team/tww"}
+	send(t, s, "198.51.100.1", report.Report{Error: "GitHub is signed in as bob-real: repos/alice-real/tww/git/blobs 404, repos/team/tww/pulls 200"})
+	s.fileWaiting()
+	body := gh.issues[0]["body"].(string)
+	if strings.Contains(body, "real") || !strings.Contains(body, "repos/team/tww/pulls") {
+		t.Fatal(body)
 	}
 }

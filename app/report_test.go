@@ -235,3 +235,75 @@ func TestCounterSendsOnlyCountsAndOnlyWhenOn(t *testing.T) {
 		t.Fatalf("%+v", c)
 	}
 }
+
+// Hand-in errors name GitHub accounts, and after signing out the app no longer knows which names were its own.
+func TestDraftNeverContainsGitHubLogins(t *testing.T) {
+	for _, c := range []struct{ name, user, line, keep string }{
+		{"signed out", "", "hand-in fsa: GitHub POST repos/alice-real/fsa/git/blobs: 404 Not Found {\"login\":\"alice-real\"}", "hand-in fsa: GitHub answered 404"},
+		{"other account", "alice-real", "hand-in fsa: GitHub is signed in as bob-real, but alice-real agreed to send this work", "hand-in fsa: "},
+		{"queue", "", "hand-in queue fsa: alice-real said no", "hand-in fsa: "},
+		{"work error", "", "work error: GitHub GET repos/alice-real/fsa/pulls: 502 Bad Gateway for alice-real", "502 Bad Gateway"},
+		{"own repository", "", "work error: GitHub GET repos/team/fsa/pulls: 502", "repos/team/fsa/pulls: 502"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			privateFixture(t)
+			projMu.Lock()
+			projects = []Project{{ID: "fsa", Repo: "team/fsa"}}
+			projMu.Unlock()
+			cfgMu.Lock()
+			cfg.GitHubUser, cfg.GitHubToken = c.user, ""
+			cfgMu.Unlock()
+			if err := os.WriteFile(filepath.Join(dataDir, "sparecycles.log"), []byte("2026/12/25 10:00:00 "+c.line+"\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			for _, shown := range []string{"", "Could not hand in: " + c.line, "Signed in to GitHub as bob-real. See https://github.com/alice-real/fsa and alice-real/fsa, alice-real:decompquest/x"} {
+				all, _ := json.Marshal(draftReport(shown))
+				if strings.Contains(string(all), "alice") || strings.Contains(string(all), "bob-real") {
+					t.Errorf("a login is in the draft: %s", all)
+				}
+				if !strings.Contains(string(all), c.keep) {
+					t.Errorf("lost %q: %s", c.keep, all)
+				}
+			}
+		})
+	}
+}
+
+// The report may have been saved although no answer came back. Saying "nothing was sent" would then be untrue.
+func TestLostAnswerIsNotCalledUnsent(t *testing.T) {
+	privateFixture(t)
+	old := serviceURL
+	t.Cleanup(func() { serviceURL = old })
+	arrived := 0
+	for name, answer := range map[string]http.HandlerFunc{
+		"cut off":     func(w http.ResponseWriter, _ *http.Request) { panic(http.ErrAbortHandler) },
+		"proxy error": func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusGatewayTimeout) },
+		"half answer": func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Length", "500")
+			w.WriteHeader(http.StatusCreated)
+			_, _ = io.WriteString(w, "{")
+		},
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_, _ = io.ReadAll(r.Body)
+			arrived++
+			answer(w, r)
+		}))
+		serviceURL = srv.URL
+		var out struct{ Error string }
+		code := postLocal(t, "/api/report/send", report.Report{What: "It stopped"}, &out)
+		srv.Close()
+		if code != 502 || strings.Contains(out.Error, "nothing was sent") || !strings.Contains(out.Error, "not known whether") {
+			t.Errorf("%s: %d %q", name, code, out.Error)
+		}
+	}
+	if arrived != 3 {
+		t.Fatalf("%d requests: a report must not be sent again without the user", arrived)
+	}
+	serviceURL = "http://127.0.0.1:1"
+	var out struct{ Error string }
+	postLocal(t, "/api/report/send", report.Report{What: "It stopped"}, &out)
+	if !strings.Contains(out.Error, "nothing was sent") {
+		t.Errorf("never connected: %q", out.Error)
+	}
+}

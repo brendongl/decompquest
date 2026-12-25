@@ -1,0 +1,29 @@
+# DecompQuest report and totals service. See docs/service.md.
+#   cp service/service.env.example <a private folder>/service.env   and fill it in
+#   DQ_ENV_FILE=<that file> docker compose -f service/compose.yml up -d --build
+# Then point the Cloudflare Tunnel's public name at http://127.0.0.1:16480.
+name: decompquest-service
+services:
+  service:
+    build:
+      context: ..
+      dockerfile: service/Dockerfile
+    image: decompquest-service:local
+    restart: unless-stopped
+    env_file: ${DQ_ENV_FILE:?set DQ_ENV_FILE to the full path of your service.env}
+    ports:
+      - "127.0.0.1:${DQ_PORT:-16480}:8080" # this computer only; the tunnel is the way in
+    volumes:
+      - data:/data
+    mem_limit: 128m
+    memswap_limit: 128m
+    cpus: 0.5
+    pids_limit: 64
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging:
+      driver: json-file
+      options: {max-size: 5m, max-file: "3"}
+volumes:
+  data:
