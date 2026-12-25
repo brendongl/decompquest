@@ -156,6 +156,10 @@ func liveLog(s string) {
 // ---------- shift control ----------
 
 func startShift(hours float64) {
+	if getConfig().ConsentAt == "" {
+		logf("shift not started: the notice before the first shift has not been accepted")
+		return
+	}
 	if !beginUpdateActivity() {
 		return
 	}
@@ -299,7 +303,7 @@ func tick() {
 		}
 	}
 	if !found {
-		setLive("waiting", "Pick a game and add your copy of it")
+		setLive("waiting", noGameReason())
 		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())

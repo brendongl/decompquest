@@ -12,6 +12,7 @@ import (
 // Config is everything the user chose in the wizard. Stored as JSON in the app data folder.
 type Config struct {
 	SetupDone  bool   `json:"setupDone"`
+	ConsentAt  string `json:"consentAt"`  // when the player ticked the notice before the first shift
 	TimeFormat string `json:"timeFormat"` // "12h" or "24h"
 
 	// AI
