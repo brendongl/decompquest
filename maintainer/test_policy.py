@@ -13,7 +13,7 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual(decision.review_count, 2)
 
     def test_routine_product_code_gets_three_reviews(self) -> None:
-        decision = classify(["app/models.go", "webui/static/app.js", "scanner/main.go"])
+        decision = classify(["app/models.go", "webui/static/app.js", "webui/static/map.js"])
         self.assertTrue(decision.autonomous)
         self.assertEqual(decision.risk, "routine-code")
         self.assertEqual(decision.review_count, 3)

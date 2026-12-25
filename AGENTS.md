@@ -27,7 +27,7 @@ resource limits, project policy checks and independent verification model.
 - Never upload or commit ROMs, disc images, extracted game code, secrets, private addresses or personal paths.
 - Never weaken, skip, delete or rewrite a check just to make the change pass.
 - Never change `.github/`, `Dockerfile`, `go.mod`, `go.sum`, `SECURITY.md`, `AGENTS.md`, `maintainer/`,
-  `internal/`, `relay/`, `service/`, `tools/`, `app/report*.go`, `app/api.go`, `app/decompdecomp.go`, `app/library_setup.go`, `app/project.go`, `app/confine*.go`,
+  `internal/`, `relay/`, `scanner/`, `service/`, `app/adapters.go`, `app/projects.json`, `registry/submissions.json`, `tools/`, `app/report*.go`, `app/api.go`, `app/decompdecomp.go`, `app/library_setup.go`, `app/project.go`, `app/confine*.go`,
   `registry/projects.json`, `webui/static/handin.js`, `webui/static/report.js`, `app/config.go`, `app/handin*.go`,
   `registry/launch.json`, `registry/registry.go`, `app/main.go`, `app/providers.go`,
   `app/remote.go`, `app/system.go`, `app/tools.go`, `app/trees.go` or `app/worker.go` unless a person takes over.

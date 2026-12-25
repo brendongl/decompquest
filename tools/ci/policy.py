@@ -13,6 +13,7 @@ HIGH_RISK_PREFIXES = (
     "internal/",
     "maintainer/",
     "relay/",
+    "scanner/",
     "service/",
     "tools/",
 )
@@ -35,6 +36,10 @@ HIGH_RISK_FILES = {
     "registry/projects.json",
     "webui/static/handin.js",
     "webui/static/report.js",
+    "app/adapters.go",
+    "app/handin_team.go",
+    "app/projects.json",
+    "registry/submissions.json",
     "app/confine.go",
     "app/confine_run.go",
     "app/config.go",
