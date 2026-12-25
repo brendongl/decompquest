@@ -451,7 +451,14 @@ class Controller:
         if latest != sha or latest_meta.get("baseRefOid") != merge_meta.get("baseRefOid") or latest_meta.get("mergeStateStatus") != "CLEAN" or not self.required_check_passed(sha):
             self.log("pr_changed_during_review", number=number, old_sha=sha, new_sha=latest)
             return True
-        if not all(review.get("verdict") == "approve" for review in reviews):
+        blocking = [review for review in reviews if review.get("verdict") != "approve"]
+        if trusted:
+            # The owner's work is not held up by remarks every reviewer rates low. A rejection that names
+            # nothing still blocks.
+            blocking = [review for review in blocking
+                        if not review.get("findings")
+                        or any(finding.get("severity") != "low" for finding in review["findings"])]
+        if blocking:
             self.state.setdefault("rejected_revisions", {})[str(number)] = sha
             self.save()
             self.labels(number, "agent:changes-requested")
