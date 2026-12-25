@@ -1,11 +1,16 @@
 'use strict';
 
-const CACHE = 'spare-cycles-shell-v14';
+const CACHE = 'spare-cycles-shell-v15';
 const SHELL = [
   './',
   'index.html',
   'app.css',
   'pwa.js',
+  'dq.js',
+  'demo.js',
+  'map.js',
+  'handin.js',
+  'report.js',
   'app.js',
   'qrcode.min.js',
   'manifest.json',

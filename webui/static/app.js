@@ -404,7 +404,7 @@ function gameCard(p) {
     <div class="bar" style="margin-top:14px;height:10px"><u style="width:${now}%"></u><b style="left:${Math.max(0, now - Math.max(my, .4))}%;width:${Math.max(my, .4)}%;background:var(--acc)"></b></div>
     <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--mute);margin-top:6px"><span>community</span><span style="color:var(--acc)">▮ your ${pct(my)}</span></div>
     <div class="row" style="margin-top:14px">${p.enabled ? `<button class="btn ghost sm" data-act="gametoggle" data-id="${esc(p.id)}" data-on="0">⏸ Stop this game</button>` : `<button class="btn sm" data-act="gametoggle" data-id="${esc(p.id)}" data-on="1">▶ Start this game</button>`}
-    <a class="btn ghost sm" href="https://github.com/${esc(p.repo)}" target="_blank" rel="noopener">↗ Project page</a></div></div>`;
+    <a class="btn ghost sm" href="https://github.com/${esc(p.repo)}" target="_blank" rel="noopener">↗ Project page</a></div>${DQ.slot('gameCard', p)}</div>`;
 }
 
 function dashboard() {
@@ -437,6 +437,7 @@ function dashboard() {
     <div class="card"><small>You moved ${esc(top ? top.game : 'your games')}</small><div class="mono" style="font-size:34px;font-weight:700;margin-top:6px;color:var(--acc)">${pct(myTop)}</div><small>of the whole game</small></div>
     <div class="card"><small>Community helpers</small><div class="mono" style="font-size:34px;font-weight:700;margin-top:6px">${num(cm.helpers).toLocaleString()}</div><small>moved ${num(cm.games)} games ${pct(num(cm.gainPct), 1)} so far</small></div>
   </div>
+  ${DQ.slot('dashboard')}
   <div class="cols">
     <div><h2 style="margin-bottom:14px">My games</h2><div class="list">${mine.map(gameCard).join('')}
       ${S.canConfigure ? `<button class="card" style="border-style:dashed;text-align:center;color:var(--mute);font-size:16px" data-act="addgame">＋ Add another game</button>` : ''}</div></div>
@@ -468,7 +469,7 @@ function phone(I, U, myTop, top, pieces, shiftBtn) {
       ${U.rows.map(([label, value]) => `<div class="kv"><span>${esc(label)}</span><b>${value}</b></div>`).join('')}
       ${S.shift.timeLeft ? `<div style="display:flex;justify-content:space-between;font-size:13px;margin-top:10px"><span>Shift time left</span><b class="mono">${esc(S.shift.timeLeft)}</b></div>` : ''}</div>
     ${I.dot === 'wait' ? machineCard() : `<h2 style="font-size:16px;margin-top:4px">What my AI worked on</h2>${pieces.slice(0, 4).map(taskCard).join('') || '<div class="card"><small>Nothing yet.</small></div>'}`}`;
-  else if (tab === 'games') body = `<h2 style="font-size:16px">My games</h2>${S.projects.filter(p => p.selected).map(gameCard).join('')}`;
+  else if (tab === 'games') body = `${DQ.slot('dashboard')}<h2 style="font-size:16px">My games</h2>${S.projects.filter(p => p.selected).map(gameCard).join('')}`;
   else if (tab === 'work') body = `<h2 style="font-size:16px">Everything my AI worked on</h2>${S.pieces.map(taskCard).join('') || '<div class="card"><small>Nothing yet.</small></div>'}
     ${S.live.log && S.live.log.length ? `<div class="card"><small>Live activity</small><div class="loglines">${esc(S.live.log.slice(-15).join('\n'))}</div></div>` : ''}`;
   else body = `<div class="card"><small>Community helpers</small><div class="mono" style="font-size:30px;font-weight:700">${num(cm.helpers).toLocaleString()}</div><small>moved ${num(cm.games)} games ${pct(num(cm.gainPct), 1)} together</small></div>
@@ -512,6 +513,7 @@ function settingsModal() {
       <small id="pwaStatus" style="display:block;margin-top:8px">Notifications: ${esc(ps.notifications)}</small></div>
     <div class="card" style="margin-top:14px;padding:14px"><b>Software updates</b><p role="status">${esc(update.message)}${update.available ? ' · ' + esc(update.version) : ''}</p>${update.recovery ? `<p role="alert">${esc(update.recovery)}</p>` : ''}<div class="row"><button class="btn ghost sm" data-act="checkupdate" ${update.checking || update.installing ? 'disabled' : ''}>${update.checking ? 'Checking…' : 'Check for updates'}</button>${update.available && !update.docker && !S.isRemote ? `<button class="btn sm" data-act="installupdate" ${S.shift.active || update.installing ? 'disabled' : ''}>${update.installing ? 'Installing…' : 'Install and restart'}</button>` : ''}</div><small>Install only while paused. Signed downloads are checked before replacement. Docker updates use your Docker manager.</small></div>
     <div class="card" style="margin-top:14px;padding:14px"><b>Account usage</b><p><small>${c.provider === 'codex' ? 'Ask your installed Codex app for the account limits it reports. No AI task is started, and no login is changed.' : 'Claude usage is shown when its CLI reports it. API spending is tracked by this app. A missing reading means unknown, not unlimited.'}</small></p>${c.provider === 'codex' ? `<button class="btn ghost sm" data-act="refreshquota" ${W.quotaBusy ? 'disabled' : ''}>${W.quotaBusy ? 'Checking usage…' : 'Refresh account usage'}</button>` : ''}${quota ? `<small style="display:block;margin-top:8px">Checked ${esc(ago(quota.observedAt))} · Codex account limits across Codex apps</small>${quota.windows.map(w => `<p><b>${esc(w.bucket)} · ${w.windowDurationMins === 10080 ? 'weekly' : esc(w.windowDurationMins) + '-minute'} allowance</b><br>${Math.max(0,100-w.usedPercent).toFixed(0)}% remaining${w.resetsAt ? ' · resets ' + esc(new Date(w.resetsAt*1000).toLocaleDateString()) + ' ' + esc(formatClock(new Date(w.resetsAt*1000))) : ''}</p>`).join('')}` : ''}</div>
+    ${DQ.slot('settings')}
     <small style="display:block;margin-top:10px">Link status: ${esc(S.remote.status)} · Limits ${esc(S.machine.method)} · v${esc(S.version)}</small>
     <div class="foot"><button class="btn ghost" data-act="quit">Quit DecompQuest</button><div class="row"><button class="btn ghost" data-act="closemodal">Cancel</button><button class="btn" data-act="savesettings">Save</button></div></div>
   </div></div>`;
@@ -572,6 +574,7 @@ let pendingFileFor = null;
 function pendingGame() { const p = S.projects.find(p => p.selected && !p.gameOk); return p && p.id; }
 
 function bind() {
+  DQ.slot('bind');
   const am = $('#aiModel'); if (am) am.onchange = () => { delete typed.aiModel; setCfg({[am.dataset.key]: am.value}); };
   const r = $('#reserve'); if (r) r.oninput = e => { const games = +e.target.value; S.config.reservePct = 100 - games; softRender(); }, r.onchange = e => setCfg({ reservePct: 100 - +e.target.value });
   ['cpuPct', 'ramPct', 'diskGB'].forEach(id => {
@@ -657,6 +660,7 @@ document.addEventListener('click', async e => {
       case 'addgame': W.forceWizard = true; W.selected = null; step = 4; render(); break;
       case 'endwiz': W.forceWizard = false; step = 1; await refresh(); break;
       case 'quit': await api('api/quit', {}); document.body.innerHTML = '<div class="wiz"><h1>DecompQuest is closed</h1><p class="sub">Start it again any time from the app icon.</p></div>'; clearInterval(timer); break;
+      default: if (DQ.actions[a]) await DQ.actions[a](el, e);
     }
   } catch (err) { W.err = err.message || 'An unexpected problem stopped this action. Nothing was changed. Reload the page and try again.'; render(); }
 });

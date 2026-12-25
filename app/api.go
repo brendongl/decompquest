@@ -248,6 +248,10 @@ func newMux() http.Handler {
 	})
 	registerUpdateRoutes(get, post)
 	registerQuotaRoutes(post)
+	registerDemoRoutes(get, post)
+	registerMapRoutes(get, post)
+	registerHandInRoutes(get, post)
+	registerReportRoutes(get, post)
 	post("/api/folder/pick", true, func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]string{"path": pickFolder(getConfig().WorkDir)})
 	})
