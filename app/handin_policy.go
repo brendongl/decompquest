@@ -19,6 +19,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/sparecycles/sparecycles/internal/teamfile"
 	"github.com/sparecycles/sparecycles/registry"
 )
 
@@ -44,39 +45,35 @@ type launchEntry struct {
 	Rules       []string `json:"rules,omitempty"` // extra wishes, shown to the user as plain text
 	// ClaimIssue: the team wants an issue opened for every file first. This version cannot do that, so it
 	// does not send to such a team; a later one may.
-	ClaimIssue   bool   `json:"claimIssue,omitempty"`
-	BranchPrefix string `json:"branchPrefix,omitempty"` // instead of "decompquest/", such as "unit/"
+	ClaimIssue   bool     `json:"claimIssue,omitempty"`
+	ClaimTitle   string   `json:"claimTitle,omitempty"`   // title of that issue, with {file}
+	PullTitle    string   `json:"pullTitle,omitempty"`    // may hold {file} and {count}
+	BranchPrefix string   `json:"branchPrefix,omitempty"` // instead of "decompquest/", such as "unit/"
+	TargetBranch string   `json:"targetBranch,omitempty"` // the project list's branch already is this one
+	DoNotTouch   []string `json:"doNotTouch,omitempty"`   // files no AI is given work in; see teamfile.Blocked
+	// ExtraCheck: a command the team wants run first. It is never run. Until a person builds it into the app,
+	// nothing is sent to such a team.
+	ExtraCheck   string `json:"extraCheck,omitempty"`
+	AIConditions string `json:"aiConditions,omitempty"`
+	Contact      string `json:"contact,omitempty"`
+	ProgressURL  string `json:"progressUrl,omitempty"`
+
+	unreadable bool // this version does not understand the project's line, so nothing is sent there
 }
 
 type launchPolicy map[string]launchEntry
 
 func (e launchEntry) agreed() bool { return e.Consent == "agreed" }
 
-// parseLaunchPolicy accepts the file whole or not at all.
+// parseLaunchPolicy accepts each project's line whole or not at all. A line this version does not understand,
+// from a mistake or from a newer version, stops sending to that project and to no other.
 func parseLaunchPolicy(b []byte) (launchPolicy, error) {
 	var in struct {
-		Schema   int `json:"schema"`
-		Projects []struct {
-			ID          string   `json:"id"`
-			Repo        string   `json:"repo"`
-			Consent     string   `json:"consent"`
-			ConsentURL  string   `json:"consentUrl"`
-			MaxOpen     *int     `json:"maxOpen"`
-			Batch       *int     `json:"batch"`
-			Paused      bool     `json:"paused"`
-			PauseReason string   `json:"pauseReason"`
-			Rules       []string `json:"rules"`
-			ClaimIssue  bool     `json:"claimIssue"`
-			BranchStart string   `json:"branchPrefix"`
-		} `json:"projects"`
+		Schema   int               `json:"schema"`
+		Projects []json.RawMessage `json:"projects"`
 	}
-	d := json.NewDecoder(bytes.NewReader(b))
-	d.DisallowUnknownFields()
-	if err := d.Decode(&in); err != nil {
+	if err := strictJSON(b, &in); err != nil {
 		return nil, err
-	}
-	if _, err := d.Token(); err != io.EOF {
-		return nil, errors.New("unexpected text after the rules")
 	}
 	if in.Schema != 1 {
 		return nil, fmt.Errorf("unknown rules version %d", in.Schema)
@@ -85,24 +82,36 @@ func parseLaunchPolicy(b []byte) (launchPolicy, error) {
 		return nil, errors.New("no usable project rules")
 	}
 	out := launchPolicy{}
-	for _, p := range in.Projects {
-		e := launchEntry{ID: p.ID, Repo: p.Repo, Consent: p.Consent, ConsentURL: p.ConsentURL, MaxOpen: defaultOpen, Batch: defaultBatch,
-			Paused: p.Paused, PauseReason: p.PauseReason, Rules: p.Rules, ClaimIssue: p.ClaimIssue, BranchPrefix: p.BranchStart}
-		if p.MaxOpen != nil {
-			e.MaxOpen = *p.MaxOpen
+	for _, raw := range in.Projects {
+		e := launchEntry{MaxOpen: defaultOpen, Batch: defaultBatch}
+		err := strictJSON(raw, &e)
+		if err == nil {
+			err = e.check()
 		}
-		if p.Batch != nil {
-			e.Batch = *p.Batch
-		}
-		if err := e.check(); err != nil {
-			return nil, fmt.Errorf("rules for %q: %w", p.ID, err)
+		if err != nil {
+			var who struct{ ID, Repo string }
+			_ = json.Unmarshal(raw, &who)
+			logf("rules for %.60q: %v", who.ID, err)
+			e = launchEntry{ID: who.ID, Repo: who.Repo, Consent: "none", unreadable: true}
 		}
 		if _, twice := out[e.ID]; twice {
-			return nil, fmt.Errorf("rules for %q appear twice", e.ID)
+			e = launchEntry{ID: e.ID, Repo: e.Repo, Consent: "none", unreadable: true}
 		}
 		out[e.ID] = e
 	}
 	return out, nil
+}
+
+func strictJSON(b []byte, v any) error {
+	d := json.NewDecoder(bytes.NewReader(b))
+	d.DisallowUnknownFields()
+	if err := d.Decode(v); err != nil {
+		return err
+	}
+	if _, err := d.Token(); err != io.EOF {
+		return errors.New("unexpected text after the rules")
+	}
+	return nil
 }
 
 func (e launchEntry) check() error {
@@ -127,10 +136,25 @@ func (e launchEntry) check() error {
 	if e.MaxOpen < 0 || e.MaxOpen > maxOpenCap || e.Batch < 1 || e.Batch > maxBatchCap {
 		return errors.New("limits are out of range")
 	}
-	if e.BranchPrefix != "" && !safePrefix.MatchString(e.BranchPrefix) {
+	if e.BranchPrefix != "" && !teamfile.GoodPrefix(e.BranchPrefix) {
 		return errors.New("branchPrefix must be one short lowercase word and a slash")
 	}
-	if len(e.Rules) > 10 || !plainText(e.PauseReason, 200) {
+	if e.TargetBranch != "" && !teamfile.GoodBranch(e.TargetBranch) {
+		return errors.New("targetBranch is not a usable name")
+	}
+	if e.ClaimTitle != "" && !teamfile.GoodTitle(e.ClaimTitle, true) || !teamfile.GoodTitle(e.PullTitle, false) {
+		return errors.New("a title is too long or has an unknown {word}")
+	}
+	if len(e.DoNotTouch) > 30 {
+		return errors.New("too many protected files")
+	}
+	for _, p := range e.DoNotTouch {
+		if !teamfile.GoodPath(p) {
+			return errors.New("unsafe protected file")
+		}
+	}
+	if len(e.Rules) > 10 || !plainText(e.PauseReason, 200) || !plainText(e.ExtraCheck, 200) || !plainText(e.AIConditions, 200) ||
+		!plainText(e.Contact, 40) || !plainText(e.ProgressURL, 200) {
 		return errors.New("text is too long or unreadable")
 	}
 	for _, r := range e.Rules {
@@ -144,8 +168,6 @@ func (e launchEntry) check() error {
 func plainText(s string, n int) bool {
 	return len(s) <= n && strings.IndexFunc(s, func(r rune) bool { return !unicode.IsPrint(r) }) < 0
 }
-
-var safePrefix = regexp.MustCompile(`^[a-z][a-z0-9-]{0,19}/$`)
 
 var (
 	polMu     sync.Mutex
@@ -183,7 +205,7 @@ func policyFor(p Project) launchEntry {
 	if !ok || !strings.EqualFold(e.Repo, p.Repo) {
 		return launchEntry{ID: p.ID, Repo: p.Repo, Consent: "none", MaxOpen: defaultOpen, Batch: defaultBatch}
 	}
-	return e
+	return withTeamFile(e)
 }
 
 // refreshPolicy makes sure the rules were read within the last hour. Sending waits when it fails:

@@ -45,6 +45,9 @@ func fetchProject(ctx context.Context, p Project) (string, error) {
 	key := "proj:" + p.ID
 	setInstall(key, "Looking up the latest code", nil, false)
 	ref := p.Branch
+	if p.Pin != "" { // the newest code whose build scripts were checked; the branch may already hold others
+		ref = p.Pin
+	}
 	if r, ok := recipes.Lookup(p.Repo); ok {
 		ref = r.Commit
 	}
@@ -595,7 +598,7 @@ func workOnce(ctx context.Context, p Project) error {
 	claimed := claimedSources(p)
 	var target *FnInfo
 	for _, t := range pickTargets(base, verifyDir(p.ID), skip, 4000) {
-		if claimed[filepath.Base(t.Source)] || claimed[t.Source] {
+		if claimed[filepath.Base(t.Source)] || claimed[t.Source] || offLimits(p, t.Source) {
 			continue
 		}
 		t := t

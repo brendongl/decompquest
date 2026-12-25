@@ -74,7 +74,7 @@ func handInView(owner bool) map[string]any {
 			continue
 		}
 		rules := policyFor(p)
-		v := handInProject{ID: p.ID, Game: p.Game, Repo: p.Repo, ConsentURL: rules.ConsentURL, Rules: rules.Rules, MaxOpen: rules.MaxOpen, Batch: rules.Batch,
+		v := handInProject{ID: p.ID, Game: p.Game, Repo: p.Repo, ConsentURL: rules.ConsentURL, Rules: rules.asks(), MaxOpen: rules.MaxOpen, Batch: rules.Batch,
 			Open: -1, SaidYes: choice.saidYes(p, c.GitHubUser), Kept: !choice.Later[p.ID].IsZero()}
 		if n := count[p.ID]; n != nil {
 			v.Ready, v.Sent, v.Changes, v.Accepted = n.Ready, n.Sent, n.Changes, n.Accepted

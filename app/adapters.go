@@ -37,6 +37,9 @@ func applyProjectRecipe(p Project) Project {
 }
 
 func adapterSourceAllowed(p Project, rel string) bool {
+	if offLimits(p, rel) {
+		return false
+	}
 	if r, ok := recipes.Lookup(p.Repo); ok {
 		// These maintainers accept source changes, not generated headers, build
 		// configuration, original assembly, or tooling changes.

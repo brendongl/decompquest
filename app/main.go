@@ -126,7 +126,7 @@ func main() {
 	go diskSizer()
 	go func() {
 		for {
-			time.Sleep(6 * time.Hour)
+			time.Sleep(time.Hour) // also how fast a project we hold back stops everywhere
 			loadProjects()
 		}
 	}()

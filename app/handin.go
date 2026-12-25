@@ -85,6 +85,8 @@ func handInGate(p Project) *waitError {
 	switch {
 	case disableHandIn:
 		return &waitError{Code: "disabled", Text: "This version keeps all finished work on this computer."}
+	case rules.unreadable:
+		return &waitError{Code: "rules", Text: "This version cannot read this team's rules. Update DecompQuest. Your work stays safe on this computer."}
 	case !rules.agreed():
 		return &waitError{Code: "consent", Text: "This game's team has not agreed to receive DecompQuest work yet. It stays safe on this computer."}
 	case rules.Paused:
@@ -95,6 +97,8 @@ func handInGate(p Project) *waitError {
 		return &waitError{Code: "paused", Text: why}
 	case rules.ClaimIssue:
 		return &waitError{Code: "rules", Text: "This game's team wants each file claimed on GitHub first. This version cannot do that yet, so your work stays safe on this computer."}
+	case rules.ExtraCheck != "":
+		return &waitError{Code: "rules", Text: "This game's team wants another check first, which this version cannot do yet. Your work stays safe on this computer."}
 	case choice.saidYes(p, c.GitHubUser) && c.GitHubToken != "":
 		return nil
 	case choice.saidYes(p, c.GitHubUser):
@@ -155,7 +159,7 @@ func handIn(p Project, ready []*Piece) error {
 	if w := handInGate(p); w != nil {
 		return w
 	}
-	if err := refreshPolicy(); err != nil {
+	if err := refreshRules(p); err != nil {
 		return &waitError{Code: "check", Text: "Waiting: the team's current rules could not be read. Nothing is sent until they can.", Retry: policyRetry}
 	}
 	if w := handInGate(p); w != nil { // the rules may have changed just now
@@ -192,7 +196,7 @@ func handIn(p Project, ready []*Piece) error {
 	sub.Body += "\n\n" + handInMarker
 	sub.User, sub.Refresh = user, false
 	sub.BeforeOpen = func() error { // making the branch took a while: look once more
-		if err := refreshPolicy(); err != nil {
+		if err := refreshRules(p); err != nil {
 			return checkProblem(err)
 		}
 		if w := handInGate(p); w != nil {
@@ -374,7 +378,7 @@ func buildSubmission(p Project, work openWork, ready []*Piece, rules launchEntry
 		}
 	}
 	if moved {
-		if pinned {
+		if pinned || p.Pin != "" && commit == p.Pin { // there is no newer checked code to try again on yet
 			return none, nil, outdated
 		}
 		markRecheck(p.ID)
@@ -406,7 +410,7 @@ func buildSubmission(p Project, work openWork, ready []*Piece, rules launchEntry
 	c, list := getConfig(), strings.Join(lines, "\n")
 	return ghpr.Submission{
 		Upstream: p.Repo, BaseBranch: p.Branch, BaseCommit: commit, Files: files,
-		Title: fmt.Sprintf("Match %d function(s) via DecompQuest", len(next.Pieces)),
+		Title: pullTitle(rules, next.Pieces, fmt.Sprintf("Match %d function(s) via DecompQuest", len(next.Pieces))),
 		Body: fmt.Sprintf(`Matched %d function(s), contributed via [DecompQuest](%s) by **@%s** (AI-assisted, %s).
 
 %s

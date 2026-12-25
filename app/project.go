@@ -48,6 +48,8 @@ type Project struct {
 	Gate         string  `json:"gate"`    // optional project gate command
 	Rules        string  `json:"rules"`   // contribution rules file
 	Finished     bool    `json:"finished"`
+	Pin          string  `json:"pin,omitempty"`    // build this exact commit: its build scripts were checked
+	Review       string  `json:"review,omitempty"` // why a submitted project is not workable yet
 }
 
 //go:embed projects.json
@@ -71,6 +73,9 @@ func loadProjects() {
 	for _, p := range ps {
 		if safeID.MatchString(p.ID) && safeRepo.MatchString(p.Repo) && !strings.Contains(p.Report+p.DolPath+p.OrigDir, "..") &&
 			!filepath.IsAbs(p.Report) && !filepath.IsAbs(p.DolPath) && !filepath.IsAbs(p.OrigDir) {
+			if p.Pin != "" && !fullCommit.MatchString(p.Pin) || p.Review != "" {
+				p.Supported = false // never fall back to code nobody checked
+			}
 			if !safeColor.MatchString(p.Color) {
 				p.Color = "#2980b9"
 			}
@@ -137,6 +142,12 @@ func laterReason(p Project) string {
 	}
 	if p.Finished || p.ProgressPct >= 99.995 {
 		return "Already fully rebuilt"
+	}
+	if strings.HasPrefix(p.Review, "Being checked") {
+		return "Being checked before anybody's computer runs them"
+	}
+	if p.Review != "" && isDiscConsole(p) {
+		return strings.TrimSuffix(tail(p.Review, 160), ".")
 	}
 	if p.AIPolicy != "welcomes" && p.AIPolicy != "assisted" {
 		return "The team has not said whether AI help is welcome"

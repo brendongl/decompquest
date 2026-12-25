@@ -258,6 +258,7 @@ func setupHandIn(t *testing.T) *handInFixture {
 	projects = []Project{f.p}
 	projMu.Unlock()
 	reset := func() {
+		teamSeen = map[string]teamAnswer{}
 		openSeen, openFail = map[string]openWork{}, map[string]time.Time{}
 		handWait, pieceWait, handRetry, landedAt = map[string]*waitError{}, map[string]map[string]string{}, map[string]time.Time{}, map[string]time.Time{}
 		pol, polSeen, polTried = nil, time.Time{}, time.Time{}
@@ -870,8 +871,17 @@ func TestRulesAreReadStrictly(t *testing.T) {
 		if bad == good {
 			t.Fatalf("%s: nothing changed", name)
 		}
-		if _, err := parseLaunchPolicy([]byte(bad)); err == nil {
-			t.Errorf("%s was accepted", name)
+		// One bad line must stop its own project and no other.
+		bad = strings.Replace(bad, `]}]}`, `]},{"id":"other","repo":"some/other","consent":"none"}]}`, 1)
+		rules, err := parseLaunchPolicy([]byte(bad))
+		if name == "newer version" {
+			if err == nil {
+				t.Error("a newer file version was accepted")
+			}
+			continue
+		}
+		if err != nil || rules["game"].agreed() || !rules["game"].unreadable || rules["other"].unreadable || rules["other"].Repo != "some/other" {
+			t.Errorf("%s: %+v %v", name, rules, err)
 		}
 	}
 	if _, err := parseLaunchPolicy([]byte(good + good)); err == nil {
