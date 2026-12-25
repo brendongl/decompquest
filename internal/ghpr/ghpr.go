@@ -36,6 +36,22 @@ func (e *RateLimitError) Error() string {
 	return "GitHub asked us to wait until " + e.Until.Format("15:04")
 }
 
+// RefusedError means GitHub clearly said no to the pull request. Asking again soon gives the same answer.
+type RefusedError struct{ Err error }
+
+func (e *RefusedError) Error() string { return e.Err.Error() }
+func (e *RefusedError) Unwrap() error { return e.Err }
+
+// refused tells a clear no from an answer that leaves open whether the request was carried out.
+func refused(err error) bool {
+	switch code := StatusCode(err); code {
+	case 401, 408, 409, 425, 429:
+		return false
+	default:
+		return code >= 400 && code < 500
+	}
+}
+
 // StatusCode returns the HTTP status inside err, or 0.
 func StatusCode(err error) int {
 	var e *APIError
@@ -148,6 +164,7 @@ type Submission struct {
 	Message    string
 	User       string       // when set, the signed-in account must be this one
 	BeforeOpen func() error // last look right before the pull request is opened; an error stops it
+	Drop       []string     // our branches from earlier tries that led to no pull request; removed first
 	Refresh    bool         // the title and body describe everything on the branch: rewrite them on an open PR
 }
 
@@ -172,6 +189,9 @@ func (c *Client) Submit(s Submission) (Result, error) {
 		FullName string `json:"full_name"`
 	}
 	if err := c.do("POST", "repos/"+s.Upstream+"/forks", map[string]any{"default_branch_only": false}, &fork); err != nil {
+		if refused(err) {
+			err = &RefusedError{err}
+		}
 		return Result{}, err
 	}
 	// forks are created asynchronously
@@ -182,6 +202,10 @@ func (c *Client) Submit(s Submission) (Result, error) {
 		time.Sleep(2 * time.Second)
 	}
 	_ = c.do("POST", "repos/"+fork.FullName+"/merge-upstream", map[string]any{"branch": s.BaseBranch}, nil)
+
+	for _, old := range s.Drop {
+		_ = c.DeleteBranch(fork.FullName, old)
+	}
 
 	// parent: existing head branch if we already have one (stack commits on the open PR), else BaseCommit
 	parent := s.BaseCommit
@@ -276,6 +300,13 @@ func (c *Client) Submit(s Submission) (Result, error) {
 	}
 	if err := c.do("POST", "repos/"+s.Upstream+"/pulls", map[string]any{
 		"title": s.Title, "head": owner + ":" + s.Branch, "base": s.BaseBranch, "body": s.Body, "maintainer_can_modify": true}, &pr); err != nil {
+		if refused(err) {
+			// Without a clear answer the branch stays: the pull request may exist, and its branch name finds it.
+			if !branchExists {
+				_ = c.DeleteBranch(fork.FullName, s.Branch)
+			}
+			err = &RefusedError{err}
+		}
 		return Result{}, err
 	}
 	return Result{PRURL: pr.HTMLURL, PRNumber: pr.Number, Fork: fork.FullName}, nil

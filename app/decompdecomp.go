@@ -303,8 +303,8 @@ func ddPrepare(ctx context.Context, p Project) (ddState, error) {
 // ddClaimed lists functions that already have an open pull request, so two people never send the same one.
 func ddClaimed(p Project) map[string]bool {
 	out := map[string]bool{}
-	for file := range claimedByPulls(p) {
-		if strings.HasPrefix(file, "src/") {
+	for file := range claimedSources(p) {
+		if strings.HasPrefix(file, "src/") || !strings.Contains(file, "/") {
 			out[strings.TrimSuffix(filepath.Base(file), ".c")] = true
 		}
 	}
