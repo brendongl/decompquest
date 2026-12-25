@@ -634,7 +634,7 @@
     "repo": "seilc/incredibles",
     "branch": "main",
     "lastActivity": "2026-11-25T18:00:25Z",
-    "version": "GICE78",
+    "version": "GC_US",
     "emoji": "🎮",
     "color": "#5c6bc0",
     "aiPolicy": "assisted",
@@ -642,13 +642,14 @@
     "progressPct": 34.45,
     "template": "dtk",
     "supported": true,
-    "report": "build/GICE78/report.json",
-    "origDir": "orig/GICE78",
-    "dolPath": "orig/GICE78/sys/main.dol",
+    "report": "build/GC_US/report.json",
+    "origDir": "orig/GC_US",
+    "dolPath": "orig/GC_US/sys/main.dol",
     "sha1": "c7413be2fba5b8cc47b7506ecb7785677a4a1c12",
     "gate": "",
     "rules": "",
-    "finished": false
+    "finished": false,
+    "pin": "6e06f99138ea9021f6c33fc716deac9f8b2d3bad"
   },
   {
     "id": "thelaststorydecomp",
@@ -2523,7 +2524,7 @@
     "gate": "",
     "rules": "CONTRIBUTING.md",
     "finished": true,
-    "pin": "2a22f50efc0b29dda55dc9c20c587a3de520b885"
+    "pin": "e8ed64f5d24f68144965730340dff9be804e0ebc"
   },
   {
     "id": "forecast",

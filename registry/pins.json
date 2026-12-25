@@ -103,7 +103,7 @@
     {
       "repo": "karamzov123/fzero-gx-decomp",
       "repoId": 1346672009,
-      "commit": "2a22f50efc0b29dda55dc9c20c587a3de520b885",
+      "commit": "e8ed64f5d24f68144965730340dff9be804e0ebc",
       "scripts": "d552dc444b581f6e4c8ad85ea9c2dfbbe5c2b84953a6feaedf5bae1c112b2350",
       "how": "starting point, not read by a person"
     },
@@ -147,7 +147,17 @@
       "repoId": 1241147649,
       "commit": "378722a4d7102d97fd92784658b0003113bcd728",
       "scripts": "d729780f3808f10132deadca0943836c68f1bd0890af4754293e5e3a7050dc52",
-      "how": "starting point, not read by a person"
+      "how": "starting point, not read by a person",
+      "held": "The build scripts changed.",
+      "waiting": "94c6251e425cce4a7c6050138cbf429bb8bfd446067bb0e1931584ddd40c60c8",
+      "look": [
+        "tools/download_tool.py differs from the public template.",
+        "tools/project.py differs from the public template.",
+        "configure.py, line 16: it loads extra Python code.",
+        "configure.py, line 416: a setting calls a function.",
+        "configure.py, line 417: a setting uses 'HAVE_MSL_CPP', which is not a plain value.",
+        "and more"
+      ]
     },
     {
       "repo": "natebag/Sims2DECOMP",
@@ -197,6 +207,13 @@
       "repoId": 1078962432,
       "commit": "4fdf0492d5d828b16ee1a961c17bf855a8d2668f",
       "scripts": "57575183593bda9bd1c8dfa9b0d6972c3b93f3bd70e9e2836aeeb6fc7c2682a3",
+      "how": "starting point, not read by a person"
+    },
+    {
+      "repo": "seilc/incredibles",
+      "repoId": 378224229,
+      "commit": "6e06f99138ea9021f6c33fc716deac9f8b2d3bad",
+      "scripts": "732ad332bbbf516027e79f7021b602b4735c7fec199103afa02be347d502a122",
       "how": "starting point, not read by a person"
     },
     {
