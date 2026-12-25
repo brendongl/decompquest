@@ -933,3 +933,14 @@ func TestViewersDoNotSeeTheAccount(t *testing.T) {
 		}
 	}
 }
+
+func TestViewersDoNotSeeTheAISignIn(t *testing.T) {
+	setupHandIn(t)
+	r := httptest.NewRequest("GET", "http://evil.example/api/provider", nil)
+	r.RemoteAddr = "127.0.0.1:1"
+	w := httptest.NewRecorder()
+	newMux().ServeHTTP(w, r)
+	if w.Code != 403 || strings.Contains(w.Body.String(), "loggedIn") {
+		t.Fatalf("a visitor got %d %s", w.Code, w.Body.String())
+	}
+}

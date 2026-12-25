@@ -136,6 +136,10 @@ func newMux() http.Handler {
 	})
 	get("/api/projects", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, allProjects()) })
 	get("/api/provider", func(w http.ResponseWriter, r *http.Request) {
+		if !canControl(r) { // it names the AI account
+			httpErr(w, 403, "Only the owner of this DecompQuest can see the AI sign-in. Open the full private link to get the controls.")
+			return
+		}
 		writeJSON(w, map[string]any{
 			"claude": claudeStatus(), "codex": codexStatus(),
 			"opencode": ProviderStatus{Installed: opencodeBin() != ""},
