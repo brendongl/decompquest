@@ -89,7 +89,7 @@ def slug(heading: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", heading.lower()).strip("-")
 
 
-def faq(markdown: str) -> str:
+def faq(markdown: str, name: str = "Questions and answers", contents: str = "Questions") -> str:
     title, *sections = re.split(r"(?m)^## ", markdown)
     intro = " ".join(title.split("\n", 1)[1].split())
     items, answers = [], []
@@ -105,8 +105,8 @@ def faq(markdown: str) -> str:
             if points:
                 blocks.append("<ul>" + "".join(f"<li>{inline(' '.join(point.split()))}</li>" for point in points) + "</ul>")
         answers.append(f'<section id="{slug(heading)}"><h2>{inline(heading)}</h2>{"".join(blocks)}</section>')
-    return (f'<div class="page faq-page"><header class="page-head"><h1>Questions and answers</h1><p>{inline(intro)}</p></header>'
-            f'<nav class="contents" aria-label="Questions"><ul>{"".join(items)}</ul></nav>'
+    return (f'<div class="page faq-page"><header class="page-head"><h1>{esc(name)}</h1><p>{inline(intro)}</p></header>'
+            f'<nav class="contents" aria-label="{esc(contents)}"><ul>{"".join(items)}</ul></nav>'
             f'<div class="answers">{"".join(answers)}</div></div>')
 
 
@@ -299,6 +299,9 @@ def build(record: dict[str, Any], out: Path, mode: str, *, draft: bool = False) 
     page("faq.html", "DecompQuest questions and answers",
          "Is it legal, is my game uploaded, what does it cost, and will it use up my AI plan?",
          faq((ROOT / "docs/FAQ.md").read_text(encoding="utf-8")))
+    page("terms.html", "DecompQuest terms",
+         "What you agree to when you use DecompQuest: your AI account, your games and the work you send.",
+         faq((ROOT / "docs/TERMS.md").read_text(encoding="utf-8"), "Terms", "Sections"))
     if mode == "launch":
         page("", "DecompQuest: put your leftover AI time to work",
              "A free app for Windows and Linux. Your AI helps rebuild the code of GameCube and Wii games, and every piece is checked against the original.",

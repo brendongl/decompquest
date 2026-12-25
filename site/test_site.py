@@ -196,7 +196,7 @@ def test_record() -> dict:
 
 def check_pages(out: Path) -> dict[str, PageParser]:
     pages = {path.name: parse(path) for path in out.glob("*.html")}
-    assert set(pages) == {"index.html", "faq.html", "how-its-built.html"}
+    assert set(pages) == {"index.html", "faq.html", "how-its-built.html", "terms.html"}
     for name, page in pages.items():
         raw = (out / name).read_text(encoding="utf-8")
         assert page.scripts == 0, f"{name}: the site must work without scripts"

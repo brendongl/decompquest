@@ -352,8 +352,9 @@ function consentCard() {
   return `<div class="card consent"><h2>Before the first shift</h2><ul>
     <li>DecompQuest works by itself while a shift is on.</li>
     <li>${api ? 'It spends money on your own API key, up to your weekly cap.' : 'It uses up the limits of your own AI plan.'}</li>
-    <li>The AI company can restrict accounts that break its rules.</li>
+    ${!api && S.config.provider === 'claude' ? '<li>Using a Claude plan this way is a grey area. Anthropic may or may not allow it, and can restrict your account. An API key is the clearest choice.</li>' : '<li>The AI company can restrict accounts that break its rules.</li>'}
     <li>Use only games you own.</li></ul>
+    <small><a href="https://decompquest.com/terms.html" target="_blank" rel="noopener" style="text-decoration:underline">Read the full terms ↗</a></small>
     <button class="tick" id="consent" data-act="consent" role="checkbox" aria-checked="${!!W.consent}"><span class="chk ${W.consent ? 'on' : ''}">${W.consent ? '✓' : ''}</span>I understand, and the games are mine</button></div>`;
 }
 function consentModal() {

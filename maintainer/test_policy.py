@@ -13,7 +13,7 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual(decision.review_count, 2)
 
     def test_routine_product_code_gets_three_reviews(self) -> None:
-        decision = classify(["app/project.go", "webui/static/app.js", "scanner/main.go"])
+        decision = classify(["app/models.go", "webui/static/app.js", "scanner/main.go"])
         self.assertTrue(decision.autonomous)
         self.assertEqual(decision.risk, "routine-code")
         self.assertEqual(decision.review_count, 3)
@@ -45,7 +45,7 @@ class PolicyTests(unittest.TestCase):
     def test_new_network_or_credential_capability_requires_human(self) -> None:
         decision = classify([
             {"filename": "webui/static/app.js", "status": "modified", "patch": "+fetch('https://example.invalid')"},
-            {"filename": "app/project.go", "status": "modified", "patch": "+const apiKey = input"},
+            {"filename": "app/models.go", "status": "modified", "patch": "+const apiKey = input"},
         ])
         self.assertFalse(decision.autonomous)
         self.assertEqual(sum("new sensitive capability" in reason for reason in decision.reasons), 2)

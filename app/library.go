@@ -154,17 +154,26 @@ func outerFolders(roots []string) (out []string) {
 }
 
 func walkLibrary(ctx context.Context, root string, visit func(string) error) error {
-	return walkLibraryExcept(ctx, root, "", visit)
+	return walkLibraryExcept(ctx, root, "", visit, nil)
 }
 
-func walkLibraryExcept(ctx context.Context, root, exclude string, visit func(string) error) error {
+// walkLibraryExcept visits every file below root. A folder or file below it that cannot be opened is passed to
+// unreadable and skipped, so one locked folder does not end the scan.
+func walkLibraryExcept(ctx context.Context, root, exclude string, visit func(string) error, unreadable func(string)) error {
 	count := 0
 	return filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
 		if err != nil {
-			return err
+			if path == root || unreadable == nil {
+				return err
+			}
+			unreadable(path)
+			if d != nil && d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
 		}
 		count++
 		if count > 100000 {
@@ -217,7 +226,14 @@ func scanLibrary(ctx context.Context, roots []string, projects []Project) {
 				addLibraryProblem(libraryProblem{File: filepath.Base(path), Message: err.Error()})
 			}
 			return ctx.Err()
+		}, func(path string) {
+			addLibraryProblem(libraryProblem{File: filepath.Base(path), Message: "DecompQuest is not allowed to open this, so it was skipped. The rest was checked."})
 		})
+		if err != nil && ctx.Err() == nil && len(roots) > 1 {
+			// Another chosen folder can still hold the game.
+			addLibraryProblem(libraryProblem{File: filepath.Base(root), Message: "This folder could not be checked completely: " + tail(err.Error(), 180)})
+			err = nil
+		}
 		if err != nil {
 			break
 		}

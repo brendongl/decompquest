@@ -431,3 +431,28 @@ func TestDefaultKeepsWorkHere(t *testing.T) {
 		t.Fatalf("new installs must not send work before the player chooses: %q", got)
 	}
 }
+
+func TestLockedFolderDoesNotEndTheScan(t *testing.T) {
+	if runtime.GOOS != "linux" || os.Geteuid() == 0 {
+		t.Skip("needs a folder this user cannot open")
+	}
+	root := scanFixture(t, []Project{{ID: "q", Game: "Quest", Console: "Wii", Version: "RABE01", SHA1: strings.Repeat("a", 40), Supported: true, AIPolicy: "assisted"}})
+	fakeDTK(t, "exit 1\n")
+	first, second := filepath.Join(root, "first"), filepath.Join(root, "second")
+	locked := filepath.Join(first, "a-locked")
+	for _, d := range []string{locked, second} {
+		if err := os.MkdirAll(d, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	os.WriteFile(filepath.Join(second, "q.iso"), syntheticDisc("RABE01", 0), 0600)
+	os.Chmod(locked, 0)
+	t.Cleanup(func() { os.Chmod(locked, 0700) })
+	if err := startLibrary(first, second); err != nil {
+		t.Fatal(err)
+	}
+	s := waitLibrary(t)
+	if len(s.Matches) != 1 || len(s.Problems) != 1 || s.Problems[0].File != "a-locked" {
+		t.Fatalf("matches %+v, problems %+v", s.Matches, s.Problems)
+	}
+}

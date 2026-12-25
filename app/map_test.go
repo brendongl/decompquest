@@ -273,3 +273,18 @@ func TestBigMapStaysSmallOnTheWire(t *testing.T) {
 		t.Fatalf("unchanged map: %d, %d bytes", again.Code, again.Body.Len())
 	}
 }
+
+func TestMapAsksNobodyBeforeTheNoticeIsAccepted(t *testing.T) {
+	hits := 0
+	mapSetup(t, func(w http.ResponseWriter, r *http.Request) { hits++; http.NotFound(w, r) })
+	cfg.ConsentAt = ""
+	mapPoll(t, "demo")
+	if hits != 0 {
+		t.Fatalf("decomp.dev was contacted %d times before the first-shift notice was accepted", hits)
+	}
+	cfg.ConsentAt = "2026-01-01T00:00:00Z"
+	mapPoll(t, "demo")
+	if hits != 1 {
+		t.Fatalf("after accepting, the published report was asked for %d times", hits)
+	}
+}

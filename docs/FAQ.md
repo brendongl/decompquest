@@ -78,8 +78,9 @@ little past them, so set the limit with some room.
 
 ## Do the AI plan rules allow this?
 
-**We found no rule that bans it, but nobody has given us a guaranteed yes.** Neither Anthropic nor OpenAI has
-reviewed or approved DecompQuest, and it is not affiliated with either.
+**Not clearly. Using a Claude plan this way is a grey area: it may or may not be allowed.** ChatGPT plans look clearer.
+Neither Anthropic nor OpenAI has reviewed or approved DecompQuest, and it is not affiliated with either. See the
+[terms](https://decompquest.com/terms.html).
 
 DecompQuest runs the official Claude Code or Codex tool on your PC, unmodified and signed in by you.
 

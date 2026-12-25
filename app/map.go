@@ -354,7 +354,8 @@ func (s *mapStore) refresh(p Project) {
 	}
 	path = mapPublicPath(p.ID)
 	key, at, ok = mapFileKey(path)
-	if (!ok || key == e.bad || time.Since(at) > mapPublicAge) && time.Since(e.publicTry) > mapPublicWait {
+	// Asking decomp.dev waits until the player has read and accepted the first-shift notice.
+	if getConfig().ConsentAt != "" && (!ok || key == e.bad || time.Since(at) > mapPublicAge) && time.Since(e.publicTry) > mapPublicWait {
 		e.publicTry, e.loading = time.Now(), true
 		go s.download(p, path)
 		return
