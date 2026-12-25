@@ -8,6 +8,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -55,6 +56,8 @@ type Project struct {
 	Gate         string  `json:"gate"`
 	Rules        string  `json:"rules"`
 	Finished     bool    `json:"finished"`
+	Pin          string  `json:"pin,omitempty"`    // build this exact commit: its build scripts were checked
+	Review       string  `json:"review,omitempty"` // why a submitted project is not workable yet
 }
 
 // Seed repos are always checked (they still have to pass the AI-policy rules).
@@ -797,7 +800,21 @@ func main() {
 	months := flag.Int("active-months", 24, "search: only repos pushed within this many months")
 	verbose := flag.Bool("v", false, "log why each repo was skipped")
 	allowPartial := flag.Bool("allow-partial", false, "write the list even if some repos could not be read")
+	submitted := flag.String("submissions", "", "only refresh submitted projects; an https address or a file with their names")
+	python := flag.String("python", "python3", "Python for the build-script check")
 	flag.Parse()
+
+	if *submitted != "" {
+		names, err := submittedNames(*submitted)
+		if err != nil { // projects already listed are still read again: a pause must not wait for our server
+			log.Printf("no new names: %v", err)
+		}
+		l := lister{gh: projcheck.NewGitHub(os.Getenv("GITHUB_TOKEN")), python: *python, root: "."}
+		if err := l.run(context.Background(), names); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 
 	g := &ghClient{token: os.Getenv("GITHUB_TOKEN"), http: &http.Client{Timeout: 45 * time.Second}}
 	if g.token == "" {
@@ -927,6 +944,10 @@ func main() {
 	})
 	for i := range ps {
 		ps[i].ID = makeID(ps[i].Repo, used)
+	}
+	ps, err := submittedOverlay(ps, filepath.Join(filepath.Dir(*out), "submissions.json"))
+	if err != nil {
+		log.Fatal(err)
 	}
 	for _, r := range refused {
 		log.Printf("EXCLUDED %s", clip(r, 400))
