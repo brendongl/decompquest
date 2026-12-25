@@ -345,24 +345,39 @@ function ago(t) {
   if (s < 86400) return Math.round(s / 3600) + ' h ago';
   return Math.round(s / 86400) + ' days ago';
 }
-function taskCard(p) {
+function taskCard(p, worker) {
   const proj = S.projects.find(x => x.id === p.project) || { game: p.project };
   const m = p.status === 'tricky' ? Math.max(p.match, p.bestMatch || 0) : p.status === 'working' || p.status === 'declined' ? p.match : 100;
   return `<div class="card" style="padding:14px 16px"><div class="task-top"><div style="font-size:22px">${esc(p.emoji || '🧩')}</div>
-    <div style="flex:1;min-width:0"><div class="t">${esc(p.title)}</div><small>${esc(proj.game)}</small></div>${statusPill(p)}</div>
+    <div style="flex:1;min-width:0"><div class="t">${esc(p.title)}</div><small>${esc(proj.game)}</small></div>${worker?.mode === 'verifying' ? '<span class="pill warn">Verifying</span>' : statusPill(p)}</div>
+    ${worker ? `<div style="overflow-wrap:anywhere"><small class="mono">${esc(p.function)}</small>
+      ${worker.log?.length ? `<div class="loglines">${esc(worker.log.slice(-4).join('\n'))}</div>` : ''}</div>` : ''}
     ${p.status === 'tricky' && S.canControl ? `<button class="btn ghost sm" data-act="retrypiece" data-id="${esc(p.id)}" ${p.retryRequested ? 'disabled' : ''}>${p.retryRequested ? 'Queued for an active shift' : 'Retry without waiting'}</button><small>Does not start a paused shift or bypass your usage limits.</small>` : ''}
     <div style="display:flex;gap:10px;align-items:center;margin-top:10px"><div class="bar" style="flex:1"><b style="width:${Math.max(2, Math.min(100, m))}%"></b></div>
     <span class="mono" style="font-size:13px;min-width:40px;text-align:right">${mtext(m)}%</span></div>
     <div style="font-size:12px;color:var(--mute);margin-top:6px">${pieceNote(p, proj.game)}${safeUrl(p.prUrl) ? ` · <a href="${esc(safeUrl(p.prUrl))}" target="_blank" rel="noopener">view</a>` : ''}</div>${p.modelReason ? `<small>Model requested: ${esc(p.model || 'CLI default')} · ${esc(p.modelReason)}</small>` : ''}</div>`;
 }
 
+function workCards(workers, limit) {
+  // Retried functions can be far back in history. Always show every active worker first.
+  const active = new Map(workers.map(w => [w.pieceId, w]));
+  const current = workers.map(w => S.pieces.find(p => p.id === w.pieceId)).filter(Boolean);
+  const history = active.size ? S.pieces.filter(p => !active.has(p.id)) : S.pieces;
+  return current.concat(history.slice(0, limit)).map(p => taskCard(p, active.get(p.id))).join('');
+}
+
 function liveInfo() {
   const L = S.live, sh = S.shift;
-  const cur = ['working', 'verifying'].includes(L.mode) ? S.pieces.find(p => p.id === L.pieceId) : null;
+  const parallel = L.workers?.length > 1 || (S.config.workers > 1 && S.config.provider !== 'api');
+  const workers = sh.active && parallel ? L.workers || [] : [];
+  const cur = workers.length < 2 && ['working', 'verifying'].includes(L.mode) ? S.pieces.find(p => p.id === L.pieceId) : null;
   const proj = S.projects.find(p => p.id === L.project);
   let title, sub, dot, label;
   if (!sh.active) { dot = 'off'; label = 'Off shift'; title = 'Taking a break'; sub = 'Press Start shift and your AI will pick up where it left off.'; }
-  else if (L.mode === 'working' || L.mode === 'verifying') {
+  else if (workers.length > 1) {
+    dot = ''; label = 'On shift'; title = L.reason;
+    sub = proj ? 'Working on ' + proj.game : 'Your AI is working on several functions at once.';
+  } else if (L.mode === 'working' || L.mode === 'verifying') {
     dot = ''; label = 'On shift'; title = cur ? cur.title : (proj ? 'Working on ' + proj.game : 'Working');
     sub = L.mode === 'verifying' ? 'Double-checking the work with a clean rebuild of the game.' : 'Your AI is writing code and checking it against your copy of the game, piece by piece.';
   } else if (L.mode === 'setup') { dot = ''; label = 'On shift'; title = L.reason; sub = 'Preparing this project. Time remaining is not available yet.'; }
@@ -373,7 +388,7 @@ function liveInfo() {
     sub = `${L.buildStage === 'python' || L.buildStage === 'python.exe' ? 'Configuring build' : 'Building and checking'} · ${elapsed}s elapsed. ` + (remaining > 0 ? `About ${remaining}s remaining for this stage, based on its previous successful run. Estimates can change.` : L.buildEstimate > 0 ? 'Taking longer than the previous run; still working. Updated estimate unavailable.' : 'First timed run of this stage; measuring its duration for future estimates.');
   }
   const since = sh.start ? formatClock(sh.start) : '';
-  return { title, sub, dot, label, since, cur };
+  return { title, sub, dot, label, since, cur, workers };
 }
 
 function usageRows() {
@@ -412,7 +427,6 @@ function dashboard() {
   const mine = S.projects.filter(p => p.selected);
   const top = mine.slice().sort((a, b) => (st.myPct[b.id] || 0) - (st.myPct[a.id] || 0))[0];
   const myTop = top ? st.myPct[top.id] || 0 : 0;
-  const pieces = S.pieces.slice(0, 12);
   const ctl = S.canControl;
   const shiftBtn = !ctl ? '' : S.shift.active
     ? `<button class="btn" data-act="pause">⏸ Pause shift</button>` : `<button class="btn" data-act="start">▶ Start shift</button>`;
@@ -440,9 +454,9 @@ function dashboard() {
   <div class="cols">
     <div><h2 style="margin-bottom:14px">My games</h2><div class="list">${mine.map(gameCard).join('')}
       ${S.canConfigure ? `<button class="card" style="border-style:dashed;text-align:center;color:var(--mute);font-size:16px" data-act="addgame">＋ Add another game</button>` : ''}</div></div>
-    <div><h2 style="margin-bottom:14px">What my AI worked on</h2><div class="list">${pieces.map(taskCard).join('') || `<div class="card"><small>Nothing yet. Your AI's work shows up here, piece by piece.</small></div>`}</div></div>
+    <div><h2 style="margin-bottom:14px">What my AI worked on</h2><div class="list">${workCards(I.workers, 12) || `<div class="card"><small>Nothing yet. Your AI's work shows up here, piece by piece.</small></div>`}</div></div>
   </div></div>`;
-  return d + phone(I, U, myTop, top, pieces, shiftBtn);
+  return d + phone(I, U, myTop, top, shiftBtn);
 }
 
 function machineCard() {
@@ -452,7 +466,7 @@ function machineCard() {
     <div style="display:flex;justify-content:space-between;font-size:13px;margin:10px 0 8px"><span>Memory</span><b class="mono">${gb(M.ramBytes)} of ${gb(M.ramLimit)} GB</b></div><div class="bar"><b style="width:${ram}%"></b></div></div>`;
 }
 
-function phone(I, U, myTop, top, pieces, shiftBtn) {
+function phone(I, U, myTop, top, shiftBtn) {
   const st = S.stats, c = S.config, cm = S.community || {};
   const cur = I.cur;
   const head = `<div class="head">${LOGO(26)}<b>DecompQuest</b><span style="flex:1"></span><span class="pill ${I.dot === 'off' ? '' : I.dot === 'wait' ? 'warn' : 'ok'}">● ${I.dot === 'off' ? 'Off shift' : I.dot === 'wait' ? 'Waiting' : 'On shift'}</span>${S.canConfigure ? '<button class="pill gear" data-act="settings" aria-label="Settings">⚙</button>' : ''}</div>`;
@@ -467,10 +481,10 @@ function phone(I, U, myTop, top, pieces, shiftBtn) {
     <div class="card"><div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:8px"><span>${c.provider === 'api' ? 'Money cap used' : 'Account weekly usage · last reported'}</span><b class="mono">${c.provider !== 'api' && S.usage.weeklyPct < 0 ? 'Unknown' : U.used.toFixed(0) + '%'}</b></div><div class="bar"><b style="width:${U.used}%"></b></div>
       ${U.rows.map(([label, value]) => `<div class="kv"><span>${esc(label)}</span><b>${value}</b></div>`).join('')}
       ${S.shift.timeLeft ? `<div style="display:flex;justify-content:space-between;font-size:13px;margin-top:10px"><span>Shift time left</span><b class="mono">${esc(S.shift.timeLeft)}</b></div>` : ''}</div>
-    ${I.dot === 'wait' ? machineCard() : `<h2 style="font-size:16px;margin-top:4px">What my AI worked on</h2>${pieces.slice(0, 4).map(taskCard).join('') || '<div class="card"><small>Nothing yet.</small></div>'}`}`;
+    ${I.dot === 'wait' ? machineCard() : `<h2 style="font-size:16px;margin-top:4px">What my AI worked on</h2>${workCards(I.workers, 4) || '<div class="card"><small>Nothing yet.</small></div>'}`}`;
   else if (tab === 'games') body = `<h2 style="font-size:16px">My games</h2>${S.projects.filter(p => p.selected).map(gameCard).join('')}`;
-  else if (tab === 'work') body = `<h2 style="font-size:16px">Everything my AI worked on</h2>${S.pieces.map(taskCard).join('') || '<div class="card"><small>Nothing yet.</small></div>'}
-    ${S.live.log && S.live.log.length ? `<div class="card"><small>Live activity</small><div class="loglines">${esc(S.live.log.slice(-15).join('\n'))}</div></div>` : ''}`;
+  else if (tab === 'work') body = `<h2 style="font-size:16px">Everything my AI worked on</h2>${workCards(I.workers) || '<div class="card"><small>Nothing yet.</small></div>'}
+    ${!I.workers.length && S.live.log && S.live.log.length ? `<div class="card"><small>Live activity</small><div class="loglines">${esc(S.live.log.slice(-15).join('\n'))}</div></div>` : ''}`;
   else body = `<div class="card"><small>Community helpers</small><div class="mono" style="font-size:30px;font-weight:700">${num(cm.helpers).toLocaleString()}</div><small>moved ${num(cm.games)} games ${pct(num(cm.gainPct), 1)} together</small></div>
     <div class="card"><small>Pieces finished by everyone</small><div class="mono" style="font-size:30px;font-weight:700;color:var(--acc2)">${num(cm.pieces).toLocaleString()}</div></div>
     <h2 style="font-size:16px;margin-top:4px">Games we are moving</h2>${S.projects.filter(p => p.supported).sort((a, b) => (b.selected ? 1 : 0) - (a.selected ? 1 : 0)).slice(0, 6).map(p => {
@@ -499,6 +513,10 @@ function settingsModal() {
       <div><label class="lbl">Processor limit (%)</label><input id="s_cpuPct" class="field mono" type="number" min="10" max="100" value="${c.cpuPct}"></div>
       <div><label class="lbl">Memory limit (%)</label><input id="s_ramPct" class="field mono" type="number" min="10" max="75" value="${c.ramPct}"></div>
       <div><label class="lbl">Disk limit (GB)</label><input id="s_diskGB" class="field mono" type="number" min="5" value="${c.diskGB}"></div>
+      ${S.projects.some(p => p.selected && p.template === 'decompdecomp') ? `<div>
+        <label class="lbl" for="s_workers">Workers</label>
+        <input id="s_workers" class="field mono" type="number" min="1" max="16" step="1" required value="${c.provider === 'api' ? 1 : Math.max(1, Math.min(16, c.workers || 1))}" ${c.provider === 'api' ? 'disabled' : ''}>
+        <small>${c.provider === 'api' ? 'API keys use one worker to protect your spending cap.' : 'Functions to work on at once for decompdecomp saves only. Pause and restart the shift to apply a change right away.'}</small></div>` : ''}
       <div><label class="lbl">When it runs</label><p>Only when you press Start. You can keep using your computer.</p></div>
       <div><label class="lbl" for="s_timeFormat">Time format</label><select id="s_timeFormat" class="field"><option value="24h" ${c.timeFormat !== '12h' ? 'selected' : ''}>24-hour (23:10)</option><option value="12h" ${c.timeFormat === '12h' ? 'selected' : ''}>AM/PM (11:10 PM)</option></select></div>
       ${c.provider === 'api' ? `<div><label class="lbl">Weekly money cap (USD)</label><input id="s_moneyCap" class="field mono" type="number" min="1" value="${c.moneyCap}"></div>`
@@ -648,6 +666,11 @@ document.addEventListener('click', async e => {
       case 'settimercustom': { const h = parseFloat($('#customh').value); if (h > 0) { await api('api/shift', { action: 'timer', hours: h }); await refresh(); } break; }
       case 'savesettings': {
         const p = {};
+        const workers = $('#s_workers');
+        if (workers && !workers.disabled) {
+          if (!workers.reportValidity()) return;
+          p.workers = workers.valueAsNumber;
+        }
         for (const k of ['cpuPct', 'ramPct', 'diskGB', 'reservePct', 'moneyCap']) { const el2 = $('#s_' + k); if (el2) p[k] = +el2.value; }
         p.remoteMode = $('#s_remoteMode').value;
         p.timeFormat = $('#s_timeFormat').value;

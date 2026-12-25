@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -61,20 +62,29 @@ type State struct {
 	ProjectCode   map[string]float64 `json:"projectCode"`
 }
 
+type LiveWorker struct {
+	PieceID string    `json:"pieceId"`
+	Mode    string    `json:"mode"`
+	Reason  string    `json:"reason"`
+	Since   time.Time `json:"since"`
+	Log     []string  `json:"log,omitempty"`
+}
+
 type Live struct {
-	BuildStage    string    `json:"buildStage,omitempty"`
-	BuildStarted  time.Time `json:"buildStarted,omitempty"`
-	BuildEstimate float64   `json:"buildEstimate,omitempty"`
-	Mode          string    `json:"mode"` // off | waiting | setup | working | verifying
-	Reason        string    `json:"reason"`
-	Project       string    `json:"project"`
-	PieceID       string    `json:"pieceId"`
-	Since         time.Time `json:"since"`
-	CPU           float64   `json:"cpu"`
-	RAMBytes      int64     `json:"ramBytes"`
-	DiskUsed      int64     `json:"diskUsed"`
-	DiskFree      int       `json:"diskFree"`
-	Log           []string  `json:"log"`
+	BuildStage    string        `json:"buildStage,omitempty"`
+	BuildStarted  time.Time     `json:"buildStarted,omitempty"`
+	BuildEstimate float64       `json:"buildEstimate,omitempty"`
+	Mode          string        `json:"mode"` // off | waiting | setup | working | verifying
+	Reason        string        `json:"reason"`
+	Project       string        `json:"project"`
+	PieceID       string        `json:"pieceId"`
+	Since         time.Time     `json:"since"`
+	CPU           float64       `json:"cpu"`
+	RAMBytes      int64         `json:"ramBytes"`
+	DiskUsed      int64         `json:"diskUsed"`
+	DiskFree      int           `json:"diskFree"`
+	Log           []string      `json:"log"`
+	Workers       []*LiveWorker `json:"workers,omitempty"`
 }
 
 var (
@@ -137,14 +147,73 @@ func setLive(mode, reason string) {
 func liveLog(s string) {
 	stMu.Lock()
 	defer stMu.Unlock()
+	if len(live.Workers) == 1 {
+		w := live.Workers[0]
+		w.Log = appendLog(w.Log, s)
+		return
+	}
+	live.Log = appendLog(live.Log, s)
+}
+
+func appendLog(lines []string, s string) []string {
 	for _, ln := range strings.Split(strings.TrimSpace(s), "\n") {
 		if ln = strings.TrimSpace(ln); ln != "" {
-			live.Log = append(live.Log, ln)
+			lines = append(lines, ln)
 		}
 	}
-	if len(live.Log) > 60 {
-		live.Log = live.Log[len(live.Log)-60:]
+	if len(lines) > 60 {
+		lines = lines[len(lines)-60:]
 	}
+	return lines
+}
+
+func startWorkerLocked(pc *Piece) *LiveWorker {
+	w := &LiveWorker{PieceID: pc.ID, Mode: "working", Reason: "AI is working on: " + pc.Title, Since: time.Now()}
+	live.Workers = append(live.Workers, w)
+	return w
+}
+
+func (w *LiveWorker) setStatus(mode, reason string) {
+	stMu.Lock()
+	defer stMu.Unlock()
+	w.Mode, w.Reason, w.Since = mode, reason, time.Now()
+}
+
+func (w *LiveWorker) log(s string) {
+	stMu.Lock()
+	defer stMu.Unlock()
+	w.Log = appendLog(w.Log, s)
+}
+
+// Keep the pool's waiting state separate from the attempts still running.
+// The oldest active attempt supplies the legacy single-piece fields.
+func liveSnapshotLocked(includeLogs bool) Live {
+	lv := live
+	copyLog := func(lines []string) []string {
+		if !includeLogs {
+			return nil
+		}
+		return slices.Clone(lines)
+	}
+	if len(live.Workers) == 0 {
+		lv.Log = copyLog(live.Log)
+		return lv
+	}
+	lv.Workers = make([]*LiveWorker, len(live.Workers))
+	for i, worker := range live.Workers {
+		w := *worker
+		w.Log = copyLog(worker.Log)
+		lv.Workers[i] = &w
+	}
+	first := lv.Workers[0]
+	lv.PieceID, lv.Log = first.PieceID, first.Log
+	if lv.Mode != "off" {
+		lv.Mode, lv.Reason, lv.Since = first.Mode, first.Reason, first.Since
+		if n := len(lv.Workers); n > 1 {
+			lv.Mode, lv.Reason = "working", fmt.Sprintf("Working on %d functions", n)
+		}
+	}
+	return lv
 }
 
 // ---------- shift control ----------
@@ -338,7 +407,18 @@ func tick() {
 func finishPiece(pc *Piece, status string, match float64, note string) {
 	withState(func() {
 		pc.Status, pc.Match, pc.Note, pc.Updated = status, match, note, time.Now()
-		live.PieceID = ""
+		if live.PieceID == pc.ID {
+			live.PieceID = ""
+		}
+		for i, w := range live.Workers {
+			if w.PieceID == pc.ID {
+				live.Workers = slices.Delete(live.Workers, i, i+1)
+				if len(live.Workers) == 0 {
+					live.Log = w.Log
+				}
+				break
+			}
+		}
 	})
 }
 

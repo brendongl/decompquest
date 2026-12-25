@@ -37,7 +37,7 @@ No coding. No terminal. Download, sign in, pick your games, done.
 These projects are *matching decompilations*: people write C code that compiles to **exactly the same bytes**
 as the original game. Every function that matches is a small, permanent piece of gaming history.
 
-Your AI takes one function at a time. DecompQuest then **rebuilds the whole game itself** and only counts the
+By default, your AI takes one function at a time. DecompQuest then **rebuilds the whole game itself** and only counts the
 piece if it's a 100% byte-for-byte match, nothing else got worse, and no tricks were used (no hand-written
 assembly, no edits to the project's tools). The preview saves verified pieces locally and never opens a pull
 request. Submission will be enabled only after that path has been tested end to end.
@@ -139,6 +139,10 @@ Projects shared as a [decompdecomp](https://github.com/n-delic/decompdecomp) sav
 repository at a time. The first is **Champions of Norrath (PS2, USA)**. It needs Linux x86-64 with bubblewrap and
 your own disc image. Each function is compiled with the game's original compilers and compared byte for byte,
 so there is no whole-game build. Matches are handed in as one pull request per batch from your own GitHub account.
+
+For these saves, **Settings → Workers** lets you choose how many functions to work on at once (1–16).
+The dashboard shows each active function and its recent activity. API keys always use one worker to protect
+your weekly spending cap.
 
 ## For project maintainers
 

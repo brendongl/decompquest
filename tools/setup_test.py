@@ -221,6 +221,36 @@ def main():
                         assert 'Leftover used for games' not in page.locator('#app').inner_text()
                         page.evaluate("async () => { await setCfg({provider:'claude', claudeModel:'auto'}); }")
                         print(f"PASS {width}px: model settings, invalid-name rejection, clear outcomes and account quota labels")
+                        # Synthetic active pieces exercise both layouts without starting an AI session.
+                        result = page.evaluate("""() => {
+                            const saved = S, root = document.createElement('div');
+                            const pieces = Array.from({length:16}, (_, i) => ({
+                                id:String(i), title:'Piece '+i, function:'fn_'+i, status:'working', match:0, gainPct:0
+                            }));
+                            const workers = pieces.map(p => ({pieceId:p.id, mode:'working', log:['<test>'+p.id]}));
+                            workers[0].mode = 'verifying';
+                            S = {...S, shift:{active:true}, pieces:pieces.slice().reverse(),
+                                 live:{mode:'working', reason:'Working on 16 functions', workers, pieceId:'0'},
+                                 projects:[{selected:true, template:'dtk'}]};
+                            const hidden = !settingsModal().includes('id="s_workers"');
+                            S.projects[0].template = 'decompdecomp';
+                            root.innerHTML = settingsModal();
+                            const input = root.querySelector('#s_workers');
+                            const bounds = [0, 1, 1.5, 16, 17].map(n => { input.value = n; return input.validity.valid; });
+                            root.innerHTML = dashboard();
+                            const cards = root.querySelectorAll(innerWidth > 760 ? '.d .loglines' : '.m .loglines');
+                            const paired = Array.from(cards).every(log => {
+                                const card = log.closest('.card'), id = log.textContent.slice(6);
+                                return !log.children.length && card.querySelector('.mono').textContent === 'fn_'+id
+                                    && (id !== '0' || card.textContent.includes('Verifying'));
+                            });
+                            S.live.workers = workers.slice(0, 1);
+                            const single = liveInfo().title;
+                            S = saved;
+                            return {hidden, bounds, paired, count:cards.length, single};
+                        }""")
+                        assert result == dict(hidden=True, bounds=[False, True, False, True, False],
+                                              paired=True, count=16, single="Piece 0"), result
                         assert not errors, errors
                         page.close()
                 finally:

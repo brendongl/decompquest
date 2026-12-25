@@ -74,6 +74,7 @@ func ddServeChecks(ctx context.Context, p Project, slug, name string, slot int) 
 // ddPool keeps the workers busy until usage, the shift or a limit stops them.
 func ddPool(ctx context.Context, p Project, s ddState, claimed map[string]bool) error {
 	workers := ddWorkers()
+	setLive("waiting", "Looking for an open piece for "+p.Game)
 	capWorkSlice()
 	free := make(chan int, workers)
 	for i := 0; i < workers; i++ {

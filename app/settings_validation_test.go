@@ -31,3 +31,30 @@ func TestInvalidSavedAPICapCannotRun(t *testing.T) {
 		}
 	}
 }
+
+func TestWorkerSettingsAndPaidAPILimit(t *testing.T) {
+	isolateShift(t)
+	cfg.Provider = "codex"
+	if ddWorkers() != 1 {
+		t.Fatal("unset worker count must default to one")
+	}
+	save := func(value string) int {
+		r := httptest.NewRequest(http.MethodPost, "http://127.0.0.1/api/config", strings.NewReader(`{"workers":`+value+`}`))
+		r.Header.Set("X-SC", "1")
+		w := httptest.NewRecorder()
+		newMux().ServeHTTP(w, r)
+		return w.Code
+	}
+	if save("1") != 200 || getConfig().Workers != 1 || save("16") != 200 || ddWorkers() != 16 {
+		t.Fatal("worker count endpoints did not save")
+	}
+	for _, value := range []string{"0", "17", "1.5", "null"} {
+		if save(value) != 400 || getConfig().Workers != 16 {
+			t.Fatalf("invalid worker count %s accepted or changed settings", value)
+		}
+	}
+	cfg.Provider = "api"
+	if ddWorkers() != 1 {
+		t.Fatal("paid API must still run one session at a time")
+	}
+}
