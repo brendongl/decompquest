@@ -50,6 +50,15 @@ class PolicyTests(unittest.TestCase):
         self.assertFalse(decision.autonomous)
         self.assertEqual(sum("new sensitive capability" in reason for reason in decision.reasons), 2)
 
+    def test_owner_work_is_reviewed_instead_of_waiting_for_a_person(self) -> None:
+        decision = classify(["internal/ghpr/ghpr.go", "app/providers.go", ".github/workflows/ci.yml"], trusted=True)
+        self.assertTrue(decision.autonomous)
+        self.assertEqual(decision.review_count, 3)
+
+    def test_owner_work_still_stops_for_what_cannot_be_reviewed(self) -> None:
+        decision = classify([{"filename": "assets/tool.zip", "changes": 1, "status": "added"}], trusted=True)
+        self.assertFalse(decision.autonomous)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -63,8 +63,16 @@ class Decision:
         return 3 if self.risk == "routine-code" else 2
 
 
-def classify(files: list[dict[str, object]] | list[str]) -> Decision:
-    """Classify only metadata; never open or execute contributor files here."""
+# What still stops the owner's own work: things no reviewer can inspect.
+UNINSPECTABLE = ("unsafe path", "unsafe repository", "binary or archive", "uninspectable")
+
+
+def classify(files: list[dict[str, object]] | list[str], *, trusted: bool = False) -> Decision:
+    """Classify only metadata; never open or execute contributor files here.
+
+    ``trusted`` is work that came from the owner's own account in full-auto mode. Protected paths and new
+    capabilities are then reviewed like other code instead of waiting for a person.
+    """
     reasons: set[str] = set()
     routine_code = False
     for entry in files:
@@ -111,5 +119,10 @@ def classify(files: list[dict[str, object]] | list[str]) -> Decision:
             reasons.add(f"unsafe repository object ({status}): {name}")
         if not isinstance(entry, str) and str(entry.get("git_mode", "")) in {"120000", "160000"}:
             reasons.add(f"unsafe repository mode: {name}")
+    if trusted:
+        reasons = {reason for reason in reasons if reason.startswith(UNINSPECTABLE)}
+        routine_code = routine_code or any(
+            not str(entry if isinstance(entry, str) else entry.get("filename", "")).endswith(".md") for entry in files
+        )
     risk = "human-review-required" if reasons else ("routine-code" if routine_code else "documentation")
     return Decision(risk, tuple(sorted(reasons)))

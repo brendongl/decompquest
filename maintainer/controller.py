@@ -44,6 +44,10 @@ class AuthError(ControllerError):
     pass
 
 
+# Things that must never reach a public issue written by an agent.
+PERSONAL = re.compile(r"/home/|/Users/|[\w.+-]+@[\w-]+\.\w+|\b(?:\d{1,3}\.){3}(?!0\b)\d{1,3}\b")
+
+
 def utcnow() -> str:
     return dt.datetime.now(dt.timezone.utc).isoformat()
 
@@ -119,6 +123,40 @@ class Controller:
         self.reset_daily_cap()
         maximum = int(self.config.get("max_agent_jobs_per_day", 6))
         return int(self.state.get("agent_jobs", 0)) + required <= maximum
+
+    def owner(self) -> str:
+        return str(self.config.get("github_login") or "")
+
+    def full_auto(self) -> bool:
+        return bool(self.config.get("full_auto")) and bool(self.owner())
+
+    def owns_issue(self, issue: dict[str, Any]) -> bool:
+        return self.full_auto() and (issue.get("author") or {}).get("login") == self.owner()
+
+    def owns_pull(self, pull: dict[str, Any]) -> bool:
+        """The owner's own branch, and for an agent's branch an issue the owner wrote."""
+        if not self.full_auto() or pull.get("isCrossRepository") is not False:
+            return False
+        if (pull.get("author") or {}).get("login") != self.owner():
+            return False
+        built = re.fullmatch(r"agent/issue-(\d+)", str(pull.get("headRefName", "")))
+        if not built:
+            return True
+        return self.owns_issue(self.gh_json(["issue", "view", built.group(1), "--json", "author"]))
+
+    def check_failure(self, sha: str) -> str:
+        """The end of the failing CI log for this commit, or "" if the required check has not failed."""
+        checks = json.loads(self.run([
+            "gh", "api", f"repos/{self.repo}/commits/{sha}/check-runs",
+            "--jq", ".check_runs | map({name, conclusion})",
+        ]))
+        if not any(check["name"] == "Required PR checks" and check["conclusion"] == "failure" for check in checks):
+            return ""
+        log = []
+        for entry in self.gh_json(["run", "list", "--commit", sha, "--json", "databaseId,conclusion"]):
+            if entry.get("conclusion") == "failure":
+                log.append(self.run(["gh", "run", "view", str(entry["databaseId"]), "--log-failed", "--repo", self.repo])[-6000:])
+        return "\n".join(log)[-12000:] or "Required PR checks failed; no log was available."
 
     def labels(self, number: int, *labels: str) -> None:
         if self.dry_run:
@@ -206,8 +244,14 @@ class Controller:
     def repair_agent_pull(self, pull: dict[str, Any], sha: str, reviews: list[dict[str, Any]]) -> bool:
         number = int(pull["number"])
         branch = str(pull.get("headRefName", ""))
-        if not self.is_agent_pull(pull) or not self.safe_branch(branch):
+        trusted = self.owns_pull(pull)
+        if not (trusted or self.is_agent_pull(pull)) or not self.safe_branch(branch):
             return False
+        repairs = self.state.setdefault("repairs", {})
+        if int(repairs.get(str(number), 0)) >= int(self.config.get("max_repairs_per_pull", 4)):
+            self.labels(number, "agent:failed")
+            self.comment_once(number, "repair-cap", "Automatic repairs did not converge; this needs a decision.")
+            return True
         if not self.agent_slots_available(1):
             self.state.setdefault("pending_repairs", {})[str(number)] = {"sha": sha, "reviews": reviews}
             self.save()
@@ -233,8 +277,12 @@ class Controller:
                 "head_sha": sha,
                 "reviews": reviews,
             }, indent=2)
+            repairs[str(number)] = int(repairs.get(str(number), 0)) + 1
+            # Stays pending until it is pushed or refused, so a timeout or empty quota does not strand the PR.
+            self.state.setdefault("pending_repairs", {})[str(number)] = {"sha": sha, "reviews": reviews}
+            self.save()
             try:
-                result = agent.revise(checkout, context)
+                result = agent.revise(checkout, context, trusted=trusted)
             finally:
                 self.restore_git_metadata(checkout, metadata)
             modified = self.run(["git", "diff", "--name-only", "--no-renames"], cwd=checkout).splitlines()
@@ -244,8 +292,10 @@ class Controller:
                 {"filename": name, "status": "symlink" if (checkout / name).is_symlink() else "modified", "changes": 0}
                 for name in names
             ]
-            decision = classify(file_metadata)
+            decision = classify(file_metadata, trusted=trusted)
             if result.get("result") != "changed" or not names or not decision.autonomous:
+                self.state.setdefault("pending_repairs", {}).pop(str(number), None)
+                self.save()
                 self.labels(number, "human-review-required", "agent:blocked")
                 reasons = "; ".join(decision.reasons) if decision.reasons else str(result.get("summary", "blocked"))
                 self.comment_once(number, f"repair-blocked-{sha}", "The confined repair could not safely resolve this revision: " + reasons)
@@ -302,22 +352,32 @@ class Controller:
         number = int(pull["number"])
         sha = str(pull["headRefOid"])
         pull_labels = {label["name"] for label in pull.get("labels", [])}
-        if pull.get("isDraft") or pull_labels.intersection({"no-auto-merge", "human-review-required", "agent:blocked"}):
+        if pull.get("isDraft") or pull_labels.intersection({"no-auto-merge", "agent:blocked", "agent:failed"}):
             return False
+        trusted = self.owns_pull(pull)
+        if "human-review-required" in pull_labels:
+            if not trusted:
+                return False
+            self.remove_labels(number, "human-review-required")
         pending_repair = self.state.setdefault("pending_repairs", {}).get(str(number))
-        if pending_repair and pending_repair.get("sha") == sha and self.is_agent_pull(pull):
+        if pending_repair and pending_repair.get("sha") == sha and (trusted or self.is_agent_pull(pull)):
             return self.repair_agent_pull(pull, sha, list(pending_repair.get("reviews", [])))
         if self.state.setdefault("rejected_revisions", {}).get(str(number)) == sha:
             self.log("pr_waiting_revision", number=number, sha=sha)
             return False
         files = self.changed_files(number)
-        decision = classify(self.add_tree_modes(sha, files))
+        decision = classify(self.add_tree_modes(sha, files), trusted=trusted)
         if not decision.autonomous:
             self.labels(number, "human-review-required")
             self.comment_once(number, f"risk-{sha}", "Autonomous merge is disabled for this exact revision:\n\n- " + "\n- ".join(decision.reasons))
             self.log("pr_high_risk", number=number, sha=sha, reasons=decision.reasons)
             return True
         if not self.required_check_passed(sha):
+            failure = self.check_failure(sha) if trusted else ""
+            if failure and self.state.setdefault("repaired_ci", {}).get(str(number)) != sha:
+                self.state["repaired_ci"][str(number)] = sha
+                self.save()
+                return self.repair_agent_pull(pull, sha, [{"verdict": "request_changes", "summary": "CI failed:\n" + failure}])
             self.log("pr_waiting_ci", number=number, sha=sha)
             return False
         merge_meta = self.gh_json([
@@ -327,7 +387,7 @@ class Controller:
         if merge_meta.get("headRefOid") != sha:
             self.log("pr_changed_before_review", number=number, sha=sha)
             return True
-        if merge_state == "BEHIND" and self.is_agent_pull(pull):
+        if merge_state == "BEHIND" and (trusted or self.is_agent_pull(pull)):
             if not self.dry_run:
                 self.auth_preflight()
                 self.run(["gh", "pr", "update-branch", str(number), "--repo", self.repo, "--rebase"])
@@ -387,7 +447,7 @@ class Controller:
             summary = "\n\n".join(f"Reviewer {index + 1}: {review.get('summary', '')}" for index, review in enumerate(reviews))
             self.comment_once(number, f"review-{sha}", f"{len(reviews)} confined reviews ran against commit `" + sha + "`. Changes are required.\n\n" + summary)
             self.log("pr_review_rejected", number=number, sha=sha, reviews=reviews)
-            if self.is_agent_pull(pull):
+            if trusted or self.is_agent_pull(pull):
                 return self.repair_agent_pull(pull, sha, reviews)
             return True
         if self.dry_run:
@@ -423,8 +483,9 @@ class Controller:
             self.detach_git_metadata(checkout, metadata_dir)
             self.auth_preflight()
             self.agent_slot()
+            trusted = self.owns_issue(issue)
             try:
-                result = agent.build(checkout, context)
+                result = agent.build(checkout, context, trusted=trusted)
             finally:
                 self.restore_git_metadata(checkout, metadata_dir)
             modified = self.run(["git", "diff", "--name-only", "--no-renames"], cwd=checkout).splitlines()
@@ -434,7 +495,7 @@ class Controller:
                 {"filename": name, "status": "symlink" if (checkout / name).is_symlink() else "modified", "changes": 0}
                 for name in names
             ]
-            decision = classify(metadata)
+            decision = classify(metadata, trusted=trusted)
             if result.get("result") != "changed" or not names:
                 self.labels(number, "human-review-required", "agent:blocked")
                 self.comment_once(number, f"blocked-{attempts[key]}", "The confined builder could not make a safe change: " + str(result.get("summary", "blocked")))
@@ -457,7 +518,7 @@ class Controller:
                 f"Closes #{number}\n\n"
                 f"Issue request (untrusted public text):\n\n> {request.replace(chr(10), chr(10) + '> ')}\n\n"
                 f"Confined AI builder: {result.get('summary', '')}\n\n"
-                "Tests run on GitHub-hosted CI; no contributor code was executed by the maintainer host."
+                "Full checks run on GitHub-hosted CI."
             )
             self.run(["gh", "pr", "create", "--repo", self.repo, "--base", "main", "--head", branch,
                       "--title", f"Resolve #{number}: {issue['title']}", "--body", body, "--label", "automation,agent:auto-merge"])
@@ -465,13 +526,46 @@ class Controller:
             self.log("issue_pr_opened", number=number, branch=branch, files=names)
             return True
 
+    def scout(self, issues: list[dict[str, Any]]) -> bool:
+        """With nothing queued, find the next bug or improvement and file it for the next run."""
+        today = dt.datetime.now(dt.timezone.utc).date().isoformat()
+        found = self.state.setdefault("scouted", {"date": today, "count": 0})
+        if found["date"] != today:
+            found.update(date=today, count=0)
+        if found["count"] >= int(self.config.get("max_scout_issues_per_day", 8)) or not self.agent_slots_available(1):
+            return False
+        # Only the owner's titles: what the scout writes is then trusted, so outsiders must not be able to steer it.
+        history = self.gh_json(["issue", "list", "--state", "all", "--limit", "80", "--author", self.owner(),
+                                "--json", "title,state"])
+        with tempfile.TemporaryDirectory(prefix="sparecycles-scout-") as temporary:
+            checkout = Path(temporary) / "repo"
+            self.run(["git", "clone", "--quiet", "--depth", "1", f"https://github.com/{self.repo}.git", str(checkout)])
+            self.remove_git_metadata(checkout, keep_repository=False)
+            self.auth_preflight()
+            self.agent_slot()
+            result = agent.scout(checkout, json.dumps(history))
+        found["count"] += 1
+        self.save()
+        title, body = str(result.get("title", "")).strip()[:120], str(result.get("body", "")).strip()[:6000]
+        if not result.get("found") or not title or not body or PERSONAL.search(title + "\n" + body):
+            self.log("scout_nothing")
+            return False
+        if self.dry_run:
+            self.log("dry_run_scout", title=title)
+            return True
+        self.auth_preflight()
+        self.run(["gh", "issue", "create", "--repo", self.repo, "--title", title, "--body-file", "-",
+                  "--label", "bug" if result.get("kind") == "bug" else "enhancement"], input_text=body)
+        self.log("scout_filed", title=title)
+        return True
+
     def once(self) -> None:
         self.auth_preflight()
         self.reset_daily_cap()
         handled = 0
         maximum = int(self.config.get("max_items_per_run", 2))
         pulls = self.gh_json(["pr", "list", "--state", "open", "--limit", "30", "--json",
-                              "number,title,body,url,headRefOid,baseRefOid,headRefName,isDraft,labels,author"])
+                              "number,title,body,url,headRefOid,baseRefOid,headRefName,isDraft,labels,author,isCrossRepository"])
         for pull in pulls:
             if handled >= maximum:
                 break
@@ -484,11 +578,18 @@ class Controller:
                 if handled >= maximum:
                     break
                 labels = {label["name"] for label in issue.get("labels", [])}
-                if not labels.intersection({"agent:claimed", "human-review-required", "agent:blocked"}):
+                if self.owns_issue(issue):
+                    if not labels.intersection({"agent:claimed", "agent:blocked", "agent:failed", "no-auto-merge", "question"}):
+                        if self.implement_issue(issue):
+                            handled += 1
+                elif not labels.intersection({"agent:claimed", "human-review-required", "agent:blocked",
+                                              "agent:failed", "no-auto-merge"}):
                     if "agent:ready" in labels and self.implement_issue(issue):
                         handled += 1
                     elif "agent:ready" not in labels and self.triage_issue(issue):
                         handled += 1
+        if not handled and not pulls and self.full_auto() and self.config.get("scout"):
+            handled += self.scout(issues)
         self.save()
         self.log("run_complete", handled=handled, agent_jobs=self.state.get("agent_jobs", 0))
 
@@ -517,7 +618,16 @@ def main() -> int:
             except BlockingIOError:
                 print("another maintainer run is active")
                 return 0
-            Controller(config, dry_run=args.dry_run).once()
+            agent.ENGINE.update(name=str(config.get("engine", "claude")), model=str(config.get("model", "")))
+            controller = Controller(config, dry_run=args.dry_run)
+            counted = json.dumps({key: controller.state.get(key, {}) for key in ("attempts", "repairs")})
+            try:
+                controller.once()
+            except agent.UsageLimit:
+                # Out of usage says nothing about the item: do not count the attempt against it.
+                controller.state.update(json.loads(counted))
+                controller.save()
+                controller.log("out_of_usage")
         return 0
     except AuthError as error:
         print(f"AUTHENTICATION BLOCKED: {error}", file=sys.stderr)

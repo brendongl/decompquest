@@ -243,6 +243,20 @@ class ControllerTests(unittest.TestCase):
             controller.restore_git_metadata(checkout, metadata)
             self.assertEqual((checkout / ".git/config").read_text(), "private")
 
+    def test_only_the_owners_own_work_is_trusted(self) -> None:
+        controller, _ = self.make_controller()
+        controller.config.update(github_login="owner", full_auto=True)
+        mine = {"author": {"login": "owner"}, "isCrossRepository": False, "headRefName": "fix/x"}
+        self.assertTrue(controller.owns_pull(mine))
+        self.assertFalse(controller.owns_pull({**mine, "author": {"login": "stranger"}}))
+        self.assertFalse(controller.owns_pull({**mine, "isCrossRepository": True}))
+        self.assertFalse(controller.owns_pull({"author": {"login": "owner"}, "headRefName": "fix/x"}))
+        # An agent's branch built from a stranger's issue carries the stranger's words.
+        controller.gh_json = mock.Mock(return_value={"author": {"login": "stranger"}})
+        self.assertFalse(controller.owns_pull({**mine, "headRefName": "agent/issue-4"}))
+        controller.config["full_auto"] = False
+        self.assertFalse(controller.owns_pull(mine))
+
 
 if __name__ == "__main__":
     unittest.main()

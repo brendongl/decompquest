@@ -42,4 +42,6 @@ resource limits, project policy checks and independent verification model.
 - `relay/`: future hosted link/bot server; excluded from the preview
 - `maintainer/`: public automation policy and controller; high-risk and never auto-merged
 - Routine product code is autonomous; the protected list above is the owner-only constitutional boundary
+- Exception: in the maintainer's full-auto mode, work requested by the owner may change protected paths after the
+  same independent reviews (see `maintainer/README.md`)
 - `mockups/`: approved UI references

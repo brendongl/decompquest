@@ -21,6 +21,11 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(result["verdict"], "approve")
         self.assertEqual(run.call_args.args[0][0], "/opt/verified/claude")
 
+    def test_codex_never_reads_beyond_its_package(self) -> None:
+        self.assertEqual(agent._cli_package(Path("/usr/bin/codex")), "/usr/bin/codex")
+        self.assertEqual(agent._cli_package(Path("/x/node_modules/@openai/codex/bin/codex.js")),
+                         "/x/node_modules/@openai")
+
 
 if __name__ == "__main__":
     unittest.main()

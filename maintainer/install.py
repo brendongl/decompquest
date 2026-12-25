@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -19,9 +20,9 @@ def main() -> None:
     args = parser.parse_args()
     source = Path(__file__).resolve().parent
     claude = shutil.which("claude")
-    if not claude:
-        raise SystemExit("Claude Code is not on PATH; install and sign in before enabling the maintainer")
-    claude = str(Path(claude).resolve())
+    if not claude and not shutil.which("codex"):
+        raise SystemExit("Neither Claude Code nor Codex is on PATH; install and sign in to one first")
+    claude = str(Path(claude).resolve()) if claude else "claude"
     home = Path.home()
     install_dir = home / ".local/lib/spare-cycles-maintainer"
     config_dir = home / ".config/spare-cycles-maintainer"
@@ -34,6 +35,8 @@ def main() -> None:
     github_login = args.github_login
     if not github_login:
         github_login = json.loads(subprocess.check_output(["gh", "api", "user"], text=True))["login"]
+    config_path = config_dir / "config.json"
+    previous = json.loads(config_path.read_text(encoding="utf-8")) if config_path.exists() else {}
     config = {
         "repo": args.repo,
         "github_login": github_login,
@@ -42,7 +45,11 @@ def main() -> None:
         "max_attempts_per_item": 3,
         "max_agent_jobs_per_day": 6,
     }
-    config_path = config_dir / "config.json"
+    # Settings the owner changed (engine, full_auto, scout, caps) survive a reinstall.
+    config.update({key: value for key, value in previous.items() if key not in ("repo", "github_login", "state_dir")})
+    codex = shutil.which("codex")
+    if not shutil.which("claude"):
+        config.setdefault("engine", "codex")
     config_path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
     config_path.chmod(0o600)
     service = f"""[Unit]
@@ -54,14 +61,16 @@ Type=oneshot
 ExecStart=/usr/bin/python3 {install_dir / 'controller.py'} --config {config_path}
 Environment=PYTHONDONTWRITEBYTECODE=1
 Environment=SPARE_CYCLES_CLAUDE={claude}
+Environment=SPARE_CYCLES_CODEX={Path(codex).resolve() if codex else 'codex'}
+Environment=PATH={os.environ.get('PATH', '/usr/local/bin:/usr/bin:/bin')}
 Nice=10
 NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict
-ReadWritePaths={state_dir} {home / '.claude'}
+ReadWritePaths={state_dir} -{home / '.claude'} -{home / '.codex'}
 ProtectHome=read-only
 LockPersonality=yes
-TimeoutStartSec=45min
+TimeoutStartSec=3h
 """
     timer = f"""[Unit]
 Description=Run the Spare Cycles maintainer on a bounded interval
