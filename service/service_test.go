@@ -109,7 +109,7 @@ type clock struct{ t time.Time }
 
 // closeFiles lets go of a service's files, as the end of its process would.
 func closeFiles(s *service) {
-	for _, f := range []*os.File{s.problems.file, s.tickets.file, s.counts.file} {
+	for _, f := range []*os.File{s.problems.file, s.tickets.file, s.counts.file, s.board.sent.file} {
 		_ = f.Close()
 	}
 }

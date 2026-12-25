@@ -22,6 +22,7 @@ func projectService(t *testing.T) (*service, *fakehub.Hub) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { closeFiles(s) })
 	s.board.site, s.board.gh, s.board.registry = siteAddress, hub.Client(), "our/registry"
 	hub.Add(fakehub.Project("team/quest-decomp", 7))
 	return s, hub
