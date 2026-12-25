@@ -93,8 +93,8 @@ unavailable until its scripts pass the template check or are reviewed.
 
 "Scripts" means every file that is not source code, a document or a setting, also tools the build never starts. That
 is on purpose: a build script can start any of them. The price is that a team that often edits its tools is held often.
-Hashing only the files the build seems to reach was measured on 25 December 2026 and would hardly help: of 8 projects whose
-scripts changed within a week, all 8 had also changed files the build can reach; of 7 that changed within a day, 6 had.
+Hashing only the files the build seems to reach was measured on 25 December 2026 and would hardly help: of 9 projects whose
+scripts changed within a week, 8 had also changed files the build can reach; of 7 that changed within a day, 6 had.
 
 If the job's pull requests are not merged (automatic merging off, or a person is needed), pins stand still. People can go on working, but their pieces are then made
 for older code, and files the team changed since are skipped.
