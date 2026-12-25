@@ -33,6 +33,11 @@ Options for testing: any command-line option skips the install (`--portable` doe
 | Claude has no Bash tool on a PC without Git | The PowerShell tool is allowed for the one check command |
 | The AI writes Windows line endings | They are changed back to the project's own before checking |
 
+**Smart App Control** (Windows 11, on by default on some new PCs) only runs programs that are signed or widely known.
+Microsoft says the check covers every program, not just downloads, so it may block the unsigned original compilers
+however DecompQuest itself is signed or installed, Store included. When that happens the app pauses and says so.
+Whether it really blocks them needs a PC with the setting on; hosted machines do not have it.
+
 Paths longer than 260 characters still break the old compilers. The default folder leaves plenty of room; a deeply
 nested one may not.
 
@@ -62,4 +67,5 @@ the same bytes.
 4. Use "Choose…" for the work folder: the window appears in front.
 5. Add a real game, start a shift, wait for one piece at 100%.
 6. Pause: Task Manager shows no compilers or AI tools left after a few seconds.
-7. Restart the PC with "Start with Windows" on. Then uninstall from Settings.
+7. Repeat step 5 on a PC with Smart App Control on (Windows Security, App & browser control).
+8. Restart the PC with "Start with Windows" on. Then uninstall from Settings.

@@ -97,3 +97,13 @@ func TestCodexSignInStatus(t *testing.T) {
 		}
 	}
 }
+
+func TestSmartAppControlBlockIsExplained(t *testing.T) {
+	const blocked = "ninja.exe failed: CreateProcess: An Application Control policy has blocked this file."
+	if why := blockedByWindows(blocked, true); !strings.Contains(why, "Smart App Control") {
+		t.Fatal(why)
+	}
+	if blockedByWindows(blocked, false) != "" || blockedByWindows("ninja.exe failed: exit status 1", true) != "" {
+		t.Fatal("an ordinary failure was blamed on Windows")
+	}
+}
