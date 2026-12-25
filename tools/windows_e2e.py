@@ -271,7 +271,33 @@ def installed_ai_tools_are_confined(codex):
          "the installed Claude and Codex accept the start-up options, offer only the app's six tools and refuse a hostile AI")
 
 
+def demo_finishes(app):
+    """The one-minute demo: compile every recorded answer in the app and count the pieces that end up right."""
+    pieces = app.get("api/demo")["pieces"]
+    done = [p["id"] for p in pieces
+            if any(app.post("api/demo/check", {"piece": p["id"], "code": t["code"]})["ok"] for t in p["tries"])]
+    need(len(pieces) == len(done) == 14, "the demo finishes with 14 of 14 pieces", str(done))
+
+
+def scan_finds_the_game(app, folder):
+    """Setup's folder scan, on a folder with the game among other files."""
+    (folder / "GameCube").mkdir(parents=True, exist_ok=True)
+    (folder / "GameCube" / "score counter.dol").write_bytes(game())
+    (folder / "GameCube" / "something else.dol").write_bytes(bytes(2048))
+    (folder / "notes.txt").write_text("not a game")
+    app.post("api/library/start", {"paths": [str(folder)]})
+
+    def finished():
+        now = app.post("api/library/status", {})
+        return None if now["running"] else now
+
+    now = wait("the folder scan", finished, 120)
+    found = [m for m in now["matches"] if PROJECT in json.dumps(m)]
+    need(len(found) == 1 and "score counter.dol" in json.dumps(found), "the folder scan finds the test game", json.dumps(now)[:2000])
+
+
 def build_and_verify(app, data, work, stub, shots):
+    demo_finishes(app)
     if WINDOWS:
         try:
             app.post("api/config", {"workDir": str(work) + " é"})
@@ -286,6 +312,7 @@ def build_and_verify(app, data, work, stub, shots):
     q = "api/game/upload?" + urllib.parse.urlencode({"project": PROJECT, "name": "main.dol"})
     need(not app.post(q, bytes(wrong))["ok"], "a changed game file is refused")
     need(app.post(q, game())["ok"], "the right game file is accepted")
+    scan_finds_the_game(app, data.parent / "My games é")
     project = work / "projects" / PROJECT
     # The template is downloaded by the app; our test game is laid over it the way finished pieces are.
     shutil.copytree(FIXTURE / "overlay", project / "accepted")
@@ -293,6 +320,13 @@ def build_and_verify(app, data, work, stub, shots):
     tools.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(stub, tools / ("claude" + EXE))
     os.chmod(tools / ("claude" + EXE), 0o755)
+    try:
+        app.post("api/setup/finish", {})
+    except AssertionError as exc:
+        need("notice" in str(exc) and not app.get("api/state")["shift"]["active"], "the first shift is refused until the notice is ticked", str(exc))
+    else:
+        raise AssertionError("a shift started before the notice was ticked")
+    app.post("api/setup/consent", {"agree": True})
     app.post("api/setup/finish", {})
     reasons, rejected = [], {}
     shot = False
