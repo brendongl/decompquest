@@ -589,8 +589,7 @@ func ddAttempt(ctx context.Context, p Project, s ddState, t ddTarget, slot int) 
 	if best := "best/" + name + ".c"; fileExists(filepath.Join(baseDir(p.ID), filepath.FromSlash(best))) {
 		dels = append(dels, best)
 	}
-	saveAccepted(p.ID, map[string]string{"src/" + name + ".c": stage}, dels)
-	finishPiece(piece, "ready", 100, "Perfect match, ready to hand in")
+	saveAccepted(piece, map[string]string{"src/" + name + ".c": stage}, dels)
 	go sendStats()
 	return nil
 }

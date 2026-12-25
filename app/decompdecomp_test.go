@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -54,6 +55,45 @@ func TestConcurrentDDVerifierUpgrade(t *testing.T) {
 	}
 	if got, err := os.ReadFile(ddHelperPath(p.ID)); err != nil || !bytes.Equal(got, ddHelper) {
 		t.Fatalf("shared helper missing or stale after upgrade: %v", err)
+	}
+}
+
+func TestDDVerifierRetriesPartialInstall(t *testing.T) {
+	isolateShift(t)
+	p := Project{ID: "game", Template: ddTemplate}
+	stamp := filepath.Join(ddRoot(), "revision")
+	if err := os.MkdirAll(filepath.Dir(ddPython()), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(stamp, []byte(ddRevision), 0600); err != nil {
+		t.Fatal(err)
+	}
+	failed := errors.New("verifier installation interrupted")
+	installs := 0
+	install := func(context.Context) error {
+		installs++
+		if _, err := os.Stat(stamp); !os.IsNotExist(err) {
+			t.Fatalf("revision still present during install %d: %v", installs, err)
+		}
+		if err := os.WriteFile(ddPython(), nil, 0600); err != nil {
+			return err
+		}
+		if installs == 1 {
+			return failed
+		}
+		return nil
+	}
+	if err := ensureDDVerifier(context.Background(), p, install); !errors.Is(err, failed) {
+		t.Fatalf("first installation returned %v", err)
+	}
+	if _, err := os.Stat(stamp); !os.IsNotExist(err) || !fileExists(ddPython()) {
+		t.Fatal("expected Python without a revision after the interrupted install")
+	}
+	if err := ensureDDVerifier(context.Background(), p, install); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(stamp); installs != 2 || err != nil || string(got) != ddRevision {
+		t.Fatalf("after retry: %d installs, revision %q, %v", installs, got, err)
 	}
 }
 

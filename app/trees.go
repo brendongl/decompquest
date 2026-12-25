@@ -741,8 +741,7 @@ func attempt(ctx context.Context, p Project, base *Report, t FnInfo) error {
 		return nil
 	}
 	recordEmptySession(false)
-	saveAccepted(p.ID, files, dels)
-	finishPiece(piece, "ready", 100, "Perfect match, ready to hand in")
+	saveAccepted(piece, files, dels)
 	go sendStats()
 	return nil
 }
@@ -1001,10 +1000,11 @@ func addedLinesMatch(oldPath, newPath string, re *regexp.Regexp) bool {
 	return false
 }
 
-// saveAccepted adds verified files to the accepted overlay (atomic writes).
-func saveAccepted(id string, files map[string]string, dels []string) {
+// Publish the verified overlay and its piece together for captureBatch.
+func saveAccepted(piece *Piece, files map[string]string, dels []string) {
 	acceptedMu.Lock()
 	defer acceptedMu.Unlock()
+	id := piece.Project
 	d := readDeleted(id)
 	for rel, from := range files {
 		dst := filepath.Join(acceptedDir(id), filepath.FromSlash(rel))
@@ -1020,6 +1020,7 @@ func saveAccepted(id string, files map[string]string, dels []string) {
 		_ = os.Remove(filepath.Join(acceptedDir(id), filepath.FromSlash(rel)))
 	}
 	writeDeleted(id, d)
+	finishPiece(piece, "ready", 100, "Perfect match, ready to hand in")
 }
 
 func writeFileAtomic(path string, b []byte) error {

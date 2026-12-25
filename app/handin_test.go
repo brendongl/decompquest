@@ -2,8 +2,11 @@ package main
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -24,11 +27,13 @@ func TestStartShiftDuringHandIn(t *testing.T) {
 	if err := os.WriteFile(source, []byte("match"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	saveAccepted(p.ID, map[string]string{"previous.c": source}, nil)
+	previous := &Piece{Project: p.ID, Status: "working", Source: "previous.c"}
+	st.Pieces = []*Piece{previous}
+	saveAccepted(previous, map[string]string{previous.Source: source}, nil)
 	if err := os.WriteFile(manifestPath(p.ID), []byte("{}"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	st.Pieces = []*Piece{{Project: p.ID, Status: "ready", Source: "previous.c", Updated: time.Now().Add(-13 * time.Hour)}}
+	previous.Updated = time.Now().Add(-13 * time.Hour)
 
 	// Block a real submission from the paused tick at the transport, while
 	// it owns the same handMu used by both kinds of project.
@@ -57,6 +62,11 @@ func TestStartShiftDuringHandIn(t *testing.T) {
 		handMu.Lock()
 		http.DefaultTransport = oldTransport
 		handMu.Unlock()
+		updateMu.Lock()
+		defer updateMu.Unlock()
+		if updateActivities != 0 {
+			t.Errorf("finished hand-in leaked %d activities", updateActivities)
+		}
 	}()
 	for _, event := range []chan struct{}{uploading, paused} {
 		select {
@@ -73,7 +83,9 @@ func TestStartShiftDuringHandIn(t *testing.T) {
 			if got.ID != p.ID || ctx.Err() != nil {
 				t.Errorf("unexpected worker %q, context error %v", got.ID, ctx.Err())
 			}
-			saveAccepted(got.ID, map[string]string{"match.c": source}, nil)
+			pc := &Piece{Project: got.ID, Status: "working", Source: "match.c"}
+			withState(func() { st.Pieces = append(st.Pieces, pc) })
+			saveAccepted(pc, map[string]string{pc.Source: source}, nil)
 			return nil
 		})
 	}()
@@ -84,6 +96,151 @@ func TestStartShiftDuringHandIn(t *testing.T) {
 	}
 	if got, err := os.ReadFile(filepath.Join(acceptedDir(p.ID), "match.c")); err != nil || string(got) != "match" {
 		t.Fatalf("worker did not save its match: %q, %v (shift: %s)", got, err, live.Reason)
+	}
+
+	// The worker has exited and the shift is paused. Only the detached
+	// upload can still be keeping the work folder and updater reserved.
+	stopShift("Paused manually")
+	updateMu.Lock()
+	active := updateActivities
+	updateMu.Unlock()
+	if active != 1 {
+		t.Fatalf("blocked hand-in has %d activities, want 1", active)
+	}
+	change, _ := json.Marshal(map[string]string{"workDir": t.TempDir()})
+	for path, body := range map[string]string{"/api/config": string(change), "/api/update/install": "{}"} {
+		r := httptest.NewRequest(http.MethodPost, "http://127.0.0.1"+path, strings.NewReader(body))
+		r.Header.Set("X-SC", "1")
+		w := httptest.NewRecorder()
+		newMux().ServeHTTP(w, r)
+		if w.Code != http.StatusConflict || getConfig().WorkDir != dataDir {
+			t.Fatalf("%s during detached hand-in: %d, %s", path, w.Code, w.Body.String())
+		}
+	}
+}
+
+func readyHandIn(t *testing.T) (Project, *Piece) {
+	t.Helper()
+	isolateShift(t)
+	cfg.HandIn, cfg.RelayURL = "bot", "https://relay.invalid"
+	p := Project{ID: "game", Template: "dtk"}
+	pc := &Piece{Project: p.ID, Status: "ready", Source: "match.c", Pretty: "first", Updated: time.Now().Add(-13 * time.Hour)}
+	st.Pieces = []*Piece{pc}
+	if err := os.MkdirAll(acceptedDir(p.ID), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(manifestPath(p.ID), []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(acceptedDir(p.ID), pc.Source), []byte("first"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	oldTransport := http.DefaultTransport
+	t.Cleanup(func() { http.DefaultTransport = oldTransport })
+	return p, pc
+}
+
+func TestHandInCapturesFilesAndPiecesTogether(t *testing.T) {
+	p, first := readyHandIn(t)
+	next := &Piece{Project: p.ID, Status: "working", Source: first.Source, Pretty: "second"}
+	st.Pieces = append(st.Pieces, next)
+	source := filepath.Join(dataDir, "next.c")
+	if err := os.WriteFile(source, []byte("first and second"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var sent struct {
+		Files map[string][]byte
+		Body  string
+	}
+	http.DefaultTransport = toolDownloadTransport(func(r *http.Request) (*http.Response, error) {
+		if err := json.NewDecoder(r.Body).Decode(&sent); err != nil {
+			return nil, err
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"prUrl":"pr"}`))}, nil
+	})
+
+	// Stop the scan at piece selection. The save lock must already be held
+	// here, before either the ready list or the file contents are copied.
+	stMu.Lock()
+	done := make(chan error, 1)
+	reading, resume := make(chan struct{}), make(chan struct{})
+	go func() {
+		done <- handIn(p, func(path string) ([]byte, error) {
+			if filepath.Base(path) == first.Source {
+				close(reading)
+				<-resume
+			}
+			return os.ReadFile(path)
+		})
+	}()
+	deadline := time.Now().Add(5 * time.Second)
+	for acceptedMu.TryLock() {
+		acceptedMu.Unlock()
+		if time.Now().After(deadline) {
+			stMu.Unlock()
+			close(resume)
+			<-done
+			t.Fatal("piece selection did not reserve the overlay")
+		}
+		runtime.Gosched()
+	}
+	stMu.Unlock()
+	// Selection is complete. Attempt to publish the next version of the
+	// same source before the scan reads its bytes.
+	select {
+	case <-reading:
+	case err := <-done:
+		t.Fatalf("hand-in ended before reading the source: %v", err)
+	}
+	if acceptedMu.TryLock() {
+		acceptedMu.Unlock()
+		t.Error("save lock released before copying the source")
+	}
+	close(resume)
+	saveAccepted(next, map[string]string{next.Source: source}, nil)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if string(sent.Files[first.Source]) != "first" || !strings.Contains(sent.Body, first.Pretty) || strings.Contains(sent.Body, next.Pretty) {
+		t.Fatalf("inconsistent submission: %+v", sent)
+	}
+	if first.Status != "sent" || next.Status != "ready" {
+		t.Fatalf("piece statuses = %s, %s", first.Status, next.Status)
+	}
+}
+
+func TestHandInRejectsIncompleteSnapshot(t *testing.T) {
+	p, pc := readyHandIn(t)
+	http.DefaultTransport = toolDownloadTransport(func(r *http.Request) (*http.Response, error) {
+		t.Error("attempted to upload an incomplete overlay")
+		return nil, io.ErrUnexpectedEOF
+	})
+	err := handIn(p, func(path string) ([]byte, error) {
+		if filepath.Base(path) == pc.Source {
+			return []byte("partial"), io.ErrUnexpectedEOF
+		}
+		return os.ReadFile(path)
+	})
+	if !errors.Is(err, io.ErrUnexpectedEOF) || pc.Status != "ready" {
+		t.Fatalf("partial read: status %s, error %v", pc.Status, err)
+	}
+	if err := os.WriteFile(deletedPath(p.ID), []byte(`["incomplete.c"`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	handMu.Lock()
+	defer handMu.Unlock()
+	oldRetry := handRetry
+	defer func() { handRetry = oldRetry }()
+	handRetry = map[string]time.Time{}
+	maybeHandIn(p)
+	if !handRetry[p.ID].After(time.Now()) || pc.Status != "ready" {
+		t.Fatal("incomplete deletion list did not leave the batch ready for retry")
+	}
+	if err := os.Rename(acceptedDir(p.ID), acceptedDir(p.ID)+".away"); err != nil {
+		t.Fatal(err)
+	}
+	if err := handIn(p, os.ReadFile); !errors.Is(err, os.ErrNotExist) || pc.Status != "ready" {
+		t.Fatalf("missing overlay: status %s, error %v", pc.Status, err)
 	}
 }
 

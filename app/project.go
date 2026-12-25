@@ -143,11 +143,24 @@ func manifestPath(id string) string { return filepath.Join(projDir(id), "manifes
 // ---------- download the project's code (no git needed) ----------
 
 func walkTracked(root string, f func(rel, abs string)) {
-	_ = filepath.Walk(root, func(p string, info os.FileInfo, err error) error {
-		if err != nil {
-			return nil
+	_ = walkTrackedEntries(root, func(rel, abs string, _ os.FileInfo, err error) error {
+		if err == nil {
+			f(rel, abs)
 		}
-		rel, _ := filepath.Rel(root, p)
+		return nil
+	})
+}
+
+// Share the tracking rules with callers that must fail on traversal errors.
+func walkTrackedEntries(root string, visit func(rel, abs string, info os.FileInfo, err error) error) error {
+	return filepath.Walk(root, func(p string, info os.FileInfo, err error) error {
+		if err != nil {
+			return visit("", p, info, err)
+		}
+		rel, err := filepath.Rel(root, p)
+		if err != nil {
+			return visit("", p, info, err)
+		}
 		rel = filepath.ToSlash(rel)
 		if info.IsDir() {
 			if rel == "build" || rel == "orig" || rel == ".git" || rel == ".sparecycles" || strings.HasSuffix(rel, "__pycache__") {
@@ -158,8 +171,7 @@ func walkTracked(root string, f func(rel, abs string)) {
 		if rel == "build.ninja" || rel == "objdiff.json" || rel == "compile_commands.json" || strings.HasSuffix(rel, ".pyc") || rel == ".ninja_log" || rel == ".ninja_deps" {
 			return nil
 		}
-		f(rel, p)
-		return nil
+		return visit(rel, p, info, nil)
 	})
 }
 

@@ -21,7 +21,7 @@ const batchSize = 3 // hand in once this many pieces are ready (or after 12 h)
 
 var (
 	handMu           sync.Mutex
-	acceptedMu       sync.Mutex               // the accepted files; separate so a slow upload never holds up saving a match
+	acceptedMu       sync.Mutex               // publish files and ready status together; always before stMu
 	handRetry        = map[string]time.Time{} // after a failed hand-in, wait before trying again
 	disableHandIn    bool
 	disableHandInLog sync.Once
@@ -33,8 +33,13 @@ func scheduleHandIns(ps []Project) {
 	if !handMu.TryLock() {
 		return
 	}
+	if !beginUpdateActivity() {
+		handMu.Unlock()
+		return
+	}
 	go func() {
 		defer handMu.Unlock()
+		defer endUpdateActivity()
 		for _, p := range ps {
 			maybeHandIn(p)
 		}
@@ -48,6 +53,21 @@ func maybeHandIn(p Project) {
 		disableHandInLog.Do(func() { logf("hand-in disabled: verified work will stay local") })
 		return
 	}
+	if time.Now().Before(handRetry[p.ID]) {
+		return
+	}
+	if err := handIn(p, os.ReadFile); err != nil {
+		handRetry[p.ID] = time.Now().Add(30 * time.Minute)
+		logf("hand-in %s: %v", p.ID, err)
+		liveLog("Hand-in failed, will retry later: " + tail(err.Error(), 160))
+	}
+}
+
+// Capture the ready list and standard overlay in one save-lock interval.
+// DD verifies individual pieces later, without holding up other workers.
+func captureBatch(p Project, readFile func(string) ([]byte, error)) ([]*Piece, map[string]*string, error) {
+	acceptedMu.Lock()
+	defer acceptedMu.Unlock()
 	stMu.Lock()
 	var ready []*Piece
 	oldest := time.Now()
@@ -65,21 +85,25 @@ func maybeHandIn(p Project) {
 		batch = ddBatch
 	}
 	if len(ready) == 0 || (len(ready) < batch && time.Since(oldest) < 12*time.Hour) {
-		return
+		return nil, nil, nil
 	}
-	if time.Now().Before(handRetry[p.ID]) {
-		return
+	if isDD(p) {
+		return ready, nil, nil
 	}
-	if err := handIn(p, ready); err != nil {
-		handRetry[p.ID] = time.Now().Add(30 * time.Minute)
-		logf("hand-in %s: %v", p.ID, err)
-		liveLog("Hand-in failed, will retry later: " + tail(err.Error(), 160))
+	files, err := acceptedSnapshot(p.ID, readFile)
+	if err != nil {
+		return nil, nil, fmt.Errorf("could not read all verified files: %w", err)
 	}
+	return ready, files, nil
 }
 
-func handIn(p Project, ready []*Piece) error {
+func handIn(p Project, readFile func(string) ([]byte, error)) error {
 	if disableHandIn {
 		return fmt.Errorf("hand-in disabled: verified work stays local")
+	}
+	ready, files, err := captureBatch(p, readFile)
+	if err != nil || len(ready) == 0 {
+		return err
 	}
 	c := getConfig()
 	if isDD(p) {
@@ -99,13 +123,14 @@ func handIn(p Project, ready []*Piece) error {
 		markSent(sending, res.PRURL)
 		return nil
 	}
-	b, err := os.ReadFile(manifestPath(p.ID))
+	b, err := readFile(manifestPath(p.ID))
 	if err != nil {
 		return err
 	}
 	var m map[string]string
-	_ = json.Unmarshal(b, &m)
-	files := acceptedSnapshot(p.ID)
+	if err := json.Unmarshal(b, &m); err != nil {
+		return err
+	}
 	if len(files) == 0 {
 		return fmt.Errorf("nothing to hand in")
 	}
@@ -147,23 +172,38 @@ gate/CI as usual. Happy to have this closed if it doesn't fit the project.`, len
 	return nil
 }
 
-// Copy the whole overlay consistently, then let workers save during the upload.
-func acceptedSnapshot(id string) map[string]*string {
-	acceptedMu.Lock()
-	defer acceptedMu.Unlock()
+// Caller holds acceptedMu. Never submit a partial overlay.
+func acceptedSnapshot(id string, readFile func(string) ([]byte, error)) (map[string]*string, error) {
 	files := map[string]*string{}
-	walkTracked(acceptedDir(id), func(rel, abs string) {
-		if rel == ".deleted.json" || strings.HasSuffix(rel, ".tmp") {
-			return
+	var deleted []string
+	err := walkTrackedEntries(acceptedDir(id), func(rel, abs string, info os.FileInfo, err error) error {
+		if err != nil {
+			return err
 		}
-		data, _ := os.ReadFile(abs)
+		if strings.HasSuffix(rel, ".tmp") {
+			return nil
+		}
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("expected an ordinary file at %s", rel)
+		}
+		data, err := readFile(abs)
+		if err != nil {
+			return err
+		}
+		if rel == ".deleted.json" {
+			return json.Unmarshal(data, &deleted)
+		}
 		s := string(data)
 		files[rel] = &s
+		return nil
 	})
-	for rel := range readDeleted(id) {
+	if err != nil {
+		return nil, err
+	}
+	for _, rel := range deleted {
 		files[rel] = nil // deletion
 	}
-	return files
+	return files, nil
 }
 
 func markSent(pieces []*Piece, url string) {
