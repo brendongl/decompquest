@@ -18,11 +18,16 @@ type standIn struct {
 	bad      func(text map[string]string) string                  // this function does not match
 	fail     func(n int, text map[string]string, full bool) error // the n-th build stops
 	builds   int
+	commit   string // testPin when empty
 }
 
 func (c *standIn) write(id string) {
 	_ = os.RemoveAll(baseDir(id))
-	m := map[string]string{"__commit": "fedcba9876543210fedcba9876543210fedcba98"}
+	commit := c.commit
+	if commit == "" {
+		commit = testPin
+	}
+	m := map[string]string{"__commit": commit}
 	for rel, text := range c.upstream {
 		path := filepath.Join(baseDir(id), filepath.FromSlash(rel))
 		_ = os.MkdirAll(filepath.Dir(path), 0o755)

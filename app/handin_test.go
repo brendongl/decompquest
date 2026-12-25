@@ -29,6 +29,7 @@ type fakeGitHub struct {
 	tree    map[string]any    // path -> blob name or nil, from the last tree
 	branch  string
 	compare []string            // files changed upstream since our base
+	stands  string              // how the compared commit stands to the other: "ahead", "behind"...
 	commits []map[string]any    // later commits upstream
 	content map[string]string   // "path@sha" -> blob name
 	writes  []string            // every request that is not a GET
@@ -197,7 +198,7 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		for _, x := range f.compare {
 			list = append(list, map[string]any{"filename": x})
 		}
-		send(map[string]any{"files": list})
+		send(map[string]any{"files": list, "status": f.stands})
 	case p == "issues":
 		if f.noList {
 			w.WriteHeader(502)
