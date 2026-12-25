@@ -6,6 +6,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"path"
 	"path/filepath"
 	"sort"
@@ -93,6 +94,12 @@ func readOpenWork(p Project, maxAge time.Duration) (openWork, error) {
 	for _, pull := range pulls {
 		files, err := gh.PullFiles(p.Repo, pull)
 		if err != nil {
+			if old.At.IsZero() { // part of the list is better than nothing when choosing a piece
+				old = openWork{Pulls: now.Pulls}
+				openData.Lock()
+				openSeen[key] = old
+				openData.Unlock()
+			}
 			return fail(err)
 		}
 		now.Pulls = append(now.Pulls, openPull{pull, files})
@@ -217,6 +224,9 @@ func checkProblem(err error) *waitError {
 	}
 	return &waitError{Code: "check", Text: "Waiting: the project's open pull requests could not be checked. Nothing is sent until they can.", Retry: 5 * time.Minute}
 }
+
+// spread adds a random wait, so many computers waiting for the same place do not all try at once.
+func spread(d time.Duration) time.Duration { return d + rand.N(2*d) }
 
 func formatClock(t time.Time) string {
 	if getConfig().TimeFormat == "12h" {

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -663,6 +664,126 @@ func TestQueueSurvivesNewerProjectCode(t *testing.T) {
 		t.Fatalf("accepted folder: %v", got)
 	}
 	_ = a
+}
+
+// After a decision the waiting pieces are rebuilt on the newest code, and only what still fits is sent.
+func TestWaitingPiecesAreRebuiltOnNewestCode(t *testing.T) {
+	oldCode, oldBuild := newestCode, buildReport
+	t.Cleanup(func() { newestCode, buildReport = oldCode, oldBuild })
+	upstream := map[string]string{"src/a.c": "a0\n", "src/b.c": "b0\n", "configure.py": "Object(NonMatching, \"b.c\"),\n"}
+	linkFails, spoil := false, false
+	newestCode = func(_ context.Context, p Project) error {
+		_ = os.RemoveAll(baseDir(p.ID))
+		m := map[string]string{"__commit": "fedcba9876543210"}
+		for rel, text := range upstream {
+			path := filepath.Join(baseDir(p.ID), filepath.FromSlash(rel))
+			_ = os.MkdirAll(filepath.Dir(path), 0o755)
+			_ = os.WriteFile(path, []byte(text), 0o644)
+			m[rel] = fileSHA1(path)
+		}
+		b, _ := json.Marshal(m)
+		return os.WriteFile(manifestPath(p.ID), b, 0o644)
+	}
+	// A pretend compiler: a function matches when its name is in one of the source files.
+	buildReport = func(_ context.Context, p Project, full bool) (*Report, error) {
+		if full && linkFails {
+			return nil, fmt.Errorf("wrong checksum")
+		}
+		r := &Report{TotalCode: 100, Fns: map[string]FnInfo{}}
+		all, changed := "", false
+		for rel, from := range desired(p.ID) {
+			b, _ := os.ReadFile(from)
+			if rel != "configure.py" {
+				all += string(b)
+				changed = changed || string(b) != upstream[rel]
+			}
+		}
+		for _, fn := range []string{"fn_1", "fn_2", "fn_3", "other"} {
+			f := FnInfo{Unit: "u", Name: fn}
+			if strings.Contains(all, fn) || (fn == "other" && !(spoil && changed)) {
+				f.Match = 100
+			}
+			r.Fns["u|"+fn] = f
+		}
+		return r, nil
+	}
+	start := func(t *testing.T) (*handInFixture, *Piece, *Piece) {
+		f := setupHandIn(t)
+		upstream["src/a.c"], upstream["src/b.c"], linkFails, spoil = "a0\n", "b0\n", false, false
+		if err := newestCode(context.Background(), f.p); err != nil {
+			t.Fatal(err)
+		}
+		f.p.DolPath = "main.dol"
+		projects[0] = f.p
+		_ = os.MkdirAll(gameDir("game"), 0o755)
+		_ = os.WriteFile(filepath.Join(gameDir("game"), "main.dol"), nil, 0o644)
+		one := f.verified("fn_1", "src/a.c", "a0\nfn_1\n")
+		two := f.verified("fn_2", "src/a.c", "a0\nfn_1\nfn_2\n")
+		if f.tick(); one.Status != "sent" {
+			t.Fatal("first batch not sent")
+		}
+		return f, one, two
+	}
+	settleIt := func(t *testing.T, f *handInFixture, merged bool) {
+		f.find(101).State, f.find(101).Merged = "closed", merged
+		wantWait(t, f.tick(), "recheck", "")
+		delete(recheckAt, "game")
+		if err := checkWaitingWork(context.Background(), f.p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Run("merged", func(t *testing.T) {
+		f, _, two := start(t)
+		three := f.verified("fn_3", "src/b.c", "b0\nfn_3\n")
+		upstream["src/a.c"] = "a0\nfn_1\n"
+		settleIt(t, f, true)
+		if w := f.tick(); w != nil || two.Status != "sent" || three.Status != "ready" {
+			t.Fatalf("%+v %s %s", w, two.Status, three.Status)
+		}
+		if len(f.tree) != 1 || f.blobs[two.Blob] != "a0\nfn_1\nfn_2\n" || !strings.Contains(f.find(102).Body, "fedcba9876") {
+			t.Fatalf("second pull request must hold only the second piece on the new code: %v", f.tree)
+		}
+	})
+	t.Run("closed", func(t *testing.T) {
+		f, one, two := start(t)
+		settleIt(t, f, false)
+		if one.Status != "declined" || two.Status != "tricky" || fileExists(filepath.Join(acceptedDir("game"), "src/a.c")) {
+			t.Fatalf("a piece built on refused work must not carry it along: %s %s", one.Status, two.Status)
+		}
+	})
+	t.Run("somebody else did it", func(t *testing.T) {
+		f, _, two := start(t)
+		upstream["src/a.c"] = "a0\nfn_1\ntheir fn_2\n"
+		settleIt(t, f, true)
+		if two.Status != "declined" || f.created() != 1 {
+			t.Fatal(two.Status, f.created())
+		}
+	})
+	t.Run("makes something else worse now", func(t *testing.T) {
+		f, _, two := start(t)
+		upstream["src/a.c"], spoil = "a0\nfn_1\n", true
+		settleIt(t, f, true)
+		if two.Status != "tricky" || f.created() != 1 {
+			t.Fatal(two.Status, f.created())
+		}
+	})
+	t.Run("matching flag no longer links", func(t *testing.T) {
+		f, _, _ := start(t)
+		three := &Piece{ID: "p3", Project: "game", Unit: "u", Function: "fn_3", Source: "src/b.c", Status: "working"}
+		withState(func() { st.Pieces = append(st.Pieces, three) })
+		dir := t.TempDir()
+		_ = os.WriteFile(filepath.Join(dir, "b"), []byte("b0\nfn_3\n"), 0o644)
+		_ = os.WriteFile(filepath.Join(dir, "c"), []byte("Object(Matching, \"b.c\"),\n"), 0o644)
+		saveAccepted("game", map[string]string{"src/b.c": filepath.Join(dir, "b"), "configure.py": filepath.Join(dir, "c")}, nil)
+		finishPiece(three, "ready", 100, "")
+		upstream["src/a.c"], linkFails = "a0\nfn_1\n", true
+		upstream["configure.py"] = "# new line\n" + upstream["configure.py"]
+		settleIt(t, f, true)
+		if three.Status != "ready" || fileExists(filepath.Join(acceptedDir("game"), "configure.py")) {
+			t.Fatalf("the piece is fine without the flag: %s", three.Status)
+		}
+		linkFails = false
+	})
 }
 
 func TestWorkFromOlderVersionsJoinsTheQueue(t *testing.T) {

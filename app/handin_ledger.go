@@ -32,6 +32,24 @@ type ledger struct {
 var (
 	ledMu     sync.Mutex
 	recheckAt = map[string]time.Time{} // newest code downloaded for a check; used by the work loop only
+
+	// The two steps that need the network and the project's own compiler; tests replace them.
+	newestCode = func(ctx context.Context, p Project) error {
+		if err := ensureBuildTools(); err != nil {
+			return err
+		}
+		_, err := fetchProject(ctx, p)
+		return err
+	}
+	buildReport = func(ctx context.Context, p Project, full bool) (*Report, error) {
+		if err := syncTree(p.ID, verifyDir(p.ID), desired(p.ID)); err != nil {
+			return nil, err
+		}
+		if err := buildIn(ctx, p, verifyDir(p.ID), full, liveLog); err != nil {
+			return nil, err
+		}
+		return readReportIn(p, verifyDir(p.ID))
+	}
 )
 
 func ledgerDir(id string) string  { return filepath.Join(projDir(id), "handin") }
@@ -262,11 +280,8 @@ func checkWaitingWork(ctx context.Context, p Project) error {
 		return nil
 	}
 	setLive("setup", "Checking your waiting pieces against the newest code of "+p.Game)
-	if err := ensureBuildTools(); err != nil {
-		return err
-	}
 	if time.Since(recheckAt[p.ID]) > time.Hour { // not again on every retry when the project does not build
-		if _, err := fetchProject(ctx, p); err != nil {
+		if err := newestCode(ctx, p); err != nil {
 			return err
 		}
 		recheckAt[p.ID] = time.Now()
@@ -275,27 +290,24 @@ func checkWaitingWork(ctx context.Context, p Project) error {
 	if err := setOverlay(p.ID, nil); err != nil {
 		return err
 	}
-	before, err := buildReport(ctx, p)
+	before, err := buildReport(ctx, p, false)
 	if err != nil {
 		return err
 	}
 	if len(keep) > 0 {
-		if err := setOverlay(p.ID, keep); err != nil {
+		fits, err := fitsNewest(ctx, p, before, keep, ready)
+		if err != nil {
 			return err
 		}
-		after, err := buildReport(ctx, p)
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		if err != nil || !stillGood(before, after, keep, ready) {
-			for _, s := range keep { // together they no longer fit; do not guess which one is at fault
+		if len(fits) == 0 {
+			for _, s := range keep {
 				lost = append(lost, s.Pieces...)
 			}
-			keep = nil
 			if err := setOverlay(p.ID, nil); err != nil {
 				return err
 			}
 		}
+		keep = fits
 	}
 	ledMu.Lock()
 	next := ledger{Steps: keep, Overlay: map[string]string{}}
@@ -326,14 +338,40 @@ func checkWaitingWork(ctx context.Context, p Project) error {
 	return nil
 }
 
-func buildReport(ctx context.Context, p Project) (*Report, error) {
-	if err := syncTree(p.ID, verifyDir(p.ID), desired(p.ID)); err != nil {
-		return nil, err
+// fitsNewest builds the steps on the newest code and compares with the project's own result.
+func fitsNewest(ctx context.Context, p Project, before *Report, keep []ledgerStep, ready map[string]*Piece) ([]ledgerStep, error) {
+	try := func(steps []ledgerStep, full bool) (bool, error) {
+		if err := setOverlay(p.ID, steps); err != nil {
+			return false, err
+		}
+		after, err := buildReport(ctx, p, full)
+		if ctx.Err() != nil {
+			return false, ctx.Err() // paused, not a result
+		}
+		return err == nil && stillGood(before, after, steps, ready), nil
 	}
-	if err := buildIn(ctx, p, verifyDir(p.ID), false, liveLog); err != nil {
-		return nil, err
+	flips := false
+	for _, s := range keep {
+		_, flip := s.After["configure.py"]
+		flips = flips || flip
 	}
-	return readReportIn(p, verifyDir(p.ID))
+	// A finished file is only marked "Matching" when the whole game still links to the exact original.
+	ok, err := try(keep, flips)
+	if err != nil || ok {
+		return keep, err
+	}
+	if flips {
+		var plain []ledgerStep
+		for _, s := range keep {
+			delete(s.Before, "configure.py")
+			delete(s.After, "configure.py")
+			plain = append(plain, s)
+		}
+		if ok, err := try(plain, false); err != nil || ok {
+			return plain, err
+		}
+	}
+	return nil, nil // together they no longer fit; do not guess which one is at fault
 }
 
 // replay puts ready steps on top of the newest code. A step stays only if every file it changed is

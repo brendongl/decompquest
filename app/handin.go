@@ -240,7 +240,7 @@ func roomFor(w openWork, rules launchEntry, user string) *waitError {
 		}
 	}
 	if len(open) >= rules.MaxOpen {
-		return &waitError{Code: "full", Text: fullText(len(open), rules.MaxOpen), Retry: 10 * time.Minute}
+		return &waitError{Code: "full", Text: fullText(len(open), rules.MaxOpen), Retry: spread(10 * time.Minute)}
 	}
 	return nil
 }
@@ -304,6 +304,7 @@ func buildSubmission(p Project, work openWork, ready []*Piece, rules launchEntry
 		return ddSubmission(ctx, p, chosen)
 	}
 	recheck := &waitError{Code: "recheck", Text: "Waiting: the team's code moved on. Your pieces are checked against it when your next shift runs, then sent.", Retry: time.Minute}
+	outdated := &waitError{Code: "recheck", Text: "Waiting: the team changed the same files. DecompQuest needs an update for this game first.", Retry: time.Hour}
 	if err := recordVerified(p.ID); err != nil { // only pieces the queue does not know yet
 		return none, nil, err
 	}
@@ -325,6 +326,9 @@ func buildSubmission(p Project, work openWork, ready []*Piece, rules launchEntry
 		markRecheck(p.ID)
 		return none, nil, recheck
 	}
+	if len(next.Pieces) == 0 && next.Stale {
+		return none, nil, outdated
+	}
 	if len(next.Pieces) == 0 {
 		return none, nil, claimed
 	}
@@ -344,7 +348,7 @@ func buildSubmission(p Project, work openWork, ready []*Piece, rules launchEntry
 	}
 	if moved {
 		if pinned {
-			return none, nil, &waitError{Code: "recheck", Text: "Waiting: the team changed the same files. DecompQuest needs an update for this game first.", Retry: time.Hour}
+			return none, nil, outdated
 		}
 		markRecheck(p.ID)
 		return none, nil, recheck
