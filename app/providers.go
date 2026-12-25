@@ -193,13 +193,40 @@ func installCodex() error {
 }
 
 func runCodex(ctx context.Context, dir, prompt, check, model string, onLine func(string)) RunResult {
-	r := RunResult{WeeklyPct: -1}
-	started := time.Now()
 	args := []string{"exec", "--json", "--skip-git-repo-check", "-s", "workspace-write", "-C", dir}
 	if model != "" {
 		args = append(args, "--model", model)
 	}
-	args = append(args, prompt)
+	return streamCodex(ctx, dir, append(args, prompt), onLine)
+}
+
+// runCodexConfined runs Codex so that its commands can read only the working folder, the app's tools
+// and the check script, write only the working folder, and reach no network. The contributor's Codex
+// settings and rules are not loaded.
+func runCodexConfined(ctx context.Context, dir, prompt, model, checks string, onLine func(string)) RunResult {
+	reads := []string{toolsDir(), checks}
+	if real, err := filepath.EvalSymlinks(codexBin()); err == nil {
+		reads = append(reads, filepath.Dir(filepath.Dir(filepath.Dir(real)))) // the CLI's own package
+	}
+	filesystem := `{":minimal"="read",":workspace_roots"={"."="write"}`
+	for _, path := range reads {
+		q, _ := json.Marshal(path)
+		filesystem += "," + string(q) + `="read"`
+	}
+	args := []string{"exec", "--json", "--skip-git-repo-check", "--ignore-user-config", "--ignore-rules", "-C", dir,
+		"-c", `default_permissions="dq"`, "-c", "permissions.dq.filesystem=" + filesystem + "}",
+		"-c", `model_reasoning_effort="high"`, "-c", "project_doc_max_bytes=0",
+		// Commands the AI runs get only the basics, never tokens from the app's own environment.
+		"-c", `shell_environment_policy.inherit="core"`}
+	if model != "" {
+		args = append(args, "--model", model)
+	}
+	return streamCodex(ctx, dir, append(args, prompt), onLine)
+}
+
+func streamCodex(ctx context.Context, dir string, args []string, onLine func(string)) RunResult {
+	r := RunResult{WeeklyPct: -1}
+	started := time.Now()
 	cmd := limitedCmd(ctx, dir, nil, codexBin(), args...)
 	streamJSON(cmd, &r, onLine, func(m map[string]any) {
 		findRateLimits(m, &r)

@@ -43,6 +43,10 @@ func registerQuotaRoutes(post func(string, bool, func(http.ResponseWriter, *http
 			withState(func() {
 				st.WeeklyPct, st.UsageProvider, st.UsageAt = q.WeeklyPercent, "codex", q.ObservedAt
 				st.ResetAt = time.Time{}
+				// Usage can come back early (a redeemed reset), so a fresh reading ends the wait.
+				if st.LimitProvider == "codex" && q.WeeklyPercent < 100 {
+					st.LimitUntil = time.Time{}
+				}
 				for _, window := range q.Windows {
 					if window.Bucket == "codex" && window.WindowDurationMins == 10080 && window.UsedPercent == q.WeeklyPercent && window.ResetsAt > 0 {
 						st.ResetAt = time.Unix(window.ResetsAt, 0)

@@ -6,6 +6,7 @@ package main
 // own copy, by decompdecomp's judge running in a bubblewrap sandbox.
 
 import (
+	"bytes"
 	"context"
 	_ "embed"
 	"encoding/json"
@@ -70,7 +71,6 @@ func ddEnv() []string {
 }
 func ddHelperPath(id string) string { return filepath.Join(scDir(id), "dq_dd.py") }
 func ddHome(id string) string       { return filepath.Join(projDir(id), "home") }
-func ddWork(id string) string       { return filepath.Join(projDir(id), "work") }
 func ddStatePath(id string) string  { return filepath.Join(projDir(id), "decompdecomp-state.json") }
 
 type ddState struct {
@@ -114,7 +114,11 @@ func ddTools(ctx context.Context, p Project) error {
 	if err := os.MkdirAll(scDir(p.ID), 0755); err != nil {
 		return err
 	}
-	return os.WriteFile(ddHelperPath(p.ID), ddHelper, 0600)
+	// Left alone when current: parallel workers may be starting it right now.
+	if got, err := os.ReadFile(ddHelperPath(p.ID)); err == nil && bytes.Equal(got, ddHelper) {
+		return nil
+	}
+	return writeFileAtomic(ddHelperPath(p.ID), ddHelper)
 }
 
 // ddRun runs one helper command and decodes its result line.
@@ -348,54 +352,31 @@ func ddWorkOnce(ctx context.Context, p Project) error {
 		logf("open pull requests could not be read: %v", err)
 		skip = map[string]bool{}
 	}
-	stMu.Lock()
-	for _, pc := range st.Pieces {
-		if pc.Project == p.ID && (pc.Status == "ready" || pc.Status == "sent" || retryCoolingDown(pc, time.Now())) {
-			skip[pc.Function] = true
-		}
-	}
-	stMu.Unlock()
-	names := []string{}
-	for n := range skip {
-		names = append(names, n)
-	}
-	b, _ := json.Marshal(names)
-	skipFile := filepath.Join(scDir(p.ID), "skip.json")
-	if err := os.WriteFile(skipFile, b, 0600); err != nil {
-		return err
-	}
-	work := ddWork(p.ID)
-	if err := os.RemoveAll(work); err != nil {
-		return err
-	}
-	var t struct {
-		Name string `json:"name"`
-		Size int    `json:"size"`
-		Unit string `json:"unit"` // the overlay or program part the function is in
-	}
-	if err := ddRun(ctx, p, &t, "pick", "--home", ddHome(p.ID), "--slug", s.Slug, "--work", work, "--skip", skipFile); err != nil {
-		return err
-	}
-	if t.Name == "" {
-		setLive("waiting", "No open pieces right now for "+p.Game)
-		select {
-		case <-ctx.Done():
-		case <-time.After(10 * time.Minute):
-		}
-		return nil
-	}
-	if !ddName.MatchString(t.Name) || strings.Contains(t.Name, "..") {
-		return fmt.Errorf("the project has a function with an unsafe name")
-	}
-	return ddAttempt(ctx, p, s, t.Name, t.Size, t.Unit)
+	return ddPool(ctx, p, s, skip)
 }
 
-func ddCheckScript(p Project, slug, name string) (string, error) {
-	args := []string{ddPython(), "-I", ddHelperPath(p.ID), "try", "--home", ddHome(p.ID), "--slug", slug, "--name", name, "--source", "attempt.c"}
-	a, _ := json.Marshal(args)
-	data, _ := json.Marshal(filepath.Join(ddRoot(), "data"))
-	script := fmt.Sprintf("# DecompQuest check: compiles attempt.c and compares it with the game.\nimport os, subprocess, sys\nos.environ.update(XDG_DATA_HOME=%s, PYTHONDONTWRITEBYTECODE=\"1\")\nsys.exit(subprocess.call(%s))\n", data, a)
-	path := filepath.Join(scDir(p.ID), "check.py")
+// ddCheckScript is all the AI may run: it asks the app to compile attempt.c and prints the answer.
+func ddCheckScript(p Project, slot int) (string, error) {
+	script := `# DecompQuest check: compiles attempt.c and compares it with the game.
+import os, sys, time
+folder = os.path.join(os.getcwd(), ".check")
+token = str(time.time_ns())
+with open(os.path.join(folder, "new"), "w") as f:
+    f.write(token)
+os.replace(os.path.join(folder, "new"), os.path.join(folder, "request"))
+for _ in range(1200):
+    time.sleep(0.25)
+    try:
+        with open(os.path.join(folder, "response")) as f:
+            text = f.read()
+    except OSError:
+        continue
+    if text.startswith(token + "\n"):
+        print(text.split("\n", 1)[1])
+        sys.exit(0)
+sys.exit("the check did not answer")
+`
+	path := filepath.Join(scDir(p.ID), fmt.Sprintf("check-%d.py", slot))
 	return path, os.WriteFile(path, []byte(script), 0600)
 }
 
@@ -422,9 +403,18 @@ this function does in the game for a non-programmer (max 9 words).
 `, p.Game, p.Console, p.Version, name, check)
 }
 
+// readSmall returns a short ordinary file the AI wrote, never following a link.
+func readSmall(path string) ([]byte, error) {
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Size() > 400 {
+		return nil, fmt.Errorf("not a short ordinary file")
+	}
+	return os.ReadFile(path)
+}
+
 // ddSource reads the AI's file without following links out of its folder.
-func ddSource(p Project) ([]byte, error) {
-	path := filepath.Join(ddWork(p.ID), "attempt.c")
+func ddSource(work string) ([]byte, error) {
+	path := filepath.Join(work, "attempt.c")
 	info, err := os.Lstat(path)
 	if err != nil {
 		return nil, err
@@ -435,7 +425,8 @@ func ddSource(p Project) ([]byte, error) {
 	return os.ReadFile(path)
 }
 
-func ddAttempt(ctx context.Context, p Project, s ddState, name string, size int, segment string) error {
+func ddAttempt(ctx context.Context, p Project, s ddState, t ddTarget, slot int) error {
+	name, size, segment, work := t.Name, t.Size, t.Unit, ddWorkDir(p.ID, slot)
 	key := p.ID + "|" + name + "|" + name
 	piece := &Piece{ID: randCode(8), Project: p.ID, Unit: name, Source: "src/" + name + ".c", Function: name, Pretty: name,
 		Title: friendlyName(name), Emoji: "🧩", Size: size, Status: "working", Started: time.Now(), Updated: time.Now()}
@@ -459,7 +450,7 @@ func ddAttempt(ctx context.Context, p Project, s ddState, name string, size int,
 		}
 		live.PieceID, live.Log = piece.ID, nil
 	})
-	check, err := ddCheckScript(p, s.Slug, name)
+	check, err := ddCheckScript(p, slot)
 	if err != nil {
 		return err
 	}
@@ -473,9 +464,20 @@ func ddAttempt(ctx context.Context, p Project, s ddState, name string, size int,
 	model, why := chooseModel(c, size, piece.Attempts, used)
 	withState(func() { piece.Model, piece.ModelReason = model, why })
 	setLive("working", "AI is working on: "+piece.Title)
-	res := runAI(ctx, ddWork(p.ID), ddPrompt(p, name, check), check, model, c.Provider, func(ln string) { liveLog(summarizeEvent(ln)) })
+	serve, stopServing := context.WithCancel(ctx)
+	served := make(chan struct{})
+	go func() { defer close(served); ddServeChecks(serve, p, s.Slug, name, slot) }()
+	onLine := func(ln string) { liveLog(summarizeEvent(ln)) }
+	var res RunResult
+	if c.Provider == "codex" {
+		res = runCodexConfined(ctx, work, ddPrompt(p, name, check), model, scDir(p.ID), onLine)
+	} else {
+		res = runAI(ctx, work, ddPrompt(p, name, check), check, model, c.Provider, onLine)
+	}
+	stopServing()
+	<-served
 	noteUsage(c, piece, res)
-	if b, err := os.ReadFile(filepath.Join(ddWork(p.ID), "title.txt")); err == nil && len(b) < 400 {
+	if b, err := readSmall(filepath.Join(work, "title.txt")); err == nil {
 		parts := strings.SplitN(strings.TrimSpace(strings.Split(string(b), "\n")[0]), " ", 2)
 		if len(parts) == 2 && len(parts[0]) <= 8 && len(parts[1]) <= 90 {
 			withState(func() { piece.Emoji, piece.Title = parts[0], parts[1] })
@@ -493,23 +495,23 @@ func ddAttempt(ctx context.Context, p Project, s ddState, name string, size int,
 	if res.Err != nil {
 		withState(func() { st.Tried[key]--; piece.Attempts = st.Tried[key] })
 		finishPiece(piece, "tricky", piece.Match, "The AI session failed before verification. No work from this attempt was accepted.")
-		stopShift("The AI session failed. Paused to protect your usage. Check sign-in and model access in Settings, then press Start.")
-		return nil
+		// One failed session among many is normal; the pool stops after several in a row.
+		return fmt.Errorf("the AI session failed. Check sign-in and model access in Settings: %s", tail(res.Text, 200))
 	}
 
 	setLive("verifying", "Double-checking the AI's work")
-	source, err := ddSource(p)
+	source, err := ddSource(work)
 	if err != nil || len(strings.TrimSpace(string(source))) == 0 {
 		finishPiece(piece, "tricky", 0, "The AI didn't change anything")
 		if recordEmptySession(true) {
-			stopShift("Three sessions in a row returned no code. Paused to protect your usage.")
+			stopShift("Many sessions in a row returned no code. Paused to protect your usage.")
 		}
-		return ddRun(ctx, p, &struct{}{}, "give-up", "--home", ddHome(p.ID), "--slug", s.Slug, "--name", name)
+		return ddRun(ctx, p, &struct{}{}, "give-up", "--home", ddHome(p.ID), "--slug", s.Slug, "--name", name, "--agent", ddAgent(slot))
 	}
 	recordEmptySession(false)
 	// Judge a private copy, so nothing can change it between the check and the hand-in.
 	stage := filepath.Join(projDir(p.ID), "stage", name+".c")
-	_ = os.RemoveAll(filepath.Dir(stage))
+	_ = os.Remove(stage)
 	if err := os.MkdirAll(filepath.Dir(stage), 0755); err != nil {
 		return err
 	}
@@ -517,6 +519,7 @@ func ddAttempt(ctx context.Context, p Project, s ddState, name string, size int,
 		return err
 	}
 	target := []string{"--home", ddHome(p.ID), "--slug", s.Slug, "--name", name, "--source", stage}
+	agent := []string{"--agent", ddAgent(slot)}
 	var v struct {
 		Matched bool    `json:"matched"`
 		Percent float64 `json:"percent"`
@@ -531,7 +534,7 @@ func ddAttempt(ctx context.Context, p Project, s ddState, name string, size int,
 		ddTotals
 	}
 	if v.Percent > 0 { // keeps the closest attempt for next time, and marks a match as done
-		if err := ddRun(ctx, p, &rec, append([]string{"accept"}, target...)...); err != nil {
+		if err := ddRun(ctx, p, &rec, append(append([]string{"accept"}, target...), agent...)...); err != nil {
 			finishPiece(piece, "tricky", v.Percent, "The result could not be saved. Nothing was accepted.")
 			return err
 		}
@@ -541,7 +544,7 @@ func ddAttempt(ctx context.Context, p Project, s ddState, name string, size int,
 			withState(func() { piece.Improved, piece.BestMatch = true, v.Percent })
 		}
 		finishPiece(piece, "tricky", v.Percent, fmt.Sprintf("Got to %s; the AI tried and handed it back", pctText(v.Percent)))
-		return ddRun(ctx, p, &struct{}{}, "give-up", "--home", ddHome(p.ID), "--slug", s.Slug, "--name", name)
+		return ddRun(ctx, p, &struct{}{}, "give-up", "--home", ddHome(p.ID), "--slug", s.Slug, "--name", name, "--agent", ddAgent(slot))
 	}
 	ddRecordTotals(p, rec.ddTotals)
 	var dels []string
