@@ -172,6 +172,8 @@ class Test(unittest.TestCase):
         self.held("team/start", "b", held="", waiting="", how=job.START)  # the starting points stay as they are
         self.held("team/off", "c")
         self.state["projects"][-1]["supported"] = False
+        self.held("team/finished", "f")
+        self.state["projects"][-1]["finished"] = True
         self.held("team/known", "d")
         self.state["reviews"] = [{"repo": "team/known", "scripts": sha("d")}]
         self.go()

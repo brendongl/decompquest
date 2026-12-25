@@ -54,14 +54,14 @@ def branch_of(repo: str, scripts: str) -> str:
 
 
 def waiting(root: Path) -> list[dict[str, Any]]:
-    """Every project whose scripts wait for a person, oldest first."""
+    """Every project whose scripts wait for a person, oldest first. Nobody works on a finished game, so those do not ask."""
     found: dict[str, dict[str, Any]] = {}
     approved = {str(row["repo"]).lower(): row["scripts"] for row in load(root, REVIEWED)["projects"]}
     entries = {str(row["repo"]).lower(): row for row in load(root, "registry/projects.json")}
 
     def want(repo: str, scripts: str, entry: dict[str, Any] | None, before: str, start: bool) -> None:
         key = repo.lower()
-        if REPO.fullmatch(repo) and HASH.fullmatch(scripts or "") and approved.get(key) != scripts and entry and key not in found:
+        if REPO.fullmatch(repo) and HASH.fullmatch(scripts or "") and approved.get(key) != scripts and entry and not entry.get("finished") and key not in found:
             found[key] = {"repo": repo, "scripts": scripts, "version": str(entry.get("version", "")), "game": str(entry.get("game", "")),
                           "console": str(entry.get("console", "")), "percent": entry.get("progressPct"),
                           "before": before if COMMIT.fullmatch(before or "") else "", "start": start}

@@ -104,6 +104,15 @@ because their tools run on Windows with no extra layer (35 projects in the catal
 - **Public home:** decompquest.com; the report and counter service runs on the owner's server under it; a help Discord.
 - **Bot identity:** a GitHub App for the maintainer, and a separate account or App for problem reports.
 
+### Decisions (owner, 2026-12-25: "yes" to both open questions about submitted projects)
+- **Automatic listing:** the hourly job's pull request may merge without a person whenever the fixed rules in
+  `tools/ci/registry_merge.py`, taken from `main`, say it is safe: the change only stops or lowers something, or a second
+  separate run wrote the same files. One switch turns it off, every such merge says in public which rules it passed,
+  and anything doubtful waits for a person.
+- **Unusual build scripts:** the owner approves them, one request per project, by merging it. Closing it is a no. The
+  request gives facts found by fixed rules first and an AI's reading as advice after them. No automation may approve,
+  whatever labels or settings say. The starting points of 2026-12-25 stay as they are.
+
 ## What & why
 Formerly Spare Cycles. The owner approved the DecompQuest name and DQ Match concept 3 on
 2026-12-02. Roll out the visible name and artwork to GitHub, website, PWA, native downloads

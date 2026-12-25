@@ -63,7 +63,8 @@ The service decides nothing. `GET /v1/projects` lists names whose repository hol
 `internal/projcheck/decide.go` holds the rules in one place; the same input always gives the same answer.
 
 - `registry/submissions.json`: every submitted project, its state, the reason, and the approved commit.
-- `internal/projcheck/reviewed.json`: written by a person only. To approve a project's own build scripts, read them at the
+- `internal/projcheck/reviewed.json`: the approvals. The owner gives them by merging a review request, see "When build
+  scripts wait for the owner". To do it by hand instead, open a pull request the owner merges: to approve a project's own build scripts, read them at the
   commit you saw, then add `{"repo", "scripts", "by", "at", "note"}` with the `scripts` value from its submission. That
   approves these scripts, not later ones. Settings in `configure.py` may keep changing.
 - `internal/projcheck/buildcheck/known.json`: hashes of every published decomp-toolkit template version. After a new
@@ -93,30 +94,68 @@ unavailable until its scripts pass the template check or are reviewed.
 "Scripts" means every file that is not source code, a document or a setting, also tools the build never starts. That
 is on purpose: a build script can start any of them. The price is that a team that often edits its tools is held often.
 
-If the job's pull requests are not merged, pins stand still. People can go on working, but their pieces are then made
+If the job's pull requests are not merged (automatic merging off, or a person is needed), pins stand still. People can go on working, but their pieces are then made
 for older code, and files the team changed since are skipped.
 
 The N64 and PS2 projects (`internal/recipes`) and Champions of Norrath (`app/decompdecomp.go`) have no pin in this file.
 The first two are tied to one commit inside the app. The program that works on Norrath is tied to one commit too, and
 the project's repository is only read as data.
 
-### When the job's pull request could merge by itself
+### The listing merges by itself
 
-`tools/ci/registry_merge.py` answers this without network access. Either the change only stops things (a pause, a lower
-limit, a withdrawn agreement), or a second separate run wrote the same files. In both cases: only the job's five files
-changed; only submitted projects changed, except that any pin may move while its scripts are the same, reviewed or the
-template's, and no new starting point appears; both project lists are equal; people can only build a commit that is
-approved by the template check, by `reviewed.json` or by an unchanged earlier approval; every agreement links to the
-project's own `decompquest.json`; limits are in range; no id changed; at most 5 projects are new and 25 changed. The workflow
-writes the answer into its summary. Nothing uses it to merge yet.
+`.github/workflows/submissions.yml` runs every hour. Two separate machines read all projects, without any right to
+write. A third takes the files of the first, opens or refreshes the pull request `automation/submitted-projects`, starts its
+checks and runs `tools/ci/listing_merge.py`. That merges the pull request only if all of this is true:
 
-**Token.** Use a fine-grained token for this one repository with *Issues: read and write* and nothing else. The other
-calls (releases, comparing commits) read public data. Prefer a separate bot account.
+- The variable `AUTO_LISTING` is `on`, and the pull request has no label `no-auto-merge`.
+- The job itself opened it, it sits on the newest `main`, and exactly the job's five files changed.
+- `tools/ci/registry_merge.py` says it is safe. Either the change only stops things (a pause, a lower limit, a withdrawn
+  agreement), or the second machine wrote the same files. In both cases only submitted projects changed, except that
+  any pin may move while its scripts are the same, reviewed or the template's, and no new starting point appears; both project
+  lists are equal; people can only build a commit that is approved by the template check, by `reviewed.json` or by an
+  unchanged earlier approval; every agreement links to the project's own `decompquest.json`; limits are in range; no id
+  changed; at most 5 projects are new and 25 changed.
+- `Required PR checks` passed for exactly this commit.
+- All of the above still holds a moment before the merge, and the public comment with the passed rules is posted.
 
-**Before the first start**, create the label `user-report` in the repository. `no-auto-merge` and `bug` exist.
+Both scripts come from `main`, never from the pull request, whose files are only read. If anything is missing or
+doubtful, the pull request stays open and one comment on it says why. `human-review-required` marks those that need a
+person; the others are tried again an hour later. The comment on a merge has the format in `maintainer/README.md`,
+"Public record", with the event `listed`.
 
-**App.** Set the address at build time: `-ldflags "-X main.serviceURL=https://api.decompquest.com"`. The app accepts
-only HTTPS, or HTTP on this computer for tests.
+**To turn it off:** repository Settings > Secrets and variables > Actions > Variables, set `AUTO_LISTING` to anything but
+`on`, or delete it. Each run reads it again. The job then only says whether the rules would allow the merge. A run that
+has already started keeps the old value; put `no-auto-merge` on the pull request to stop that one too.
+
+### When build scripts wait for the owner
+
+A new project with scripts of its own, or a checked commit held because the scripts changed, needs a person. For each,
+the same workflow opens one pull request that adds one approval to `internal/projcheck/reviewed.json`
+(`tools/ci/review_requests.py`).
+
+- **Merging it is a yes, closing it is a no.** After a no, the same scripts are never asked about again; other scripts are
+  a new question. To take a no back, reopen the request. Waiting costs nothing: people keep building the last approved
+  version, or the project stays under "Coming later".
+- **Only the owner's own merge counts.** No job merges these. The listing job accepts only its five files, the maintainer
+  refuses any change of `reviewed.json` in every mode, and before each listing `check-approvals` asks GitHub who merged
+  the last changes of that file. If it was not the owner, the listing stops with an error.
+- **What it says:** what the project is, what changed, then facts found by fixed rules (`tools/ci/script_facts.py`):
+  addresses, programs, places outside the project's folder, ways to run hidden code, text aimed at a reader, unreadable
+  files, and finished programs in the repository. What is new since the approved version comes first. The rules find
+  the usual ways and can be got round by code written to hide, and the request says that too.
+- **The AI's reading** comes last and is marked as advice. It runs on the maintainer's computer
+  (`maintainer/script_reader.py`), because the signed-in AI account is there; a job in a public repository would need a paid
+  key as a secret. The AI has no tools, files or network and gets the scripts as marked data. Its answer can only
+  replace the text between two marks. Without an AI the request is complete anyway.
+- **At most five are open**, the longest waiting first. If a project's scripts change again, a new request takes the
+  old one's place. The approval names the commit that was read, so a yes helps although newer scripts already wait.
+- **Not asked about:** the starting points, finished games, projects marked as not workable, and holds that an approval
+  cannot lift (another checksum, folder, main branch, or settings that reach outside).
+
+**A note to the owner.** The request is assigned to the owner, so GitHub's own app can notify. For anything else, set
+`notify_command` in `~/.config/spare-cycles-maintainer/config.json`: one command, started without a shell, that gets
+the title and the link as its last two arguments. Off when not set. Each project sends at most one note a day.
+`max_script_reads_per_day` (10) limits the AI.
 
 ## A report is never the owner's own work
 

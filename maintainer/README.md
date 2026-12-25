@@ -49,6 +49,15 @@ Merged by the agent controller at commit `HEAD`.
 <!-- decompquest-record {"v":1,"event":"merged","pull":12,"head":"HEAD","base":"BASE","at":"TIME"} -->
 ```
 
+The hourly listing job is not this controller, but uses the same format for its own merges (`tools/ci/listing_merge.py`):
+
+```text
+Merged by the listing job at commit `HEAD`.
+<!-- decompquest-record {"v":1,"event":"listed","pull":12,"head":"HEAD","base":"BASE","at":"TIME","rules":["judge-from-main", ...]} -->
+```
+
+Its author is `github-actions[bot]`. It is written just before the merge, so it counts only once GitHub says "merged".
+
 Anyone can type a marker, so a reader must check all of these before counting one:
 
 - **Author:** GitHub's API says the comment was written by the account the controller signs in with. The name inside
@@ -64,6 +73,20 @@ reports an error, no merge is recorded, even if GitHub merged it. Nothing is add
 
 Reviewers can quote contributors, so each reason is cut to two sentences and shown as code, where GitHub makes no
 mentions or links. A reason that looks like it holds a local path, address, account name, prompt or secret is left out.
+
+## Build scripts that wait for the owner
+
+Pull requests from `review/…` branches ask the owner whether a project's build scripts may run on users' computers. The
+controller never reviews, labels, merges or closes them, and it refuses to merge any change of
+`internal/projcheck/reviewed.json`, also in full-auto mode. It does two things (`script_reader.py`):
+
+- An AI without tools reads the scripts and its advice goes between two marks in the request. Limit:
+  `max_script_reads_per_day`, 10 by default, apart from `max_agent_jobs_per_day`.
+- With `"notify_command": "~/bin/tell-me"` in the config, that command is started with the title and the link. Off by default.
+  It runs inside this service, where the home folder is read-only.
+
+While the controller uses the owner's login, GitHub shows a merge by either as the owner's. What keeps the controller from
+approving is its own rule and test, not GitHub. A login of its own (below) closes that gap.
 
 ## Install
 
