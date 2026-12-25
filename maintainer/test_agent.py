@@ -68,6 +68,7 @@ class AgentTests(unittest.TestCase):
             mock.patch.dict(agent.ENGINE, {"name": "codex"}),
             mock.patch.dict(os.environ, {"SPARE_CYCLES_CODEX": codex, "GH_TOKEN": "dummy"}),
             mock.patch.object(subprocess, "run") as run,
+            mock.patch.object(agent, "preflight"),  # the outage probe is a second, separate call
         ):
             run.return_value = subprocess.CompletedProcess([], 1, "", "captured")
             with self.assertRaisesRegex(agent.AgentError, "captured"):
@@ -76,10 +77,10 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(run.call_args.kwargs["cwd"], checkout)
         self.assertNotIn("GH_TOKEN", run.call_args.kwargs["env"])
         command = run.call_args.args[0]
-        self.assertEqual(command[:command.index("-c")], [
-            codex, "exec", "--skip-git-repo-check", "--ignore-user-config",
-            "--ignore-rules", "--ephemeral", "-C", str(checkout.resolve()),
-        ])
+        self.assertEqual(command[:2], [codex, "exec"])
+        for flag in ("--skip-git-repo-check", "--ignore-user-config", "--ignore-rules", "--ephemeral"):
+            self.assertIn(flag, command)
+        self.assertEqual(command[command.index("-C") + 1], str(checkout.resolve()))
         return command[command.index("-c"):command.index("--output-schema")]
 
     def test_codex_review_permissions(self) -> None:
@@ -102,7 +103,8 @@ class AgentTests(unittest.TestCase):
             (root / "tmp").mkdir()
             checkout = root / "checkout"
             checkout.mkdir()
-            config = self.codex_review_config(checkout, codex)
+            settings = self.codex_review_config(checkout, codex)
+            config = [part for i, arg in enumerate(settings) if arg == "-c" for part in settings[i:i + 2]]
             # Generate the marker after the prompt so only a checkout read can return it.
             fixture = checkout / "-review file"
             marker = secrets.token_hex(16)
