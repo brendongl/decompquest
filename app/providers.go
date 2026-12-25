@@ -33,12 +33,39 @@ type ProviderStatus struct {
 	Note      string `json:"note,omitempty"`
 }
 
-const aiSessionTimeout = 40 * time.Minute
+var (
+	aiSessionTimeout = 40 * time.Minute
+	probeTimeout     = 15 * time.Second
+)
+
+const statusTimeoutNote = "The sign-in check timed out. Your login hasn't changed. Press Check again to retry."
+
+// CommandContext can stop watching once the launcher exits, while Wait is
+// still copying output from its helpers. Keep the deadline through that copy.
+func waitProvider(ctx context.Context, cmd *exec.Cmd) error {
+	done := make(chan struct{})
+	stop := context.AfterFunc(ctx, func() {
+		defer close(done)
+		killTree(cmd)
+	})
+	err := cmd.Wait()
+	if !stop() {
+		<-done
+	}
+	afterWait(cmd)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if err == exec.ErrWaitDelay {
+		return context.DeadlineExceeded
+	}
+	return err
+}
 
 // Status and help commands run outside a shift. Like work sessions they get
 // EOF on stdin (exec.Cmd's nil default), and cancellation stops the whole tree.
 func providerProbe(ctx context.Context, combined bool, bin string, args ...string) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
 	defer cancel()
 	cmd := treeCmd(ctx, bin, args...)
 	var out strings.Builder
@@ -50,10 +77,9 @@ func providerProbe(ctx context.Context, combined bool, bin string, args ...strin
 		return "", err
 	}
 	afterStart(cmd)
-	err := cmd.Wait()
-	afterWait(cmd)
-	if ctx.Err() != nil {
-		return "", ctx.Err()
+	err := waitProvider(ctx, cmd)
+	if err == context.DeadlineExceeded || err == context.Canceled {
+		return "", err
 	}
 	return out.String(), err
 }
@@ -69,6 +95,10 @@ func claudeStatus() ProviderStatus {
 	}
 	out, err := providerProbe(context.Background(), false, b, "auth", "status", "--json")
 	st := ProviderStatus{Installed: true}
+	if err == context.DeadlineExceeded {
+		st.Note = statusTimeoutNote
+		return st
+	}
 	if err != nil && len(out) == 0 {
 		return st
 	}
@@ -161,7 +191,7 @@ func runClaude(ctx context.Context, dir, prompt, check, model string, onLine fun
 		args = append(args, "--model", model)
 	}
 	cmd := limitedCmd(ctx, dir, nil, claudeBin(), args...)
-	streamJSON(cmd, &r, onLine, func(m map[string]any) {
+	streamJSON(ctx, cmd, &r, onLine, func(m map[string]any) {
 		switch m["type"] {
 		case "rate_limit_event":
 			info, _ := m["rate_limit_info"].(map[string]any)
@@ -196,9 +226,6 @@ func runClaude(ctx context.Context, dir, prompt, check, model string, onLine fun
 			}
 		}
 	})
-	if ctx.Err() != nil {
-		r.Err = ctx.Err()
-	}
 	return r
 }
 
@@ -213,7 +240,10 @@ func codexStatus() ProviderStatus {
 	if b == "" {
 		return ProviderStatus{}
 	}
-	out, _ := providerProbe(context.Background(), true, b, "login", "status")
+	out, err := providerProbe(context.Background(), true, b, "login", "status")
+	if err == context.DeadlineExceeded {
+		return ProviderStatus{Installed: true, Note: statusTimeoutNote}
+	}
 	s := strings.TrimSpace(out)
 	return ProviderStatus{Installed: true, LoggedIn: strings.Contains(strings.ToLower(s), "logged in")}
 }
@@ -282,7 +312,7 @@ func streamCodex(ctx context.Context, dir string, args []string, onLine func(str
 	r := RunResult{WeeklyPct: -1}
 	started := time.Now()
 	cmd := limitedCmd(ctx, dir, nil, codexBin(), args...)
-	streamJSON(cmd, &r, onLine, func(m map[string]any) {
+	streamJSON(ctx, cmd, &r, onLine, func(m map[string]any) {
 		findRateLimits(m, &r)
 		if t, _ := m["type"].(string); t == "item.completed" {
 			if it, ok := m["item"].(map[string]any); ok && it["type"] == "agent_message" {
@@ -299,9 +329,6 @@ func streamCodex(ctx context.Context, dir string, args []string, onLine func(str
 			}
 		}
 	})
-	if ctx.Err() != nil {
-		r.Err = ctx.Err()
-	}
 	if r.WeeklyPct < 0 {
 		readCodexRollout(dir, &r, started)
 	}
@@ -428,7 +455,7 @@ func runOpencode(ctx context.Context, dir, prompt, check string, onLine func(str
 	b, _ := json.Marshal(conf)
 	env = append(env, "OPENCODE_CONFIG_CONTENT="+string(b))
 	cmd := limitedCmd(ctx, dir, env, opencodeBin(), "run", "--format", "json", "--model", model, "--dir", dir, prompt)
-	streamJSON(cmd, &r, onLine, func(m map[string]any) {
+	streamJSON(ctx, cmd, &r, onLine, func(m map[string]any) {
 		addCost(m, &r)
 		if t, _ := m["type"].(string); t == "text" {
 			if p, ok := m["part"].(map[string]any); ok {
@@ -457,7 +484,7 @@ func addCost(v any, r *RunResult) {
 // ---------------- shared ----------------
 
 // streamJSON runs cmd, feeds each stdout JSON line to handle, and records errors.
-func streamJSON(cmd *exec.Cmd, r *RunResult, onLine func(string), handle func(map[string]any)) {
+func streamJSON(ctx context.Context, cmd *exec.Cmd, r *RunResult, onLine func(string), handle func(map[string]any)) {
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		r.Err = err
@@ -484,10 +511,12 @@ func streamJSON(cmd *exec.Cmd, r *RunResult, onLine func(string), handle func(ma
 			}
 		}
 	}
-	err = cmd.Wait()
-	afterWait(cmd)
+	err = waitProvider(ctx, cmd)
 	if err != nil {
 		r.Err = fmt.Errorf("%v: %s", err, tail(errBuf.String(), 500))
+		if err == context.DeadlineExceeded || err == context.Canceled {
+			r.Err = err
+		}
 		if limitText.MatchString(errBuf.String()) {
 			r.LimitHit = true
 		}
@@ -642,14 +671,13 @@ func startLoginWithTimeout(provider string, timeout time.Duration) error {
 	go func() {
 		defer endUpdateActivity()
 		defer cancel()
-		err := cmd.Wait()
-		afterWait(cmd)
+		err := waitProvider(ctx, cmd)
 		pw.Close()
 		loginMu.Lock()
 		s.stdin = nil // Wait closes any unused code pipe.
 		s.Running = false
 		s.Done = err == nil
-		if ctx.Err() == context.DeadlineExceeded {
+		if err == context.DeadlineExceeded {
 			s.Done = false
 			s.Error = "Sign-in took too long and was stopped. No shift was started. Press Sign in and complete the steps in your browser."
 		} else if err != nil {

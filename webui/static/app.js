@@ -94,6 +94,7 @@ function provCard(id, name, plan, color, glyph) {
   let action;
   if (st.loggedIn) action = `<span class="pill ok">✓ Signed in${st.account && st.account.length < 40 ? ' as ' + esc(st.account) : ' as you'}</span>`;
   else if (ins.step && !ins.done && !ins.error) action = `<span class="pill warn">${esc(ins.step)}…</span>`;
+  else if (st.note) action = `<div class="err">${esc(st.note)}</div><button class="btn ghost sm" data-act="checkprovider">Check again</button>`;
   else if (lg.provider === id && lg.running) action = `<span class="pill warn">Finish signing in in your browser…</span>`;
   else if (!st.installed) action = `<button class="btn ghost sm" data-act="install" data-p="${id}">Install &amp; sign in</button>`;
   else action = `<button class="btn ghost sm" data-act="login" data-p="${id}">Sign in</button>`;
@@ -609,6 +610,7 @@ document.addEventListener('click', async e => {
       case 'pickprov': if (S.config.provider !== el.dataset.p) await setCfg({ provider: el.dataset.p }); if (el.dataset.p === 'api') api('api/provider/install', { provider: 'opencode' }); break;
       case 'install': e.stopPropagation(); await setCfg({ provider: el.dataset.p }); await api('api/provider/install', { provider: el.dataset.p }); pollProvider(true); break;
       case 'login': e.stopPropagation(); await setCfg({ provider: el.dataset.p }); await api('api/provider/login', { provider: el.dataset.p }); pollProvider(false); break;
+      case 'checkprovider': await loadStepData(); break;
       case 'sendcode': await api('api/provider/code', { code: $('#code').value }); break;
       case 'pickfolder': { const r = await api('api/folder/pick', {}); if (r.path) await setCfg({ workDir: r.path }); W.hw = await api('api/hardware'); render(); break; }
       case 'timer': await setCfg({ shiftHours: +el.dataset.h }); break;
@@ -666,11 +668,11 @@ function pollProvider(install) {
   const t = setInterval(async () => {
     W.provider = await api('api/provider').catch(() => W.provider);
     const p = S.config.provider, st = (W.provider || {})[p] || {}, ins = ((W.provider || {}).install || {})[p] || {};
-    if (install && ins.done && !st.loggedIn && !(W.provider.login || {}).running && !W._loginStarted) {
+    if (install && ins.done && !st.loggedIn && !st.note && !(W.provider.login || {}).running && !W._loginStarted) {
       W._loginStarted = true; api('api/provider/login', { provider: p }).catch(() => { });
     }
     render();
-    if (st.loggedIn || ins.error || ++n > 400) { clearInterval(t); W._loginStarted = false; }
+    if (st.loggedIn || st.note || ins.error || ++n > 400) { clearInterval(t); W._loginStarted = false; }
   }, 1500);
 }
 function pollGitHub() {

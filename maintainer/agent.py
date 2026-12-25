@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import ctypes
 import json
 import os
 import shutil
 import signal
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -99,6 +101,54 @@ def _cli_package(real: Path) -> str:
 
 
 def _run_cli(command: list[str], checkout: Path, timeout: int, prompt: str | None = None) -> subprocess.CompletedProcess:
+    # A fresh supervisor owns only this invocation's children. Never adopt or
+    # signal the controller's other processes, even when sessions overlap.
+    try:
+        supervisor = subprocess.run(
+            [sys.executable, "-I", "-S", str(Path(__file__).resolve()), "--supervise"],
+            cwd=checkout, env=_safe_env(), text=True, input=json.dumps([command, timeout, prompt]),
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout + 5,
+        )
+    except subprocess.TimeoutExpired:
+        raise AgentError("confined agent supervisor timed out during cleanup") from None
+    if supervisor.returncode:
+        raise AgentError("cannot supervise confined agent descendants")
+    result = json.loads(supervisor.stdout)
+    if "error" in result:
+        raise AgentError(result["error"])
+    return subprocess.CompletedProcess(command, **result)
+
+
+def _supervise() -> None:
+    # Linux reparents orphans to the nearest subreaper, even after setsid().
+    children = Path("/proc/thread-self/children")
+    PR_SET_CHILD_SUBREAPER = 36
+    if ctypes.CDLL(None).prctl(PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0) != 0 or children.read_text().strip():
+        raise AgentError("cannot supervise confined agent descendants")
+    command, timeout, prompt = json.load(sys.stdin)
+    try:
+        result = _communicate(command, Path.cwd(), timeout, prompt)
+        response = dict(returncode=result.returncode, stdout=result.stdout, stderr=result.stderr)
+    except AgentError as error:
+        response = {"error": str(error)}
+    finally:
+        # The launcher is reaped. Killing each generation exposes any further
+        # descendants for adoption. Unreaped child PIDs cannot be recycled.
+        while True:
+            pids = children.read_text().split()
+            for pid in pids:
+                try:
+                    os.kill(int(pid), signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+            try:
+                os.waitpid(-1, 0 if pids else os.WNOHANG)
+            except ChildProcessError:
+                break
+    json.dump(response, sys.stdout)
+
+
+def _communicate(command: list[str], checkout: Path, timeout: int, prompt: str | None = None) -> subprocess.CompletedProcess:
     # Only Codex reads a prompt from stdin. communicate closes that pipe after writing it.
     with subprocess.Popen(
         command, cwd=checkout, env=_safe_env(), text=True, start_new_session=True,
@@ -282,3 +332,7 @@ Untrusted repair context begins:
 Untrusted repair context ends.
 """
     return run_agent(checkout, prompt, BUILD_SCHEMA, editing=True)
+
+
+if __name__ == "__main__" and sys.argv[1:] == ["--supervise"]:
+    _supervise()
