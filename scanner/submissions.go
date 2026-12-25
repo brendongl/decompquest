@@ -5,7 +5,7 @@ package main
 //	GITHUB_TOKEN=… go run ./scanner -submissions https://api.decompquest.com/v1/projects
 //
 // It takes nothing but repository names from the service. Everything else is read again from the repositories, and
-// projcheck.Decide applies fixed rules. It rewrites registry/{submissions,projects,launch}.json and
+// projcheck.Decide applies fixed rules. It rewrites registry/{submissions,pins,projects,launch}.json and
 // app/projects.json. The workflow opens a pull request with the result; tools/ci/registry_merge.py says whether
 // that pull request could merge by itself.
 
@@ -122,6 +122,7 @@ type lister struct {
 	gh     *projcheck.GitHub
 	python string
 	root   string // of our own repository
+	start  bool   // take today's scripts as they are for projects without a pin
 }
 
 // run judges every submitted project again and writes the registry files.
@@ -130,7 +131,8 @@ func (l lister) run(ctx context.Context, names []string) error {
 	var subs submissionsFile
 	var reviews reviewsFile
 	var projects []Project
-	for path, v := range map[string]any{"registry/submissions.json": &subs, "internal/projcheck/reviewed.json": &reviews, "registry/projects.json": &projects} {
+	var pins pinsFile
+	for path, v := range map[string]any{"registry/pins.json": &pins, "registry/submissions.json": &subs, "internal/projcheck/reviewed.json": &reviews, "registry/projects.json": &projects} {
 		if err := readData(at(path), v); err != nil {
 			return err
 		}
@@ -139,10 +141,12 @@ func (l lister) run(ctx context.Context, names []string) error {
 	if err != nil {
 		return err
 	}
-	if subs.Schema != 1 || reviews.Schema != 1 {
+	if subs.Schema != 1 || pins.Schema != 1 || reviews.Schema != 1 {
 		return errors.New("unknown registry version")
 	}
 
+	was := append([]Project(nil), projects...)
+	l.advance(ctx, &pins, reviews.Projects, projects)
 	seen := map[string]bool{}
 	for _, s := range subs.Projects {
 		seen[strings.ToLower(s.Repo)], seen[strings.ToLower(s.Was)] = true, true
@@ -162,7 +166,7 @@ func (l lister) run(ctx context.Context, names []string) error {
 			out = append(out, subs.Projects[i:]...)
 			break
 		}
-		next, err := l.judge(ctx, s, reviews.Projects, projects)
+		next, err := l.judge(ctx, s, reviews.Projects, projects, pins)
 		var limit *projcheck.LimitError
 		if errors.As(err, &limit) { // keep the last decision for everything not reached
 			log.Printf("GitHub's limit is used up, %d projects wait for the next run", len(subs.Projects)-i)
@@ -193,8 +197,7 @@ func (l lister) run(ctx context.Context, names []string) error {
 		kept = append(kept, s)
 	}
 	subs.Projects = kept
-	was := append([]Project(nil), projects...)
-	projects = overlay(projects, subs.Projects)
+	projects = overlay(projects, subs.Projects, pins)
 	if launch, err = launchRows(launch, subs.Projects); err != nil {
 		return err
 	}
@@ -204,7 +207,7 @@ func (l lister) run(ctx context.Context, names []string) error {
 			return err
 		}
 	}
-	for path, b := range map[string][]byte{"registry/submissions.json": encode(subs), "registry/projects.json": list, "app/projects.json": list, "registry/launch.json": launch} {
+	for path, b := range map[string][]byte{"registry/pins.json": encode(pins), "registry/submissions.json": encode(subs), "registry/projects.json": list, "app/projects.json": list, "registry/launch.json": launch} {
 		if err := os.WriteFile(at(path), b, 0o644); err != nil {
 			return err
 		}
@@ -212,7 +215,7 @@ func (l lister) run(ctx context.Context, names []string) error {
 	return nil
 }
 
-func (l lister) judge(ctx context.Context, s submission, reviews []review, projects []Project) (submission, error) {
+func (l lister) judge(ctx context.Context, s submission, reviews []review, projects []Project, pins pinsFile) (submission, error) {
 	f, err := l.gh.Inspect(s.Repo, "")
 	if errors.Is(err, projcheck.ErrNotFound) {
 		s.Verdict = projcheck.Verdict{State: projcheck.Gone, Reason: "The repository is gone or private."}
@@ -223,20 +226,18 @@ func (l lister) judge(ctx context.Context, s submission, reviews []review, proje
 		return s, err
 	}
 	old := projcheck.Known{RepoID: s.RepoID, Approval: s.Approval}
-	for _, r := range reviews {
-		if strings.EqualFold(r.Repo, f.Repo) {
-			old.Reviewed = r.Scripts
+	old.Reviewed = reviewed(reviews, f.Repo)
+	if p := pins.find(f.Repo); p != nil && p.RepoID == f.RepoID {
+		old.Config = p.Config
+		if old.Approval == nil { // it worked here before it was submitted
+			old.Approval = &projcheck.Approval{Commit: p.Commit, Scripts: p.Scripts, How: p.How}
 		}
 	}
 	var entry *Project
 	for i := range projects {
 		if strings.EqualFold(projects[i].Repo, f.Repo) || strings.EqualFold(projects[i].Repo, s.Repo) {
 			entry = &projects[i]
-			old.Catalogue = s.State == "" && entry.Supported
 		}
-	}
-	if s.State != "" && s.State != projcheck.Listed && s.Approval == nil && entry != nil && entry.Supported && entry.Pin == "" {
-		old.Catalogue = true // still the entry from our own search: submitting must not change that
 	}
 	check, config := projcheck.ScriptCheck{}, ""
 	if f.Team != nil {
@@ -295,7 +296,7 @@ func entryFor(f *projcheck.Facts, v projcheck.Verdict, entry *Project) *Project 
 }
 
 // overlay puts submitted projects into the catalogue. The weekly search uses it too, so it cannot undo them.
-func overlay(projects []Project, subs []submission) []Project {
+func overlay(projects []Project, subs []submission, pins pinsFile) []Project {
 	used := map[string]bool{}
 	for _, p := range projects {
 		used[p.ID] = true
@@ -309,8 +310,14 @@ func overlay(projects []Project, subs []submission) []Project {
 			}
 		}
 		if s.Project == nil {
-			// Only an entry this job made is taken away. What our own search found stays a search result.
-			if at >= 0 && (projects[at].Pin != "" || projects[at].Review != "") {
+			if at < 0 {
+				continue
+			}
+			// An entry this job made is taken away, and so is a project that said no. What our own search found goes
+			// back to being a search result.
+			e := projects[at]
+			ours := e.Review != "" || e.Pin != "" && pins.find(e.Repo) == nil
+			if ours || s.State == projcheck.Refused && !e.Finished {
 				projects = append(projects[:at:at], projects[at+1:]...)
 			}
 			continue
@@ -431,7 +438,7 @@ func launchRows(file []byte, subs []submission) ([]byte, error) {
 }
 
 // submittedOverlay is for the weekly search.
-func submittedOverlay(projects []Project, path string) ([]Project, error) {
+func submittedOverlay(projects []Project, path string, pins pinsFile) ([]Project, error) {
 	var subs submissionsFile
 	if err := readData(path, &subs); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -440,5 +447,5 @@ func submittedOverlay(projects []Project, path string) ([]Project, error) {
 		return nil, err
 	}
 	sort.SliceStable(subs.Projects, func(i, j int) bool { return subs.Projects[i].RepoID < subs.Projects[j].RepoID })
-	return overlay(projects, subs.Projects), nil
+	return overlay(projects, subs.Projects, pins), nil
 }

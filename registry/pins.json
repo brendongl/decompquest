@@ -1,0 +1,5 @@
+{
+  "schema": 1,
+  "note": "One checked commit per project, written by the hourly job (docs/service.md). How \"starting point, not read by a person\" means exactly that: the scripts of the first day were taken as they were, and are only guarded against changing unnoticed.",
+  "projects": []
+}

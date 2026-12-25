@@ -801,6 +801,7 @@ func main() {
 	verbose := flag.Bool("v", false, "log why each repo was skipped")
 	allowPartial := flag.Bool("allow-partial", false, "write the list even if some repos could not be read")
 	submitted := flag.String("submissions", "", "only refresh submitted projects; an https address or a file with their names")
+	start := flag.Bool("starting-points", false, "with -submissions, once: also pin projects whose scripts nobody checked, as they are today")
 	python := flag.String("python", "python3", "Python for the build-script check")
 	flag.Parse()
 
@@ -809,7 +810,7 @@ func main() {
 		if err != nil { // projects already listed are still read again: a pause must not wait for our server
 			log.Printf("no new names: %v", err)
 		}
-		l := lister{gh: projcheck.NewGitHub(os.Getenv("GITHUB_TOKEN")), python: *python, root: "."}
+		l := lister{start: *start, gh: projcheck.NewGitHub(os.Getenv("GITHUB_TOKEN")), python: *python, root: "."}
 		if err := l.run(context.Background(), names); err != nil {
 			log.Fatal(err)
 		}
@@ -945,7 +946,11 @@ func main() {
 	for i := range ps {
 		ps[i].ID = makeID(ps[i].Repo, used)
 	}
-	ps, err := submittedOverlay(ps, filepath.Join(filepath.Dir(*out), "submissions.json"))
+	pins, err := pinnedOverlay(ps, *out, filepath.Join(filepath.Dir(*out), "pins.json"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	ps, err = submittedOverlay(ps, filepath.Join(filepath.Dir(*out), "submissions.json"), pins)
 	if err != nil {
 		log.Fatal(err)
 	}

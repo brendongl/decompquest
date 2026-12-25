@@ -25,11 +25,20 @@ const (
 	Gone      = "gone"
 )
 
+// How an approval came about.
+const (
+	ByTemplate = "template" // everything that runs is the public template, unchanged
+	ByReview   = "review"   // a person read the scripts, see reviewed.json
+	// ByStart: the scripts of the day pinning began, taken as they were. Nobody has read them. It only means that
+	// they cannot change unnoticed from here on.
+	ByStart = "starting point, not read by a person"
+)
+
 // Approval is what a project's build scripts were when they were let through.
 type Approval struct {
 	Commit  string `json:"commit"`
 	Scripts string `json:"scripts"` // Verdict.Scripts at that commit
-	How     string `json:"how"`     // "template", "review" or "catalogue" (worked in DecompQuest before it was submitted)
+	How     string `json:"how"`     // ByTemplate, ByReview or ByStart
 }
 
 type Verdict struct {
@@ -44,10 +53,10 @@ type Verdict struct {
 
 // Known is what we already decided about a project.
 type Known struct {
-	RepoID    int64
-	Approval  *Approval
-	Reviewed  string // Verdict.Scripts a person approved
-	Catalogue bool   // already worked in DecompQuest before this submission
+	RepoID   int64
+	Approval *Approval
+	Reviewed string // Verdict.Scripts a person approved
+	Config   string // a remark about the settings files that was there from the start (see ByStart)
 }
 
 // ScriptCheck is the answer of buildcheck.py.
@@ -87,19 +96,50 @@ func ScriptsHash(look Look, check ScriptCheck) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func some(list []string) []string {
+// Some shortens a list for people.
+func Some(list []string) []string {
 	if len(list) > 5 {
 		return append(append([]string{}, list[:5]...), "and more")
 	}
 	return list
 }
 
+// Approve says on what grounds the build scripts of f may run on people's computers. how is empty when there are
+// none, and why then lists what a person should look at.
+func Approve(f *Facts, check ScriptCheck, config string, old Known) (how string, why []string, scripts string) {
+	scripts = ScriptsHash(f.Look, check)
+	for _, p := range f.Look.Changed {
+		why = append(why, p+" differs from the public template.")
+	}
+	why = append(why, f.Look.Strange...)
+	if _, own := f.Files.find("tools/gate.py"); own {
+		why = append(why, "tools/gate.py is a check of your own, which DecompQuest does not run yet.")
+	}
+	for _, p := range check.Problems {
+		why = append(why, "configure.py, "+p+".")
+	}
+	if config != "" {
+		why = append(why, config)
+	}
+	switch {
+	case len(why) == 0 && check.OK:
+		how = ByTemplate
+	case config != "" && (config != old.Config || old.Approval == nil): // no review of the scripts covers this
+	case old.Reviewed != "" && old.Reviewed == scripts:
+		how = ByReview
+	case old.Approval != nil && old.Approval.Scripts == scripts:
+		how = old.Approval.How
+	}
+	return how, why, scripts
+}
+
 // Decide applies the rules in a fixed order. It reads nothing and asks nobody, so the same input always gives the
 // same answer. config is GitHub.ConfigProblem's answer.
 func Decide(f *Facts, check ScriptCheck, config string, old Known) Verdict {
-	v := Verdict{Scripts: ScriptsHash(f.Look, check)}
+	how, why, scripts := Approve(f, check, config, old)
+	v := Verdict{Scripts: scripts}
 	stop := func(state, reason string, details ...string) Verdict {
-		v.State, v.Reason, v.Details = state, reason, some(details)
+		v.State, v.Reason, v.Details = state, reason, Some(details)
 		return v
 	}
 	switch {
@@ -135,32 +175,6 @@ func Decide(f *Facts, check ScriptCheck, config string, old Known) Verdict {
 		return stop(Checking, "The team wants each file claimed in an issue first. DecompQuest cannot do that yet.")
 	case f.Team.ExtraCheck != "":
 		return stop(Checking, "The team asks for an extra check. DecompQuest never runs a command it was sent, so a person has to add it first.")
-	}
-	var why []string
-	for _, p := range f.Look.Changed {
-		why = append(why, p+" differs from the public template.")
-	}
-	why = append(why, f.Look.Strange...)
-	if _, own := f.Files.find("tools/gate.py"); own {
-		why = append(why, "tools/gate.py is a check of your own, which DecompQuest does not run yet.")
-	}
-	for _, p := range check.Problems {
-		why = append(why, "configure.py, "+p+".")
-	}
-	if config != "" {
-		why = append(why, config)
-	}
-	how := ""
-	switch {
-	case len(why) == 0 && check.OK:
-		how = "template"
-	case config != "": // neither a review nor an earlier approval covers this
-	case old.Reviewed != "" && old.Reviewed == v.Scripts:
-		how = "review"
-	case old.Approval != nil && old.Approval.Scripts == v.Scripts:
-		how = old.Approval.How
-	case old.Approval == nil && old.Catalogue:
-		how = "catalogue"
 	}
 	if how != "" {
 		v.Approval = &Approval{Commit: f.Commit, Scripts: v.Scripts, How: how}
