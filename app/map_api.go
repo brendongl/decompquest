@@ -9,7 +9,7 @@ import (
 )
 
 // mapSite is the address printed on share cards. Change it here when the project gets its own domain.
-const mapSite = "brendongl.github.io/decompquest"
+const mapSite = "decompquest.com"
 
 // maxMapsPerRequest bounds one status poll; nobody has more games on one screen.
 const maxMapsPerRequest = 24

@@ -20,8 +20,8 @@ because their tools run on Windows with no extra layer (35 projects in the catal
    automatically on a hosted Windows test machine for every release (test fixture, no retail game) and
    once by hand on a real PC with a real game. Claude and ChatGPT sign-in both work on Windows, or the one
    that does not is hidden there with an honest note.
-2. **No scary download.** Done when: the Windows file is code-signed, the website shows exactly what the
-   user will see on first open, and that is re-checked with a fresh download before each post.
+2. **No surprise download.** Done when: the website shows exactly what the user will see on first open of the
+   unsigned Windows file, and that is re-checked with a fresh download before each post.
 3. **Try it in one minute.** Done when: the first screen offers "Try the demo". With no AI sign-in, no
    game file and no internet, a small original demo game has its pieces compiled and byte-checked for real
    and turning green inside 60 seconds. The AI answers in the demo are recorded and labelled as recorded.
@@ -90,11 +90,12 @@ because their tools run on Windows with no extra layer (35 projects in the catal
 ### Decisions (owner, 2026-12-25: "yes for everything you recommend")
 - **Where work lands:** projects whose maintainer agrees, plus DecompQuest community forks for 2 or 3 launch games.
   Four Swords Adventures is asked first. The owner's own Champions of Norrath work also waits for a yes there.
-- **Windows:** a free Microsoft Store version is the main download, if packaging passes its tests. The plain file is
-  the fallback, with an honest "what you will see" guide.
+- **Windows:** the plain `.exe` download is the only one. No Microsoft Store and no paid certificate at launch, so the
+  website shows honestly what Windows says on first open.
 - **AI plans:** wording says the app runs the official tool, signed in by the user. API keys stand beside plans. The
-  owner asks Anthropic in writing. Moving ChatGPT to OpenAI's official plan-usage route is a later update.
-- **Public home:** own domain; the report and counter service runs on the owner's server under it; a help Discord.
+  terms, the FAQ and the first-shift notice say plainly that using a Claude plan this way is a grey area and may or may
+  not be allowed. The owner chose not to ask Anthropic first. Moving ChatGPT to OpenAI's plan-usage route comes later.
+- **Public home:** decompquest.com; the report and counter service runs on the owner's server under it; a help Discord.
 - **Bot identity:** a GitHub App for the maintainer, and a separate account or App for problem reports.
 
 ## What & why

@@ -5,8 +5,8 @@
 
 # DecompQuest
 
-[Website](https://brendongl.github.io/decompquest/) · [Questions and answers](docs/FAQ.md) ·
-[How AI builds this app](https://brendongl.github.io/decompquest/how-its-built.html)
+[Website](https://decompquest.com/) · [Questions and answers](docs/FAQ.md) ·
+[How AI builds this app](https://decompquest.com/how-its-built.html)
 
 > **Preview beta:** Docker and Linux only. It verifies work and saves it locally, but cannot submit anything
 > to game projects yet. Windows test downloads are experimental, not supported releases. The hosted phone

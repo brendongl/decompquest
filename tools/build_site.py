@@ -81,7 +81,7 @@ def inline(text: str) -> str:
     text = esc(text, quote=False)
     text = re.sub(r"`([^`]+)`", r"<code>\1</code>", text)
     text = re.sub(r"\*\*([^*]+)\*\*", r"<strong>\1</strong>", text)
-    text = text.replace("https://brendongl.github.io/decompquest/", "")
+    text = text.replace("https://decompquest.com/", "")
     return re.sub(r"\[([^\]]+)\]\(([^)\s]+)\)", lambda found: f'<a href="{found.group(2)}">{found.group(1)}</a>', text)
 
 

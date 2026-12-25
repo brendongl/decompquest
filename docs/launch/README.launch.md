@@ -12,9 +12,9 @@ README.md, and refuses while a PLACEHOLDER is left. Links are written for the to
 of GameCube and Wii games, one small piece at a time. A piece counts only when it matches the original game exactly.
 
 [**Download**](https://github.com/brendongl/decompquest/releases/latest) ·
-[Website](https://brendongl.github.io/decompquest/) ·
+[Website](https://decompquest.com/) ·
 [Questions and answers](docs/FAQ.md) ·
-[How AI builds this app](https://brendongl.github.io/decompquest/how-its-built.html)
+[How AI builds this app](https://decompquest.com/how-its-built.html)
 
 <!-- PLACEHOLDER demo-recording: 30 to 60 second recording of the demo from the release build -->
 
@@ -73,7 +73,7 @@ to accept it.
 ## Built by AI agents, in public
 
 Agents write most of this app and review each other's work. Tests run on GitHub. A person signs and publishes every
-release. The [public record](https://brendongl.github.io/decompquest/how-its-built.html) lists every merged change,
+release. The [public record](https://decompquest.com/how-its-built.html) lists every merged change,
 including the ones held for a person and the ones where nobody recorded who did what.
 
 ## If you run a decompilation project

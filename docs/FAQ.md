@@ -134,7 +134,7 @@ review a change to the documents, or three a change to the code, and any one of 
 approve, the maintainer program merges it.
 
 A person keeps the keys: publishing a release, signing it, and every login. Changes to the safety rules themselves
-happen only when that person asks for them. See [the public record](https://brendongl.github.io/decompquest/how-its-built.html),
+happen only when that person asks for them. See [the public record](https://decompquest.com/how-its-built.html),
 including the parts that are not proven yet.
 
 ## Do the game projects want this?

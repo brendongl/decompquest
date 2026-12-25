@@ -18,7 +18,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 import build_record  # noqa: E402
 import build_site  # noqa: E402
 
-HOME = "https://brendongl.github.io/decompquest/"
+HOME = "https://decompquest.com/"
 SHA = "a" * 40
 VOID = {"area", "br", "col", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
 
