@@ -622,6 +622,7 @@ def main() -> int:
             controller = Controller(config, dry_run=args.dry_run)
             counted = json.dumps({key: controller.state.get(key, {}) for key in ("attempts", "repairs")})
             try:
+                agent.preflight()
                 controller.once()
             except agent.UsageLimit:
                 # Out of usage says nothing about the item: do not count the attempt against it.

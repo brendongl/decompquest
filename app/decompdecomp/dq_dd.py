@@ -17,6 +17,7 @@ import time
 from pathlib import Path
 
 from decompnet import consoles, toolchains
+from decompnet.network import NetworkError
 from decompnet.app.engine import RomNetwork
 from decompnet.rom.symbols import AUTO_NAME
 
@@ -294,6 +295,17 @@ def fragment(asm: str) -> bool:
     return (restores and not saves) or not leaves
 
 
+def claim_first(net, agent, slug, candidates):
+    """The first candidate nobody else holds: a worker killed mid-task keeps its claim for a few minutes."""
+    for row in candidates:
+        try:
+            return row, net.claim(agent, slug, row["name"])
+        except NetworkError as error:
+            if "is claimed by" not in str(error):
+                raise
+    return None, None
+
+
 def pick(args):
     net = open_network(Path(args.home))
     proj = project(net, args.slug)
@@ -305,15 +317,15 @@ def pick(args):
     # Small functions first, and among those of a similar size the closest saved attempt.
     rows = sorted(rows, key=lambda r: (r["abandons"] or 0, r["n_insns"] // 24,
                                        r["best_score"] if r["best_score"] is not None else 10**9, r["n_insns"]))
-    row = next((r for r in rows if r["name"] not in skip and not fragment(r["asm"])
-                and not misfiled(r["name"], r["unit"])), None)
-    if row is None:
-        emit({"name": ""})
-        return
+    candidates = [r for r in rows if r["name"] not in skip and not fragment(r["asm"])
+                  and not misfiled(r["name"], r["unit"])]
     agent, _ = net.local_agent(args.agent or AGENT)
     with net.store.tx() as db:  # each worker has one name, so an old claim is left over from an interrupted run
         db.execute("DELETE FROM claims WHERE agent_id=?", (agent.id,))
-    brief = net.claim(agent, args.slug, row["name"])
+    row, brief = claim_first(net, agent, args.slug, candidates)
+    if row is None:
+        emit({"name": ""})
+        return
     context = net._context(proj["id"], row["unit"])["header"]
     work = Path(args.work)
     work.mkdir(parents=True, exist_ok=True)

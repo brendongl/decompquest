@@ -52,6 +52,12 @@ def main() -> None:
         config.setdefault("engine", "codex")
     config_path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
     config_path.chmod(0o600)
+    # Codex builds its own sandbox for every worker, which the kernel refuses inside a service that already has
+    # a private filesystem view. Claude workers have no shell and keep the service-level limits.
+    hardening = "" if config.get("engine") == "codex" else (
+        f"PrivateTmp=yes\nProtectSystem=strict\nReadWritePaths={state_dir} -{home / '.claude'} -{home / '.codex'}\n"
+        "ProtectHome=read-only\n"
+    )
     service = f"""[Unit]
 Description=Spare Cycles bounded public maintainer
 After=network-online.target
@@ -65,11 +71,7 @@ Environment=SPARE_CYCLES_CODEX={Path(codex).resolve() if codex else 'codex'}
 Environment=PATH={os.environ.get('PATH', '/usr/local/bin:/usr/bin:/bin')}
 Nice=10
 NoNewPrivileges=yes
-PrivateTmp=yes
-ProtectSystem=strict
-ReadWritePaths={state_dir} -{home / '.claude'} -{home / '.codex'}
-ProtectHome=read-only
-LockPersonality=yes
+{hardening}LockPersonality=yes
 TimeoutStartSec=3h
 """
     timer = f"""[Unit]

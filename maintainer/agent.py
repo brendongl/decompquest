@@ -97,6 +97,17 @@ def _cli_package(real: Path) -> str:
     return str(next((parent for parent in real.parents if parent.name == "@openai"), real))
 
 
+def preflight() -> None:
+    """Fail the run, not the item, when Codex cannot build its sandbox here."""
+    if ENGINE["name"] != "codex":
+        return
+    codex = os.environ.get("SPARE_CYCLES_CODEX") or shutil.which("codex") or "codex"
+    completed = subprocess.run([codex, "sandbox", "-c", 'default_permissions=":read-only"', "--", "true"],
+                               text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=120)
+    if completed.returncode != 0:
+        raise AgentError("the Codex sandbox cannot start here: " + completed.stderr.strip()[-400:])
+
+
 def run_codex(checkout: Path, prompt: str, schema: dict[str, object], *, editing: bool, timeout: int = 2400) -> dict:
     """Codex in its own sandbox: reads the checkout (and Go's toolchain), writes only when editing, no network."""
     codex = os.environ.get("SPARE_CYCLES_CODEX") or shutil.which("codex") or "codex"
