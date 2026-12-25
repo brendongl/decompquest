@@ -74,10 +74,18 @@ def align_names(net, slug: str, manifest: dict):
     symbols.update({address: name for address, (name, _) in layout.items()})
     with net.store.tx() as db:
         for table, column in (("functions", "vram"), ("symbols", "address")):
-            rows = db.execute(f"SELECT rowid AS id, name, {column} AS address, size FROM {table} "
+            unit = "unit" if table == "functions" else "NULL AS unit"
+            rows = db.execute(f"SELECT rowid AS id, name, {column} AS address, size, {unit} FROM {table} "
                               "WHERE project_id=?", (pid,)).fetchall()
+
+            def other_part(row):  # an ovl_X_ name means overlay X's function, not one at the same address
+                target = layout.get(row["address"], ("",))[0]
+                return table == "functions" and target.startswith("ovl_") \
+                    and not target.startswith(f"{row['unit']}_")
+
             chosen = {}  # address -> the one row there that the project means
-            for row in sorted(rows, key=lambda r: (r["address"] in layout and r["size"] != layout[r["address"]][1],
+            for row in sorted(rows, key=lambda r: (other_part(r),
+                                                   r["address"] in layout and r["size"] != layout[r["address"]][1],
                                                    r["name"].startswith("ovl_"), r["id"])):
                 chosen.setdefault(row["address"], row["id"])
             want = {row["id"]: symbols[row["address"]] for row in rows
@@ -313,6 +321,10 @@ def judge(net, slug, name, source_path: Path) -> tuple[bool, float, str]:
 
     fn = net._function(name, slug)
     proj = project(net, slug)
+    if name.startswith("ovl_") and not name.startswith(f"{fn['unit']}_"):
+        # The project's ovl_ names are that overlay's functions. A match of other code at the same address
+        # would be filed under the wrong one.
+        return False, 0.0, f"{name} names an overlay function, but here it points at other code. Nothing to do."
     source = source_path.read_text(encoding="utf-8")
     context = net._context(proj["id"], fn["unit"])["header"]
     result = net._compile(proj, context, source, fn)

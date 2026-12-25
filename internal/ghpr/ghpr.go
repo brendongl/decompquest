@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -118,6 +119,15 @@ func (c *Client) Submit(s Submission) (Result, error) {
 	var tree []map[string]any
 	for path, content := range s.Files {
 		if content == nil {
+			// An earlier batch on this branch may have removed it already, and GitHub rejects the
+			// whole tree ("BadObjectState") when asked to delete a file that is not there.
+			err := c.do("GET", "repos/"+fork.FullName+"/contents/"+(&url.URL{Path: path}).EscapedPath()+"?ref="+parent, nil, nil)
+			if err != nil && strings.Contains(err.Error(), " 404 ") {
+				continue
+			}
+			if err != nil {
+				return Result{}, err
+			}
 			tree = append(tree, map[string]any{"path": path, "mode": "100644", "type": "blob", "sha": nil})
 			continue
 		}
