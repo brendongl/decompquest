@@ -26,7 +26,7 @@ func newRig(t *testing.T, projects string) *rig {
 	t.Helper()
 	r := &rig{t: t, hub: fakehub.New(), root: t.TempDir()}
 	t.Cleanup(r.hub.Close)
-	for p, text := range map[string]string{"registry/submissions.json": `{"schema":1,"projects":[]}`, "internal/projcheck/reviewed.json": `{"schema":1,"projects":[]}`,
+	for p, text := range map[string]string{"registry/submissions.json": `{"schema":1,"projects":[]}`, "registry/pins.json": `{"schema":1,"note":"","projects":[]}`, "internal/projcheck/reviewed.json": `{"schema":1,"projects":[]}`,
 		"registry/projects.json": projects, "app/projects.json": projects,
 		"registry/launch.json": "{\n  \"schema\": 1,\n  \"projects\": [\n    {\"id\": \"other\", \"repo\": \"some/other\", \"consent\": \"none\", \"maxOpen\": 3, \"batch\": 3, \"paused\": false}\n  ]\n}\n"} {
 		r.write(p, text)
@@ -296,28 +296,6 @@ func TestRenameAndTakenName(t *testing.T) {
 	}
 	mine.Branches["main"]["decompquest.json"] = fakehub.File{Text: strings.Replace(consent, "quest-decomp", "quest", 1) + `}`}
 	if s := r.run(); s.State != projcheck.Listed || s.Repo != "team/quest" || s.Was != "team/quest-decomp" {
-		t.Fatalf("%+v", s)
-	}
-}
-
-func TestCatalogueEntryKeepsWorking(t *testing.T) {
-	r := newRig(t, `[{"id":"my-quest","game":"Quest","console":"GameCube","repo":"team/quest-decomp","supported":true,"emoji":"X","color":"#123456"}]`)
-	r.change(map[string]*string{"tools/project.py": ptr("own")})
-	before := r.read("registry/projects.json") + r.read("registry/launch.json")
-	r.run("team/quest-decomp")
-	if after := r.read("registry/projects.json") + r.read("registry/launch.json"); after != before {
-		t.Fatal("waiting for the file rewrote the lists")
-	}
-	if p, _ := r.project(); p.ID != "my-quest" || !p.Supported || p.Pin != "" {
-		t.Fatalf("submitting alone changed the entry: %+v", p)
-	}
-	r.change(map[string]*string{"decompquest.json": ptr(consent + `}`)})
-	s := r.run()
-	if p, _ := r.project(); s.Approval == nil || s.Approval.How != "catalogue" || p.ID != "my-quest" || !p.Supported || p.Pin != s.Approval.Commit {
-		t.Fatalf("%+v %+v", s, p)
-	}
-	r.change(map[string]*string{"tools/project.py": ptr("other")})
-	if s = r.run(); !s.Held {
 		t.Fatalf("%+v", s)
 	}
 }

@@ -53,7 +53,7 @@ func reviewed(reviews []review, repo string) string {
 }
 
 // advance brings the pins up to date and writes them into the catalogue. A project it cannot read keeps its pin.
-func (l lister) advance(ctx context.Context, pins *pinsFile, reviews []review, projects []Project) {
+func (l lister) advance(ctx context.Context, pins *pinsFile, reviews []review, projects []Project, submitted map[string]bool) {
 	limited := false
 	for i := range projects {
 		p := &projects[i]
@@ -61,6 +61,9 @@ func (l lister) advance(ctx context.Context, pins *pinsFile, reviews []review, p
 			continue
 		}
 		row := pins.find(p.Repo)
+		if row == nil && submitted[strings.ToLower(p.Repo)] {
+			continue
+		}
 		if !limited && ctx.Err() == nil {
 			next, err := l.nextPin(ctx, row, p, reviewed(reviews, p.Repo))
 			var limit *projcheck.LimitError

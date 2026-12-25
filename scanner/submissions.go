@@ -146,7 +146,11 @@ func (l lister) run(ctx context.Context, names []string) error {
 	}
 
 	was := append([]Project(nil), projects...)
-	l.advance(ctx, &pins, reviews.Projects, projects)
+	ours := map[string]bool{} // entries this job made from a team's own file: judge keeps their commit
+	for _, s := range subs.Projects {
+		ours[strings.ToLower(s.Repo)] = s.Project != nil
+	}
+	l.advance(ctx, &pins, reviews.Projects, projects, ours)
 	seen := map[string]bool{}
 	for _, s := range subs.Projects {
 		seen[strings.ToLower(s.Repo)], seen[strings.ToLower(s.Was)] = true, true
