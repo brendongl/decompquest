@@ -512,6 +512,8 @@ a.square:hover { border-color: var(--ink); border-style: solid; }
 /* ---------- Add your project ---------- */
 
 .find { max-width: 47rem; margin-top: 3rem; }
+#rest > section { margin-top: 4.5rem; scroll-margin-top: 1.5rem; }
+.add-page .note { margin-top: .8rem; }
 .find label { display: block; margin-bottom: .6rem; font-size: 1.15rem; font-weight: 650; }
 .find-row { display: flex; gap: .7rem; }
 .find-row input { flex: 1; }
@@ -547,7 +549,7 @@ a.square:hover { border-color: var(--ink); border-style: solid; }
 .pair input { margin-top: auto; }
 .pair .why { margin-bottom: .7rem; }
 .choice { min-height: 2.9rem; padding: .45rem 0; display: flex; align-items: flex-start; gap: .75rem; cursor: pointer; }
-.choice input { flex: none; width: 1.2rem; height: 1.2rem; margin: .2rem 0 0; accent-color: var(--mint); }
+.choice input { flex: none; width: 1.2rem; height: 1.2rem; margin: .2rem 0 0; accent-color: var(--mint); color-scheme: dark; }
 fieldset .why + .choice { margin-top: .5rem; }
 .sub-field { margin: .4rem 0 0 1.95rem; }
 .confirm { margin-top: 2rem; font-weight: 600; }
