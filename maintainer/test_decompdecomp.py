@@ -126,7 +126,14 @@ class PickTests(unittest.TestCase):
         self.assertEqual([line for line in notes.splitlines() if line.startswith("- ")],
                          ["- From save", "- [Worker observation] Signed shift", "- [Worker observation] Shift"])
 
+    def test_imported_lesson_deduplicates_without_changing_its_spacing(self):
+        imported = "  Signed  shift "
+        self.db.execute("INSERT INTO knowledge(project_id, status, text) VALUES (1, 'accepted', ?)", (imported,))
+        dq_dd.record_lesson(self.net, 1, b"Signed shift")
+        self.assertEqual([row["text"] for row in self.db.execute("SELECT text FROM knowledge")], [imported])
+
     def test_lesson_limit_is_per_project_and_preserves_imported_notes(self):
+        self.assertEqual(dq_dd.LESSON_LIMIT, 64)
         self.db.execute("INSERT INTO knowledge(project_id, status, text) VALUES (1, 'accepted', 'From save')")
         for i in range(dq_dd.LESSON_LIMIT + 1):
             dq_dd.record_lesson(self.net, 1, f"Observation {i}".encode())

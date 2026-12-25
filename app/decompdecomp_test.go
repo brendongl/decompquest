@@ -1,10 +1,13 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"runtime"
 	"testing"
 )
@@ -44,6 +47,87 @@ func TestDecompdecompReplyKeysDoNotClash(t *testing.T) {
 	}
 	if !rec.Done || rec.Matched != 2 {
 		t.Fatalf("%+v", rec)
+	}
+}
+
+func TestDecompdecompForwardsOnlyMatchingSessionLesson(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("decompdecomp saves are Linux only")
+	}
+	const (
+		match = `{"matched":true,"percent":100}`
+		near  = `{"matched":false,"percent":95}`
+		miss  = `{"matched":false,"percent":50}`
+	)
+	lessonName := regexp.MustCompile(`\blesson(-[a-z0-9]+)?\.txt\b`)
+	for _, tc := range []struct {
+		name     string
+		verdicts []string
+		retry    string
+		want     string
+	}{
+		{"match", []string{match}, "", "first lesson"},
+		{"miss", []string{miss}, "", ""},
+		{"matching retry", []string{near, match}, "second lesson", "second lesson"},
+		{"matching retry without lesson", []string{near, match}, "", ""},
+		{"unsuccessful retry", []string{near, miss}, "second lesson", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			isolateShift(t)
+			cfg.Provider, cfg.ShiftActive = "codex", true
+			st.Tried = make(map[string]int)
+			p := Project{ID: "game"}
+			for _, dir := range []string{scDir(p.ID), ddWorkDir(p.ID, 0)} {
+				if err := os.MkdirAll(dir, 0700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			sessions, checks := 0, 0
+			codex := func(_ context.Context, work, prompt, _, effort, _ string, _ func(string)) RunResult {
+				sessions++
+				file := lessonName.FindString(prompt)
+				if file == "" {
+					t.Fatal("prompt omitted the lesson filename")
+				}
+				lesson := "first lesson"
+				if sessions == 2 {
+					lesson = tc.retry
+				}
+				if lesson != "" {
+					if err := os.WriteFile(filepath.Join(work, file), []byte(lesson), 0600); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if err := os.WriteFile(filepath.Join(work, "attempt.c"), []byte(effort), 0600); err != nil {
+					t.Fatal(err)
+				}
+				return RunResult{}
+			}
+			// Stop at the helper boundary, before saving a synthetic match.
+			accepted := errors.New("accept called")
+			helper := func(_ context.Context, _ Project, out any, input []byte, args ...string) error {
+				switch args[0] {
+				case "verify":
+					if checks >= len(tc.verdicts) || len(input) != 0 {
+						t.Fatalf("unexpected verification %d with input %q", checks+1, input)
+					}
+					checks++
+					return json.Unmarshal([]byte(tc.verdicts[checks-1]), out)
+				case "accept":
+					if string(input) != tc.want {
+						t.Fatalf("accept received %q, want %q", input, tc.want)
+					}
+					return accepted
+				default:
+					t.Fatalf("unexpected helper command %q", args[0])
+					return nil
+				}
+			}
+			err := ddAttemptWithRunners(context.Background(), p, ddState{}, ddTarget{Name: "first"}, 0, codex, helper)
+			if err != accepted || checks != len(tc.verdicts) || sessions != checks {
+				t.Fatalf("sessions=%d checks=%d err=%v", sessions, checks, err)
+			}
+		})
 	}
 }
 

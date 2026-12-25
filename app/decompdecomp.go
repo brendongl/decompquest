@@ -423,7 +423,13 @@ func ddSource(work string) ([]byte, error) {
 	return readOrdinary(filepath.Join(work, "attempt.c"), 200<<10)
 }
 
-func ddAttempt(ctx context.Context, p Project, s ddState, t ddTarget, slot int) (err error) {
+func ddAttempt(ctx context.Context, p Project, s ddState, t ddTarget, slot int) error {
+	return ddAttemptWithRunners(ctx, p, s, t, slot, runCodexConfined, ddRunWithInput)
+}
+
+func ddAttemptWithRunners(ctx context.Context, p Project, s ddState, t ddTarget, slot int,
+	codex func(context.Context, string, string, string, string, string, func(string)) RunResult,
+	helper func(context.Context, Project, any, []byte, ...string) error) error {
 	name, size, segment, work := t.Name, t.Size, t.Unit, ddWorkDir(p.ID, slot)
 	key := p.ID + "|" + name + "|" + name
 	piece := &Piece{ID: randCode(8), Project: p.ID, Unit: name, Source: "src/" + name + ".c", Function: name, Pretty: name,
@@ -473,17 +479,17 @@ func ddAttempt(ctx context.Context, p Project, s ddState, t ddTarget, slot int) 
 	serve, stopServing := context.WithCancel(ctx)
 	served := make(chan struct{})
 	go func() { defer close(served); ddServeChecks(serve, p, s.Slug, name, slot) }()
+	defer func() { stopServing(); <-served }()
 	onLine := func(ln string) { liveLog(summarizeEvent(ln)) }
 	lessonFile := "lesson.txt"
 	session := func(effort, note string) RunResult {
 		prompt := ddPrompt(p, name, check, lessonFile) + note
 		if c.Provider == "codex" {
-			return runCodexConfined(ctx, work, prompt, model, effort, scDir(p.ID), onLine)
+			return codex(ctx, work, prompt, model, effort, scDir(p.ID), onLine)
 		}
 		return runAI(ctx, work, prompt, check, model, c.Provider, onLine)
 	}
 	res := session("high", "")
-	defer func() { stopServing(); <-served }()
 	noteUsage(c, piece, res)
 	if b, err := readSmall(filepath.Join(work, "title.txt")); err == nil {
 		parts := strings.SplitN(strings.TrimSpace(strings.Split(string(b), "\n")[0]), " ", 2)
@@ -514,7 +520,7 @@ func ddAttempt(ctx context.Context, p Project, s ddState, t ddTarget, slot int) 
 		if recordEmptySession(true) {
 			stopShift("Many sessions in a row returned no code. Paused to protect your usage.")
 		}
-		return ddRun(ctx, p, &struct{}{}, "give-up", "--home", ddHome(p.ID), "--slug", s.Slug, "--name", name, "--agent", ddAgent(slot))
+		return helper(ctx, p, &struct{}{}, nil, "give-up", "--home", ddHome(p.ID), "--slug", s.Slug, "--name", name, "--agent", ddAgent(slot))
 	}
 	recordEmptySession(false)
 	// Judge a private copy, so nothing can change it between the check and the hand-in.
@@ -534,7 +540,7 @@ func ddAttempt(ctx context.Context, p Project, s ddState, t ddTarget, slot int) 
 		Percent float64 `json:"percent"`
 		Report  string  `json:"report"`
 	}
-	if err := ddRun(ctx, p, &v, append([]string{"verify"}, target...)...); err != nil {
+	if err := helper(ctx, p, &v, nil, append([]string{"verify"}, target...)...); err != nil {
 		finishPiece(piece, "tricky", 0, "The check could not run. Nothing was accepted.")
 		return err
 	}
@@ -550,7 +556,7 @@ func ddAttempt(ctx context.Context, p Project, s ddState, t ddTarget, slot int) 
 			if err := os.WriteFile(stage, better, 0644); err != nil {
 				return err
 			}
-			if err := ddRun(ctx, p, &v, append([]string{"verify"}, target...)...); err != nil || v.Percent <= first.Percent {
+			if err := helper(ctx, p, &v, nil, append([]string{"verify"}, target...)...); err != nil || v.Percent <= first.Percent {
 				v = first
 				if err := os.WriteFile(stage, source, 0644); err != nil {
 					return err
@@ -569,7 +575,7 @@ func ddAttempt(ctx context.Context, p Project, s ddState, t ddTarget, slot int) 
 				lesson = b
 			}
 		}
-		if err := ddRunWithInput(ctx, p, &rec, lesson, append(append([]string{"accept"}, target...), agent...)...); err != nil {
+		if err := helper(ctx, p, &rec, lesson, append(append([]string{"accept"}, target...), agent...)...); err != nil {
 			finishPiece(piece, "tricky", v.Percent, "The result could not be saved. Nothing was accepted.")
 			return err
 		}
@@ -579,7 +585,7 @@ func ddAttempt(ctx context.Context, p Project, s ddState, t ddTarget, slot int) 
 			withState(func() { piece.Improved, piece.BestMatch = true, v.Percent })
 		}
 		finishPiece(piece, "tricky", v.Percent, fmt.Sprintf("Got to %s; the AI tried and handed it back", pctText(v.Percent)))
-		return ddRun(ctx, p, &struct{}{}, "give-up", "--home", ddHome(p.ID), "--slug", s.Slug, "--name", name, "--agent", ddAgent(slot))
+		return helper(ctx, p, &struct{}{}, nil, "give-up", "--home", ddHome(p.ID), "--slug", s.Slug, "--name", name, "--agent", ddAgent(slot))
 	}
 	ddRecordTotals(p, rec.ddTotals)
 	var dels []string

@@ -395,6 +395,10 @@ def check(args):
     emit({"matched": matched, "percent": percent, "report": report[:2000]})
 
 
+def normalize_lesson(text):
+    return " ".join(text.split()) if isinstance(text, str) else None
+
+
 def record_lesson(net, pid, raw):
     """Keep one printable line from a verified worker. Never displace the save's own knowledge."""
     if not raw or len(raw) > 400:
@@ -405,15 +409,16 @@ def record_lesson(net, pid, raw):
         return
     if not text.isprintable() or not text.strip():
         return
-    text = " ".join(text.split())
+    text = normalize_lesson(text)
     now = time.time()
     # Check and insert in one statement so simultaneous matches respect both limits.
     with net.store.tx() as db:
+        db.create_function("dq_normalize_lesson", 1, normalize_lesson)
         db.execute("""
             INSERT INTO knowledge(project_id, text, status, created_at, decided_at)
             SELECT ?, ?, 'accepted', ?, ?
             WHERE NOT EXISTS (SELECT 1 FROM knowledge WHERE project_id=? AND status='accepted'
-                              AND text IN (?, ?))
+                              AND dq_normalize_lesson(text) IN (?, ?))
               AND (SELECT count(*) FROM knowledge WHERE project_id=? AND status='accepted'
                    AND text LIKE ?) < ?
         """, (pid, LESSON_PREFIX + text, now, now, pid, text, LESSON_PREFIX + text,
