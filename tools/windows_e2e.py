@@ -244,7 +244,7 @@ def install_ai_tools(app, data, env):
         out = subprocess.run([str(path), "--version"], env=env, capture_output=True, text=True, timeout=120)
         need(out.returncode == 0 and out.stdout.strip(), f"{name}: starts ({out.stdout.strip()})", out.stderr)
     state = app.get("api/provider")
-    need(not state["claude"]["loggedIn"] and not state["codex"]["loggedIn"], "both report 'not signed in' without an account")
+    need(not state["claude"]["loggedIn"] and not state["codex"]["loggedIn"], "both report 'not signed in' without an account", state)
     return codex
 
 

@@ -89,3 +89,11 @@ func TestLatestAssetNeedsNoAPI(t *testing.T) {
 		t.Fatal(url, err)
 	}
 }
+
+func TestCodexSignInStatus(t *testing.T) {
+	for out, want := range map[string]bool{"Logged in using ChatGPT": true, "Not logged in": false, "": false} {
+		if codexLoggedIn(out) != want {
+			t.Errorf("%q should be %v", out, want)
+		}
+	}
+}
