@@ -22,6 +22,7 @@ type RunResult struct {
 	WeeklyPct float64 // 0-100, -1 if unknown
 	ResetAt   time.Time
 	LimitHit  bool
+	Blocked   bool // the AI service declined the request under its safety or usage policy
 	CostUSD   float64
 	Err       error
 }
@@ -73,56 +74,19 @@ func installClaude() error {
 		setInstall(key, "Installer failed", fmt.Errorf("%v: %s", err, tail(string(out), 300)), false)
 		return err
 	}
+	if claudeBin() == "" { // the installer can end quietly without installing anything
+		err := fmt.Errorf("the installer finished but Claude Code is not there: %s", tail(string(out), 300))
+		setInstall(key, "Installer failed", err, false)
+		return err
+	}
 	setInstall(key, "Installed", nil, true)
 	return nil
 }
 
-var (
-	claudeIsolationOnce  sync.Once
-	claudeIsolationFlags []string
-)
-
-// claudeIsolation keeps the contributor's own instructions, hooks, plugins, settings and connected
-// services out of work sessions, and stops a downloaded project from granting itself permissions.
-func claudeIsolation() []string {
-	claudeIsolationOnce.Do(func() {
-		out, _ := exec.Command(claudeBin(), "--help").Output()
-		claudeIsolationFlags = isolationFlags(string(out))
-	})
-	return claudeIsolationFlags
-}
-
-func isolationFlags(help string) []string {
-	var flags []string
-	for _, f := range [][]string{{"--safe-mode"}, {"--setting-sources", ""}, {"--strict-mcp-config"},
-		{"--no-session-persistence"}, {"--tools", "Read,Edit,Write,Glob,Grep,Bash"}} {
-		if strings.Contains(help, f[0]+" ") || strings.Contains(help, f[0]+"\n") {
-			flags = append(flags, f...)
-		}
-	}
-	return flags
-}
-
 // Claude's stream-json output includes rate_limit_event lines with the weekly utilization.
-func runClaude(ctx context.Context, dir, prompt, check, model string, onLine func(string)) RunResult {
+func streamClaude(ctx context.Context, dir string, env, args []string, onLine func(string)) RunResult {
 	r := RunResult{WeeklyPct: -1}
-	// The agent may read and edit, and run exactly one command: the app's check script (outside the
-	// project folder, so it can't be changed). No general shell, no python -c, no network tools.
-	// Reading and (with acceptEdits) editing are allowed inside the working folder without being listed.
-	// Listing Read or Edit here would open every file on the computer to the session.
-	allowed := fmt.Sprintf(`Bash(python "%[1]s"),Bash(python "%[1]s":*),Bash(python %[1]s),Bash(python %[1]s:*)`, check)
-	if runtime.GOOS == "windows" {
-		// Without Git Bash, Claude Code on Windows runs commands through its PowerShell tool.
-		allowed += fmt.Sprintf(`,PowerShell(python "%[1]s"),PowerShell(python "%[1]s" *),PowerShell(python %[1]s)`, check)
-	}
-	args := []string{"-p", prompt, "--output-format", "stream-json", "--verbose",
-		"--permission-mode", "acceptEdits", "--allowedTools", allowed,
-		"--disallowedTools", "WebFetch,WebSearch,Task"}
-	args = append(args, claudeIsolation()...)
-	if model != "" {
-		args = append(args, "--model", model)
-	}
-	cmd := limitedCmd(ctx, dir, nil, claudeBin(), args...)
+	cmd := limitedCmd(ctx, dir, env, claudeBin(), args...)
 	streamJSON(cmd, &r, onLine, func(m map[string]any) {
 		switch m["type"] {
 		case "rate_limit_event":
@@ -153,7 +117,11 @@ func runClaude(ctx context.Context, dir, prompt, check, model string, onLine fun
 			if e, _ := m["is_error"].(bool); e && limitText.MatchString(r.Text) {
 				r.LimitHit = true
 			}
+			if m["stop_reason"] == "refusal" {
+				r.Blocked = true
+			}
 			if e, _ := m["is_error"].(bool); e {
+				r.Blocked = r.Blocked || policyText.MatchString(r.Text)
 				r.Err = fmt.Errorf("Claude reported a session error")
 			}
 		}
@@ -163,9 +131,18 @@ func runClaude(ctx context.Context, dir, prompt, check, model string, onLine fun
 
 var limitText = regexp.MustCompile(`(?i)(usage limit|rate limit|limit reached|hit your limit|out of (extra )?usage)`)
 
+// policyText is only ever tested against error events, never against ordinary AI replies.
+var policyText = regexp.MustCompile(`(?i)(usage polic|content[ _]polic|safety polic|(cyber|bio|misalignment)[ _]polic|policy[ _]violation|violat\w* (our|the|openai|anthropic)\S* [\w ]*polic|can't help with this\. start a new session|flagged (for|as) )`)
+
 // ---------------- Codex (ChatGPT) ----------------
 
 func codexBin() string { return findTool("codex") }
+
+// codexLoggedIn reads "Logged in using ChatGPT"; "Not logged in" contains the same words.
+func codexLoggedIn(out string) bool {
+	out = strings.ToLower(out)
+	return strings.Contains(out, "logged in") && !strings.Contains(out, "not logged in")
+}
 
 func codexStatus() ProviderStatus {
 	b := codexBin()
@@ -174,11 +151,39 @@ func codexStatus() ProviderStatus {
 	}
 	out, _ := newCmd(b, "login", "status").CombinedOutput()
 	s := strings.TrimSpace(string(out))
-	return ProviderStatus{Installed: true, LoggedIn: strings.Contains(strings.ToLower(s), "logged in")}
+	return ProviderStatus{Installed: true, LoggedIn: codexLoggedIn(s)}
+}
+
+// installCodexWindows takes the full package: codex.exe alone lacks the helpers that let it run commands
+// inside its Windows sandbox.
+func installCodexWindows(arch string) error {
+	name, url, _ := latestAsset("openai/codex", "codex-package-"+arch+"-pc-windows-msvc.tar.gz")
+	out, err := fetchArchive("codex", name, url)
+	defer os.RemoveAll(out)
+	if err == nil && !fileExists(filepath.Join(out, "bin", "codex.exe")) {
+		err = fmt.Errorf("the download did not contain Codex")
+	}
+	dst := filepath.Join(toolsDir(), "codex")
+	if err == nil {
+		err = removeTree(dst)
+	}
+	if err == nil {
+		err = renameRetry(out, dst)
+	}
+	if err != nil {
+		setInstall("codex", "Could not install", err, false)
+		return err
+	}
+	_ = os.Remove(filepath.Join(toolsDir(), "bin", "codex.exe")) // from versions that installed only this
+	setInstall("codex", "Installed", nil, true)
+	return nil
 }
 
 func installCodex() error {
 	arch, _ := archTriple()
+	if runtime.GOOS == "windows" {
+		return installCodexWindows(arch)
+	}
 	target := map[string]string{"linux": "unknown-linux-musl", "windows": "pc-windows-msvc", "darwin": "apple-darwin"}[runtime.GOOS]
 	prefix := "codex-" + arch + "-" + target
 	err := installBinary("codex", "openai/codex", func(n string) bool {
@@ -192,12 +197,22 @@ func installCodex() error {
 	return nil
 }
 
+// codexSandboxArgs picks the Windows sandbox that needs no administrator. Without a choice, Codex on Windows
+// asks for one interactively, which an unattended session cannot answer.
+func codexSandboxArgs() []string {
+	if runtime.GOOS != "windows" {
+		return nil
+	}
+	return []string{"-c", `windows.sandbox="unelevated"`}
+}
+
 func runCodex(ctx context.Context, dir, prompt, check, model string, onLine func(string)) RunResult {
 	args := []string{"exec", "--json", "--skip-git-repo-check", "-s", "workspace-write", "-C", dir}
+	args = append(args, codexSandboxArgs()...)
 	if model != "" {
 		args = append(args, "--model", model)
 	}
-	return streamCodex(ctx, dir, append(args, prompt), onLine)
+	return streamCodex(ctx, dir, nil, append(args, prompt), onLine)
 }
 
 // runCodexConfined runs Codex so that its commands can read only the working folder, the app's tools
@@ -215,13 +230,13 @@ func runCodexConfined(ctx context.Context, dir, prompt, model, effort, checks st
 	}
 	args := []string{"exec", "--json", "--skip-git-repo-check", "--ignore-user-config", "--ignore-rules", "-C", dir,
 		"-c", `default_permissions="dq"`, "-c", "permissions.dq.filesystem=" + filesystem + "}",
-		"-c", `model_reasoning_effort="` + effort + `"`, "-c", "project_doc_max_bytes=0",
+		"-c", `model_reasoning_effort="` + effort + `"`, "-c", "project_doc_max_bytes=0", "-c", `web_search="disabled"`,
 		// Commands the AI runs get only the basics, never tokens from the app's own environment.
 		"-c", `shell_environment_policy.inherit="core"`}
 	if model != "" {
 		args = append(args, "--model", model)
 	}
-	return streamCodex(ctx, dir, append(args, prompt), onLine)
+	return streamCodex(ctx, dir, nil, append(args, prompt), onLine)
 }
 
 // cliPackage is what the sandbox may read so the CLI can start itself: its npm scope folder, or just the
@@ -235,10 +250,10 @@ func cliPackage(real string) string {
 	return real
 }
 
-func streamCodex(ctx context.Context, dir string, args []string, onLine func(string)) RunResult {
+func streamCodex(ctx context.Context, dir string, env, args []string, onLine func(string)) RunResult {
 	r := RunResult{WeeklyPct: -1}
 	started := time.Now()
-	cmd := limitedCmd(ctx, dir, nil, codexBin(), args...)
+	cmd := limitedCmd(ctx, dir, env, codexBin(), args...)
 	streamJSON(cmd, &r, onLine, func(m map[string]any) {
 		findRateLimits(m, &r)
 		if t, _ := m["type"].(string); t == "item.completed" {
@@ -254,6 +269,7 @@ func streamCodex(ctx context.Context, dir string, args []string, onLine func(str
 			if limitText.Match(b) {
 				r.LimitHit = true
 			}
+			r.Blocked = r.Blocked || policyText.Match(b)
 		}
 	})
 	if r.WeeklyPct < 0 {
@@ -353,35 +369,26 @@ var vendorEnv = map[string]string{
 	"deepseek":   "DEEPSEEK_API_KEY",
 }
 
-func runOpencode(ctx context.Context, dir, prompt, check string, onLine func(string)) RunResult {
+// runOpencode runs one API-key session with the given opencode settings.
+func runOpencode(ctx context.Context, dir, prompt string, conf map[string]any, env []string, onLine func(string)) RunResult {
 	c := getConfig()
 	r := RunResult{WeeklyPct: -1}
 	model := c.APIVendor + "/" + c.APIModel
-	env := []string{}
 	if k, ok := vendorEnv[c.APIVendor]; ok {
 		env = append(env, k+"="+c.APIKey)
 	}
-	// No --auto: edits allowed, the check script allowed, every other command and web access denied.
-	conf := map[string]any{
-		"$schema": "https://opencode.ai/config.json",
-		"permission": map[string]any{
-			"edit":               "allow",
-			"bash":               map[string]any{"*": "deny", "python \"" + check + "\"*": "allow", "python " + check + "*": "allow"},
-			"webfetch":           "deny",
-			"external_directory": "deny",
-		},
-	}
 	if c.APIVendor == "custom" {
 		model = "custom/" + c.APIModel
-		conf["provider"] = map[string]any{"custom": map[string]any{
-			"npm": "@ai-sdk/openai-compatible", "name": "Custom",
-			"options": map[string]any{"baseURL": c.APIBase, "apiKey": c.APIKey},
-			"models":  map[string]any{c.APIModel: map[string]any{"name": c.APIModel}},
+		env = append(env, "DECOMPQUEST_API_KEY="+c.APIKey)
+		conf["providers"] = map[string]any{"custom": map[string]any{
+			"name": "Custom", "package": "@opencode/ai/providers/openai-compatible",
+			"settings": map[string]any{"baseURL": c.APIBase, "apiKey": "{env:DECOMPQUEST_API_KEY}"},
+			"models":   map[string]any{c.APIModel: map[string]any{"name": c.APIModel}},
 		}}
 	}
 	b, _ := json.Marshal(conf)
 	env = append(env, "OPENCODE_CONFIG_CONTENT="+string(b))
-	cmd := limitedCmd(ctx, dir, env, opencodeBin(), "run", "--format", "json", "--model", model, "--dir", dir, prompt)
+	cmd := limitedCmd(ctx, dir, env, opencodeBin(), "run", "--standalone", "--format", "json", "--model", model, prompt)
 	streamJSON(cmd, &r, onLine, func(m map[string]any) {
 		addCost(m, &r)
 		if t, _ := m["type"].(string); t == "text" {
@@ -485,18 +492,6 @@ func activePIDs() []int {
 		out = append(out, p)
 	}
 	return out
-}
-
-// runAI dispatches to the user's chosen provider.
-func runAI(ctx context.Context, dir, prompt, check, model, provider string, onLine func(string)) RunResult {
-	switch provider {
-	case "codex":
-		return runCodex(ctx, dir, prompt, check, model, onLine)
-	case "api":
-		return runOpencode(ctx, dir, prompt, check, onLine)
-	default:
-		return runClaude(ctx, dir, prompt, check, model, onLine)
-	}
 }
 
 // ---------------- sign-in (runs the official CLI's own login) ----------------

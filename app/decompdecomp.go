@@ -348,7 +348,12 @@ sys.exit("the check did not answer")
 	return path, os.WriteFile(path, []byte(script), 0600)
 }
 
+// ddPrompt describes one function. check is the check script, or empty when the AI has the app's own tools.
 func ddPrompt(p Project, name, check string) string {
+	how := fmt.Sprintf("Check your work any time with exactly this command:  python %q", check)
+	if check == "" {
+		how = "You have six tools and no command line: list_files, read_file, search, edit_file, write_file and check.\nCheck your work any time with the check tool."
+	}
 	return fmt.Sprintf(`You are helping the %s decompilation project (%s, %s) through DecompQuest.
 Goal: write C or C++ for ONE function, %s, that compiles to exactly the original bytes.
 
@@ -358,7 +363,7 @@ Everything you need is in this folder:
 - context.h: the shared header the function is compiled with. Read what you need from it; you cannot change it.
 - attempt.c: your file. Only this file counts. It is compiled after context.h.
 
-Check your work any time with exactly this command:  python "%s"
+%s
 It prints the instruction differences and MATCH nn%%.
 
 Rules (the app compiles your file again itself and throws the work away if any is broken):
@@ -368,7 +373,7 @@ Rules (the app compiles your file again itself and throws the work away if any i
 
 Finally write ONE line to title.txt: an emoji, a space, then a short plain-English description of what
 this function does in the game for a non-programmer (max 9 words).
-`, p.Game, p.Console, p.Version, name, check)
+`, p.Game, p.Console, p.Version, name, how)
 }
 
 // readSmall returns a short ordinary file the AI wrote.
@@ -434,7 +439,9 @@ func ddAttempt(ctx context.Context, p Project, s ddState, t ddTarget, slot int) 
 		if c.Provider == "codex" {
 			return runCodexConfined(ctx, work, ddPrompt(p, name, check)+note, model, effort, scDir(p.ID), onLine)
 		}
-		return runAI(ctx, work, ddPrompt(p, name, check)+note, check, model, c.Provider, onLine)
+		bench := &workbench{root: work, mayWrite: func(rel string) bool { return rel == "attempt.c" || rel == "title.txt" },
+			check: func(ctx context.Context) string { return ddTry(ctx, p, s.Slug, name, slot) }}
+		return runWorkbench(ctx, p, bench, ddPrompt(p, name, "")+note, model, c.Provider, onLine)
 	}
 	res := session("high", "")
 	defer func() { stopServing(); <-served }()
@@ -453,6 +460,10 @@ func ddAttempt(ctx context.Context, p Project, s ddState, t ddTarget, slot int) 
 		withState(func() { st.Tried[key]-- })
 		finishPiece(piece, "tricky", piece.Match, note)
 		return nil
+	}
+	if res.Blocked {
+		skipBlocked(piece, key)
+		return ddRun(ctx, p, &struct{}{}, "give-up", "--home", ddHome(p.ID), "--slug", s.Slug, "--name", name, "--agent", ddAgent(slot))
 	}
 	if res.Err != nil {
 		withState(func() { st.Tried[key]--; piece.Attempts = st.Tried[key] })

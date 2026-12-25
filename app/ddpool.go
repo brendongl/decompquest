@@ -35,11 +35,9 @@ func ddWorkDir(id string, slot int) string {
 }
 func ddAgent(slot int) string { return fmt.Sprintf("decompquest-%d", slot+1) }
 
-// ddServeChecks answers the AI's check requests until ctx ends. Compiling happens here, in the
-// compiler's own sandbox, on a private copy of the AI's file.
+// ddServeChecks answers the check script's requests until ctx ends.
 func ddServeChecks(ctx context.Context, p Project, slug, name string, slot int) {
 	work := ddWorkDir(p.ID, slot)
-	stage := filepath.Join(projDir(p.ID), "stage", fmt.Sprintf("check-%d.c", slot))
 	for {
 		select {
 		case <-ctx.Done():
@@ -50,25 +48,28 @@ func ddServeChecks(ctx context.Context, p Project, slug, name string, slot int) 
 		if !ok {
 			continue
 		}
-		answer := func(text string) { _ = writeCheckResponse(work, token+"\n"+text) }
-		source, err := ddSource(work)
-		if err != nil {
-			answer("attempt.c could not be read: it must be an ordinary file")
-			continue
-		}
-		_ = os.MkdirAll(filepath.Dir(stage), 0755)
-		if err := os.WriteFile(stage, source, 0600); err != nil {
-			answer("the check could not run")
-			continue
-		}
-		cmd := limitedCmd(ctx, scDir(p.ID), ddEnv(), ddPython(), "-I", ddHelperPath(p.ID), "try",
-			"--home", ddHome(p.ID), "--slug", slug, "--name", name, "--source", stage)
-		out, err := runCaptured(cmd)
-		if err != nil {
-			out = "the check could not run\n" + tail(out, 800)
-		}
-		answer(out)
+		_ = writeCheckResponse(work, token+"\n"+ddTry(ctx, p, slug, name, slot))
 	}
+}
+
+// ddTry compiles a private copy of the AI's file in the compiler's own sandbox and returns the comparison.
+func ddTry(ctx context.Context, p Project, slug, name string, slot int) string {
+	stage := filepath.Join(projDir(p.ID), "stage", fmt.Sprintf("check-%d.c", slot))
+	source, err := ddSource(ddWorkDir(p.ID, slot))
+	if err != nil {
+		return "attempt.c could not be read: it must be an ordinary file"
+	}
+	_ = os.MkdirAll(filepath.Dir(stage), 0755)
+	if err := os.WriteFile(stage, source, 0600); err != nil {
+		return "the check could not run"
+	}
+	cmd := limitedCmd(ctx, scDir(p.ID), ddEnv(), ddPython(), "-I", ddHelperPath(p.ID), "try",
+		"--home", ddHome(p.ID), "--slug", slug, "--name", name, "--source", stage)
+	out, err := runCaptured(cmd)
+	if err != nil {
+		out = "the check could not run\n" + tail(out, 800)
+	}
+	return withoutPaths(p, out)
 }
 
 // ddPool keeps the workers busy until usage, the shift or a limit stops them.

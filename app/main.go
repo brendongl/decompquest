@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -38,6 +39,9 @@ func main() {
 	background := flag.Bool("background", false, "start without opening a window")
 	noWindow := flag.Bool("no-window", false, "never open a window (servers, Docker)")
 	demo := flag.Bool("demo", false, "show saved state without doing any work (screenshots)")
+	uninstall := flag.Bool("uninstall", false, "remove the installed app (Windows)")
+	quiet := flag.Bool("quiet", false, "with --uninstall: do not ask")
+	portable := flag.Bool("portable", false, "run from this folder without installing (Windows)")
 	disableHandInFlag := flag.Bool("disable-hand-in", false, "verify work but never submit it (safe testing)")
 	flag.Parse()
 	disableHandIn = handInBuild != "true" || *disableHandInFlag || os.Getenv("SPARECYCLES_DISABLE_HANDIN") == "1"
@@ -54,6 +58,15 @@ func main() {
 	dataDir = *data
 	_ = os.MkdirAll(dataDir, 0o755)
 	setupLog()
+	if *uninstall {
+		loadConfig()
+		desktopUninstall(*quiet)
+		return
+	}
+	// A plain double-click installs; any option means somebody started it on purpose from where it is.
+	if flag.NFlag() == 0 && !*portable && storeBuild != "true" && os.Getenv("SPARECYCLES_DATA") == "" && !strings.HasSuffix(version, "-dev") && desktopInstall() {
+		return
+	}
 
 	url := fmt.Sprintf("http://127.0.0.1:%d/", *port)
 	// already running? just show the window

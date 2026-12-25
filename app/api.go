@@ -397,7 +397,7 @@ func newMux() http.Handler {
 		found := false
 		withState(func() {
 			for _, p := range st.Pieces {
-				if p.ID == in.ID && p.Status == "tricky" {
+				if p.ID == in.ID && p.Status == "tricky" && !p.Blocked {
 					p.RetryRequested = true
 					found = true
 					break

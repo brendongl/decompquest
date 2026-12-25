@@ -31,6 +31,8 @@ PROTECTED_FILES = {
     "TASKS.md",
     "go.mod",
     "go.sum",
+    "app/confine.go",
+    "app/confine_run.go",
     "app/config.go",
     "app/handin.go",
     "app/handin_api.go",

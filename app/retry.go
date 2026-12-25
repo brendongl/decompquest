@@ -11,6 +11,9 @@ func retryCoolingDown(p *Piece, now time.Time) bool {
 	if p.Status == "declined" {
 		return true // the team said no, or already has it: never send the same piece again
 	}
+	if p.Blocked {
+		return true // the AI service said no; asking again, or asking differently, is not our call
+	}
 	if p.Status != "tricky" || p.Attempts < 2 || p.Improved || p.RetryRequested {
 		return false
 	}
@@ -33,4 +36,12 @@ func recordEmptySession(empty bool) bool {
 		stop = st.EmptySessions >= 3*ddWorkers()
 	})
 	return stop
+}
+
+const blockedNote = "The AI service declined this piece under its own safety rules, so DecompQuest skipped it and will not ask again. Nothing was accepted, and work continues with other pieces."
+
+// skipBlocked puts a declined piece aside for good, without counting it as a failed try.
+func skipBlocked(piece *Piece, key string) {
+	withState(func() { st.Tried[key]--; piece.Attempts, piece.Blocked = st.Tried[key], true })
+	finishPiece(piece, "tricky", piece.Match, blockedNote)
 }

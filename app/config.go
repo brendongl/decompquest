@@ -85,7 +85,7 @@ func defaultConfig() Config {
 		MoneyCap:    5,
 		IdleMinutes: 0,
 		ReservePct:  25,
-		WorkDir:     filepath.Join(hw.Home, "SpareCycles"),
+		WorkDir:     defaultWorkDir(hw.Home),
 		CPUPct:      50,
 		RAMPct:      25,
 		DiskGB:      disk,
@@ -136,7 +136,7 @@ func saveConfigLocked() error {
 	if err := os.WriteFile(tmp, b, 0o600); err != nil {
 		return err
 	}
-	return os.Rename(tmp, filepath.Join(dataDir, "config.json"))
+	return renameRetry(tmp, filepath.Join(dataDir, "config.json"))
 }
 
 func withConfig(f func(c *Config)) {

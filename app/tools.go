@@ -47,11 +47,27 @@ func toolEnv() []string {
 	}
 	home, _ := os.UserHomeDir()
 	dirs = append(dirs, filepath.Join(home, ".local", "bin"))
-	return []string{"PATH=" + strings.Join(dirs, sep) + sep + os.Getenv("PATH")}
+	env := []string{"PATH=" + strings.Join(dirs, sep) + sep + os.Getenv("PATH")}
+	if runtime.GOOS == "windows" {
+		// Projects' scripts are written on systems where text files are UTF-8; Windows Python assumes
+		// the old local code page, which breaks on names like José.
+		env = append(env, "PYTHONUTF8=1")
+	}
+	return env
+}
+
+// certEnv lets the project's own download script check secure connections on a brand-new Windows PC,
+// where Windows only fetches a certificate authority the first time one of its own apps needs it.
+func certEnv() []string {
+	pem := filepath.Join(toolsDir(), "venv", "Lib", "site-packages", "certifi", "cacert.pem")
+	if runtime.GOOS != "windows" || !fileExists(pem) {
+		return nil
+	}
+	return []string{"SSL_CERT_FILE=" + pem}
 }
 
 func findTool(name string) string {
-	for _, p := range []string{filepath.Join(toolsDir(), "bin", exe(name)), venvBin(name)} {
+	for _, p := range []string{filepath.Join(toolsDir(), "bin", exe(name)), filepath.Join(toolsDir(), name, "bin", exe(name)), venvBin(name)} {
 		if fileExists(p) {
 			return p
 		}
@@ -60,7 +76,9 @@ func findTool(name string) string {
 	if p := filepath.Join(home, ".local", "bin", exe(name)); fileExists(p) {
 		return p
 	}
-	if p, err := exec.LookPath(name); err == nil {
+	// On Windows only a real .exe will do: npm installs .cmd scripts, which cannot take our instructions
+	// (many lines, quotes) without garbling them. The app then installs the official program itself.
+	if p, err := exec.LookPath(exe(name)); err == nil {
 		return p
 	}
 	return ""
@@ -74,6 +92,9 @@ type InstallState struct {
 	Step  string `json:"step"`
 	Error string `json:"error,omitempty"`
 	Done  bool   `json:"done"`
+	// Size of the download in progress; 0 when nothing is downloading or the size is unknown.
+	GotBytes   int64 `json:"gotBytes,omitempty"`
+	TotalBytes int64 `json:"totalBytes,omitempty"`
 }
 
 var (
@@ -94,6 +115,43 @@ func setInstall(key, step string, err error, done bool) {
 	}
 	inst[key] = s
 	logf("install %s: %s %v", key, step, err)
+	setupProgress(key, step)
+}
+
+// downloadProgress returns a callback that shows "Downloading X (12 of 45 MB)" while a file arrives.
+func downloadProgress(key, step string) func(got, total int64) {
+	return func(got, total int64) {
+		text := step + " (" + sizeText(got, total) + ")"
+		instMu.Lock()
+		inst[key] = &InstallState{Step: text, GotBytes: got, TotalBytes: total}
+		instMu.Unlock()
+		setupProgress(key, text)
+	}
+}
+
+func sizeText(got, total int64) string {
+	mb := func(n int64) string {
+		if n < 10<<20 {
+			return fmt.Sprintf("%.1f", float64(n)/(1<<20))
+		}
+		return fmt.Sprint(n >> 20)
+	}
+	if total <= 0 {
+		return mb(got) + " MB"
+	}
+	return mb(got) + " of " + mb(total) + " MB"
+}
+
+// setupProgress puts the current step on the dashboard while a shift is still preparing.
+func setupProgress(key, step string) {
+	if key != "buildtools" && !strings.HasPrefix(key, "proj:") {
+		return
+	}
+	stMu.Lock()
+	defer stMu.Unlock()
+	if live.Mode == "setup" {
+		live.Reason = step
+	}
 }
 
 func getInstall(key string) InstallState {
@@ -111,6 +169,12 @@ var httpc = &http.Client{Timeout: 30 * time.Minute}
 
 func githubAsset(repo string, match func(string) bool) (string, string, error) {
 	return githubAssetContext(context.Background(), repo, match)
+}
+
+// latestAsset finds a file whose name never changes between releases. It needs no GitHub API call, which
+// matters on shared connections (schools, offices, some providers) that have used up GitHub's hourly limit.
+func latestAsset(repo, name string) (string, string, error) {
+	return name, "https://github.com/" + repo + "/releases/latest/download/" + name, nil
 }
 
 func githubAssetContext(ctx context.Context, repo string, match func(string) bool) (string, string, error) {
@@ -150,6 +214,28 @@ func download(url, dst string) error {
 }
 
 func downloadContext(ctx context.Context, url, dst string) error {
+	return downloadReporting(ctx, url, dst, nil)
+}
+
+// progressReader reports how much has arrived, at most twice a second.
+type progressReader struct {
+	r          io.Reader
+	got, total int64
+	last       time.Time
+	report     func(got, total int64)
+}
+
+func (p *progressReader) Read(b []byte) (int, error) {
+	n, err := p.r.Read(b)
+	p.got += int64(n)
+	if err != nil || time.Since(p.last) >= 500*time.Millisecond {
+		p.last = time.Now()
+		p.report(p.got, p.total)
+	}
+	return n, err
+}
+
+func downloadReporting(ctx context.Context, url, dst string, report func(got, total int64)) error {
 	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 		return err
 	}
@@ -171,7 +257,11 @@ func downloadContext(ctx context.Context, url, dst string) error {
 		return err
 	}
 	defer os.Remove(f.Name())
-	if _, err := io.Copy(f, resp.Body); err != nil {
+	body := io.Reader(resp.Body)
+	if report != nil {
+		body = &progressReader{r: resp.Body, total: resp.ContentLength, report: report}
+	}
+	if _, err := io.Copy(f, body); err != nil {
 		f.Close()
 		return err
 	}
@@ -181,7 +271,7 @@ func downloadContext(ctx context.Context, url, dst string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	return os.Rename(f.Name(), dst)
+	return renameRetry(f.Name(), dst)
 }
 
 // extract unpacks .zip or .tar.gz into dir.
@@ -268,15 +358,32 @@ func installBinary(key, repo string, match func(string) bool, want *regexp.Regex
 	if err != nil {
 		return err
 	}
+	return installAsset(key, name, url, want, as)
+}
+
+// fetchArchive downloads and unpacks one release file, showing its size and progress.
+func fetchArchive(key, name, url string) (string, error) {
 	tmp := filepath.Join(toolsDir(), "dl", name)
-	setInstall(key, "Downloading "+name, nil, false)
-	if err := download(url, tmp); err != nil {
-		return err
+	label := map[string]string{"claude": "Claude", "codex": "Codex", "opencode": "the API-key helper", "buildtools": "build tools"}[key]
+	if label == "" {
+		label = name
 	}
+	setInstall(key, "Downloading "+label, nil, false)
+	if err := downloadReporting(context.Background(), url, tmp, downloadProgress(key, "Downloading "+label)); err != nil {
+		return "", err
+	}
+	defer os.Remove(tmp)
 	out := filepath.Join(toolsDir(), "dl", name+".d")
-	_ = os.RemoveAll(out)
-	setInstall(key, "Unpacking", nil, false)
-	if err := extract(tmp, out); err != nil {
+	if err := removeTree(out); err != nil {
+		return "", err
+	}
+	setInstall(key, "Unpacking "+label, nil, false)
+	return out, extract(tmp, out)
+}
+
+func installAsset(key, name, url string, want *regexp.Regexp, as string) error {
+	out, err := fetchArchive(key, name, url)
+	if err != nil {
 		return err
 	}
 	var found string
@@ -292,12 +399,11 @@ func installBinary(key, repo string, match func(string) bool, want *regexp.Regex
 	dst := filepath.Join(toolsDir(), "bin", exe(as))
 	_ = os.MkdirAll(filepath.Dir(dst), 0o755)
 	_ = os.Remove(dst)
-	if err := os.Rename(found, dst); err != nil {
+	if err := renameRetry(found, dst); err != nil {
 		return err
 	}
 	_ = os.Chmod(dst, 0o755)
 	_ = os.RemoveAll(out)
-	_ = os.Remove(tmp)
 	return nil
 }
 
@@ -311,7 +417,7 @@ func archTriple() (arch, osTriple string) {
 
 func ensureBuildTools() error {
 	key := "buildtools"
-	if fileExists(venvBin("python")) && fileExists(venvBin("ninja")) {
+	if fileExists(venvBin("python")) && fileExists(venvBin("ninja")) && (runtime.GOOS != "windows" || certEnv() != nil) {
 		setInstall(key, "Ready", nil, true)
 		return nil
 	}
@@ -321,9 +427,8 @@ func ensureBuildTools() error {
 		if runtime.GOOS == "windows" {
 			ext = ".zip"
 		}
-		want := "uv-" + arch + "-" + tri + ext
-		if err := installBinary(key, "astral-sh/uv", func(n string) bool { return n == want },
-			regexp.MustCompile(`^uv(\.exe)?$`), "uv"); err != nil {
+		name, url, _ := latestAsset("astral-sh/uv", "uv-"+arch+"-"+tri+ext)
+		if err := installAsset(key, name, url, regexp.MustCompile(`^uv(\.exe)?$`), "uv"); err != nil {
 			setInstall(key, "Could not get uv", err, false)
 			return err
 		}
@@ -341,14 +446,19 @@ func ensureBuildTools() error {
 		}
 		return nil
 	}
-	if err := run("Getting Python", "venv", "--python", "3.12", "--managed-python", filepath.Join(toolsDir(), "venv")); err != nil {
+	// A half-finished earlier attempt would make every retry fail the same way: start this folder clean.
+	if err := removeTree(filepath.Join(toolsDir(), "venv")); err != nil {
+		setInstall(key, "Could not set up Python", err, false)
+		return err
+	}
+	if err := run("Getting Python (about 25 MB)", "venv", "--python", "3.12", "--managed-python", filepath.Join(toolsDir(), "venv")); err != nil {
 		// older uv: no --managed-python flag
 		if err2 := run("Getting Python", "venv", "--python", "3.12", filepath.Join(toolsDir(), "venv")); err2 != nil {
 			setInstall(key, "Could not set up Python", err2, false)
 			return err2
 		}
 	}
-	if err := run("Getting ninja", "pip", "install", "--python", venvBin("python"), "ninja"); err != nil {
+	if err := run("Getting the build runner (about 1 MB)", "pip", "install", "--python", venvBin("python"), "ninja", "certifi"); err != nil {
 		setInstall(key, "Could not get ninja", err, false)
 		return err
 	}
@@ -361,4 +471,33 @@ func tail(s string, n int) string {
 		return "…" + s[len(s)-n:]
 	}
 	return s
+}
+
+// watchFirstBuild says what is going on while a project's own scripts fetch its original compilers, which
+// happens inside the first build and can take minutes. Call the returned function when the build ends.
+func watchFirstBuild(key, dir string) func() {
+	folders := []string{filepath.Join(dir, "build", "compilers"), filepath.Join(dir, "build", "binutils"), filepath.Join(dir, "build", "tools")}
+	if ents, _ := os.ReadDir(folders[0]); len(ents) > 0 {
+		return func() {}
+	}
+	done := make(chan struct{})
+	go func() {
+		for {
+			var n int64
+			for _, f := range folders {
+				n += dirSizeBytes(f)
+			}
+			if ents, _ := os.ReadDir(folders[0]); len(ents) > 0 {
+				setupProgress(key, "Build tools ready ("+sizeText(n, 0)+"). Building the game's code for the first time")
+			} else {
+				setupProgress(key, "Getting this game's original build tools, one time only (about 100 MB, "+sizeText(n, 0)+" ready)")
+			}
+			select {
+			case <-done:
+				return
+			case <-time.After(2 * time.Second):
+			}
+		}
+	}()
+	return func() { close(done) }
 }

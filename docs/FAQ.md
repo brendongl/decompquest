@@ -21,26 +21,39 @@ If you need certainty for your situation, ask a lawyer where you live.
 **DecompQuest never uploads your game file.** It is opened, checked and used on your own computer. The app never
 puts it in a hand-in either.
 
-The AI does need to see some of the game's code, or it could not rebuild it. When a piece is being worked on, this
-goes to the AI company you chose:
+The AI does need to see a small part of the game's code, or it could not rebuild it. When a piece is being worked on,
+this goes to the AI company you chose:
 
 - the instructions: the name of the game, and which function to rebuild
-- the original machine code of that function, written out as text, which your computer makes from your copy
+- the original machine code of that one function, written out as text, with the bits of data it uses, such as a number
+  table or a line of text. Your computer makes this from your copy
 - the project's public source code and notes, as far as the AI opens them
-- the AI's own attempts, and the results of the check after each one
+- the AI's own attempts, and the result of the check after each one
 
-One limit you should know about: for GameCube and Wii projects, the folder the AI works in also holds the files
-unpacked from your disc, because the project needs them to rebuild the game. The AI is not asked to open them, and
-its web tools are switched off, but today the app does not lock those files away from it.
+The rest of your game is kept away from it. The AI works on a separate copy of the project that has no game files in it.
+It cannot run commands, browse the web or open other files on your computer. DecompQuest does the building and checking
+itself and passes back only the result.
 
-Your AI tool talks to its own company under your account and that company's privacy terms.
+This is how version 0.2 and later work. The 0.1 previews did not lock the unpacked game files away from the AI, so
+please update if you still use one.
+
+Your AI tool talks to its own company under your account and that company's privacy terms. It may also send basic
+details such as your type of system and the name of the folder it runs in, which can include your computer user name. If
+you wrote personal instructions for Codex, Codex sends those too.
+
+Champions of Norrath (Linux only) prepares its pieces differently: the AI also gets that project's notes and shared
+header. With Codex it can run commands there, inside a sandbox that blocks the internet and limits which files it can
+read.
 
 ## What else does it send over the internet?
 
 - **GitHub:** it downloads the project, the list of projects and update information.
 - **Tool makers:** it downloads the build tools, and the AI tool if you ask it to.
-- **Counts, only if you switch them on:** a random install number and, for each game, how many pieces you handed in
-  and how much they added. This is off unless you turn it on.
+- **The game map:** before the first build, it asks [decomp.dev](https://decomp.dev/) for a game's public progress. That
+  site sees an ordinary web request naming the game's project.
+- **Counts, only if you switch them on:** a random number made for this and, for each game, how many pieces you
+  finished, how many were accepted and how much they added. This is off unless you turn it on.
+- **A problem report, only when you press Send:** you see the exact text first and can change it or remove parts.
 - **Your finished pieces, when hand-in is on:** the rebuilt source code goes to the project as a public GitHub pull
   request that says it was AI-assisted, with your GitHub name or nickname. The 0.1 previews cannot send anything.
 
@@ -85,9 +98,9 @@ restrict an account. We checked these pages on 25 December 2026. They can change
 ## Is it safe to run?
 
 - It works inside its own folder and the work folder you choose, and does not ask for administrator rights.
-- The AI may edit the project's files and run one command: the check. Its web tools are switched off.
-- Claude and API-key tools are kept to the work folder. Codex can change files only there, but on GameCube and Wii
-  projects its own sandbox does not stop it from reading files elsewhere on your computer.
+- The AI can read the project's source, change its source files and ask for a check. It has no commands, no web and no
+  access to your other files. Champions of Norrath with Codex is the exception described above.
+- If your AI tool is too old to be limited this way, DecompQuest does not start it.
 - Processor and memory use stay within the limits you set, as far as your system can enforce them.
 - Updates install only if they carry the project's signature and you agree to install them.
 - All of the code is public. Security problems can be reported

@@ -29,6 +29,7 @@ type Piece struct {
 	BestMatch      float64   `json:"bestMatch,omitempty"`
 	Improved       bool      `json:"improved,omitempty"`
 	RetryRequested bool      `json:"retryRequested,omitempty"`
+	Blocked        bool      `json:"blocked,omitempty"` // the AI service declined it on policy grounds: never sent again
 	Match          float64   `json:"match"`
 	GainPct        float64   `json:"gainPct"` // % of the whole game this piece is worth
 	Status         string    `json:"status"`  // working | ready | sent | accepted | tricky | declined
@@ -120,7 +121,7 @@ func saveStateLocked() {
 	b, _ := json.MarshalIndent(st, "", " ")
 	tmp := filepath.Join(dataDir, "state.json.tmp")
 	if os.WriteFile(tmp, b, 0o644) == nil {
-		_ = os.Rename(tmp, filepath.Join(dataDir, "state.json"))
+		_ = renameRetry(tmp, filepath.Join(dataDir, "state.json"))
 	}
 }
 
