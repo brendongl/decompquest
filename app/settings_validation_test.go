@@ -95,4 +95,8 @@ func TestWorkerSettingsAndPaidAPILimit(t *testing.T) {
 	if ddWorkers() != 1 {
 		t.Fatal("paid API must still run one session at a time")
 	}
+	cfg.Provider, cfg.Workers = "codex", 32
+	if got := ddWorkers(); got != 16 {
+		t.Fatalf("saved count of 32 yielded %d workers, want 16", got)
+	}
 }
