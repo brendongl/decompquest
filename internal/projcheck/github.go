@@ -21,6 +21,7 @@ type GitHub struct {
 	Token              string // optional, sent to API only
 	HTTP               *http.Client
 	Pause              time.Duration // before a second try
+	MaxTree            int64         // longest file list to read, in bytes
 }
 
 var (
@@ -34,7 +35,7 @@ type LimitError struct{ Until time.Time }
 func (e *LimitError) Error() string { return "GitHub's request limit is used up" }
 
 func NewGitHub(token string) *GitHub {
-	g := &GitHub{API: "https://api.github.com", Raw: "https://raw.githubusercontent.com", Progress: "https://decomp.dev", Token: token, Pause: 2 * time.Second}
+	g := &GitHub{API: "https://api.github.com", Raw: "https://raw.githubusercontent.com", Progress: "https://decomp.dev", Token: token, Pause: 2 * time.Second, MaxTree: 24 << 20}
 	g.HTTP = &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(next *http.Request, via []*http.Request) error {
 		// GitHub answers a renamed repository with a redirect on the same host.
 		if len(via) > 3 || next.URL.Host != via[0].URL.Host || next.URL.Scheme != via[0].URL.Scheme {
@@ -164,7 +165,10 @@ type Tree struct {
 // Tree lists every file of one exact commit, without opening any.
 func (g *GitHub) Tree(repo, commit string) (Tree, error) {
 	var t Tree
-	err := g.api("repos/"+repo+"/git/trees/"+commit+"?recursive=1", 24<<20, &t)
+	err := g.api("repos/"+repo+"/git/trees/"+commit+"?recursive=1", g.MaxTree, &t)
+	if errors.Is(err, ErrTooBig) {
+		return Tree{Truncated: true}, nil
+	}
 	return t, err
 }
 

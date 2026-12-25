@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"github.com/sparecycles/sparecycles/internal/ghpr"
+	"github.com/sparecycles/sparecycles/internal/projcheck"
 	"github.com/sparecycles/sparecycles/internal/ratelimit"
 )
 
@@ -61,6 +62,8 @@ type service struct {
 	saltMu  sync.Mutex
 	salt    []byte
 	saltDay string
+
+	board board
 }
 
 func newService(dir string, cfg config, projects map[string]bool, repos []string) (*service, error) {
@@ -75,8 +78,10 @@ func newService(dir string, cfg config, projects map[string]bool, repos []string
 	if s.tickets, err = openJournal[ticket](dir, "tickets.jsonl"); err != nil {
 		return nil, err
 	}
-	s.counts, err = openJournal[countEntry](dir, "counts.jsonl")
-	return s, err
+	if s.counts, err = openJournal[countEntry](dir, "counts.jsonl"); err != nil {
+		return nil, err
+	}
+	return s, s.board.open(dir)
 }
 
 // visitor turns the sender's address into a keyed hash. The key exists only in memory and changes every day, so
@@ -170,6 +175,7 @@ func (s *service) routes() http.Handler {
 	})
 	mux.HandleFunc("POST /v1/counts", s.handleCount)
 	mux.HandleFunc("GET /v1/totals", s.handleTotals)
+	s.projectRoutes(mux)
 	mux.HandleFunc("GET /healthz", s.handleHealth)
 	mux.HandleFunc("GET /r/{id}", s.handlePage)
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) {
@@ -197,7 +203,7 @@ func (s *service) handleHealth(w http.ResponseWriter, _ *http.Request) {
 		}
 	})
 	filing := s.filingState()
-	err := errors.Join(s.problems.health(), s.tickets.health(), s.counts.health())
+	err := errors.Join(s.problems.health(), s.tickets.health(), s.counts.health(), s.board.sent.health())
 	code := http.StatusOK
 	if err != nil {
 		code = http.StatusServiceUnavailable
@@ -209,6 +215,7 @@ const pageStyle = `<!doctype html><html lang="en"><meta charset="utf-8"><meta na
 <style>body{margin:0;background:#0f1020;color:#eef0ff;font:17px/1.55 system-ui,sans-serif}main{max-width:34rem;margin:0 auto;padding:12vh 1.4rem 3rem}
 h1{font-size:1.9rem;line-height:1.2;margin:.2rem 0 .6rem}p{margin:.5rem 0}.q{color:#9aa0c8}a{color:#ffb547}
 ol{list-style:none;margin:2rem 0;padding:0}li{position:relative;padding:0 0 1.4rem 2rem;color:#9aa0c8}li:last-child{padding-bottom:0}
+ul{margin:1.2rem 0;padding-left:1.2rem;color:#eef0ff}ul li{padding:0 0 .4rem;color:inherit}ul li:before,ul li:after{display:none}
 li:before{content:"";position:absolute;left:0;top:.42rem;width:.8rem;height:.8rem;border-radius:3px;background:#2c3157}
 li:not(:last-child):after{content:"";position:absolute;left:.35rem;top:1.5rem;bottom:-.1rem;width:2px;background:#2c3157}
 li.on{color:#eef0ff}li.on:before{background:#7cf2c4}li.now{font-weight:650}</style>`
@@ -351,6 +358,10 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	s.board.site = strings.TrimSuffix(env("DQ_SITE", "https://decompquest.com"), "/")
+	s.board.gh = projcheck.NewGitHub(os.Getenv("DQ_READ_TOKEN"))
+	s.board.gh.MaxTree = 8 << 20 // this server has little memory
+	s.board.registry = env("DQ_REPO", "brendongl/decompquest")
 	if token := os.Getenv("DQ_GITHUB_TOKEN"); token != "" {
 		if !repoRe.MatchString(cfg.repo) {
 			log.Fatal("DQ_REPO must be owner/name when DQ_GITHUB_TOKEN is set")
@@ -363,6 +374,7 @@ func main() {
 	defer cancel()
 	done := make(chan struct{})
 	go func() { s.run(ctx); close(done) }()
+	go s.followProjects(ctx)
 	srv := &http.Server{Addr: listen, Handler: s.routes(), ReadTimeout: 15 * time.Second, WriteTimeout: 15 * time.Second,
 		IdleTimeout: time.Minute, MaxHeaderBytes: 16 << 10}
 	go func() {

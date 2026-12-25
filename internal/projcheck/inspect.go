@@ -67,10 +67,8 @@ func (g *GitHub) Inspect(name, version string) (*Facts, error) {
 	if f.Commit, err = g.Head(f.Repo, f.Branch); err != nil {
 		return nil, err
 	}
-	if f.Files, err = g.Tree(f.Repo, f.Commit); err != nil && !errors.Is(err, ErrTooBig) {
+	if f.Files, err = g.Tree(f.Repo, f.Commit); err != nil {
 		return nil, err
-	} else if err != nil {
-		f.Files.Truncated = true
 	}
 	f.Look = f.Files.Check()
 	read := func(p string, max int64) ([]byte, error) {

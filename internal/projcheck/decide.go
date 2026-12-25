@@ -174,3 +174,13 @@ func hasFile(f *Facts, p string) bool {
 	_, ok := f.Files.find(p)
 	return ok
 }
+
+// Outlook is what Decide would probably say once the team's file is there. The public service uses it: it does not
+// read configure.py as closely as the listing job does, so it only ever promises a check.
+func Outlook(f *Facts) Verdict {
+	g := *f
+	if g.Team == nil && g.TeamProblem == "" {
+		g.Team = &teamfile.File{AcceptsAI: true, Claim: "none"}
+	}
+	return Decide(&g, ScriptCheck{OK: true}, "", Known{})
+}
