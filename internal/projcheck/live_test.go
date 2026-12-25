@@ -1,10 +1,13 @@
 package projcheck
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/sparecycles/sparecycles/internal/teamfile"
 )
 
 // DQ_LIVE="owner/a owner/b" go test ./internal/projcheck -run Live -v   reads real repositories, nothing else.
@@ -20,8 +23,21 @@ func TestLive(t *testing.T) {
 			t.Errorf("%s: %v", n, err)
 			continue
 		}
-		b, _ := json.Marshal(f)
+		if f.Team == nil { // as if the team had just added a file with only a yes
+			n := 3
+			f.Team, f.TeamProblem = &teamfile.File{AcceptsAI: true, Claim: "none", MaxOpen: &n, Batch: &n}, ""
+		}
+		check, err := CheckConfigure(context.Background(), "python3", f.Configure)
+		if err != nil {
+			t.Error(err)
+		}
 		config, err := g.ConfigProblem(f)
-		t.Logf("%s\n  strange %q\n  changed %q\n  game files %q\n  config %q %v", b, f.Look.Strange, f.Look.Changed, f.Look.GameFiles, config, err)
+		if err != nil {
+			t.Error(err)
+		}
+		v := Decide(f, check, config, Known{})
+		b, _ := json.Marshal(f)
+		d, _ := json.MarshalIndent(v, "", " ")
+		t.Logf("%s\n%s", b, d)
 	}
 }

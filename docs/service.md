@@ -1,6 +1,6 @@
 # Report and totals service
 
-`service/` is one small public server with two jobs:
+`service/` is one small public server with three jobs:
 
 - **Problem reports.** The app's "Report a problem" form posts here. The service files each new problem as a GitHub
   issue and gives the reporter a page to follow: received, being worked on, fixed in version X.
@@ -8,7 +8,7 @@
 
 - **Submitted projects.** The page `add.html` asks here what a repository says about itself, and sends in its name.
 
-It is not deployed yet, and the app has no service address until a release build sets one. Without an address the form
+It runs at `https://api.decompquest.com`. The app has no service address until a release build sets one. Without an address the form
 offers "Copy the report" and "Post on GitHub", and the counter cannot be switched on.
 
 ## Run it
@@ -41,7 +41,6 @@ the app, the website and reporters must reach it.
 | `DQ_AGENT_PICKUP` | `0` | `1` lets the AI maintainer triage reports, as untrusted work. Read the next section first |
 | `DQ_TRUSTED_LOGINS` | none | Every account the maintainer treats as the owner, separated by commas. Needed for `DQ_AGENT_PICKUP` |
 | `DQ_LISTEN`, `DQ_DATA`, `DQ_PROJECTS` | set in the image | Address, data folder, project list |
-
 | `DQ_SITE` | `https://decompquest.com` | The only website whose pages may use the project endpoints |
 | `DQ_READ_TOKEN` | none | Optional token without any permission, only for reading public repositories. Without it GitHub allows 60 requests an hour, enough for about 20 new projects; then the page says so and people fill in the file by hand |
 
