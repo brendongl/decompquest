@@ -7,7 +7,8 @@ merge documentation or routine product code. It is intentionally unable to rewri
 
 With `"full_auto": true` in the config, work from the owner's own account (their branches in this repository, their
 issues, and agent branches built from those issues) is reviewed by the workers and merged without waiting for a
-person, protected paths included. Failed reviews and failed CI are repaired, up to `max_repairs_per_pull` times.
+person, protected paths included. Failed reviews and failed CI are repaired, up to `max_repairs_per_pull` times,
+and a branch that conflicts with main is merged with it and the conflict resolved.
 `"scout": true` files the next bug or improvement when nothing is queued. `"engine": "codex"` runs the workers on
 Codex in its own sandbox. Everyone else's issues and pull requests follow the rules below. It is off by default.
 On the owner's work, findings that reviewers rate low are logged and do not block; anything higher does.
