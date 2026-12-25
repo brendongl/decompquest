@@ -197,6 +197,7 @@ a.btn{text-decoration:none}
   .wiz-first{padding-top:28px}.wiz-first h1{font-size:34px}.wiz-first .sub{font-size:16px}
   .match{margin-top:30px;padding:16px}.bytes{grid-template-columns:1fr;gap:8px}.bytes>div{gap:5px}.bytes i{font-size:14px;padding:8px 0}
   .works{columns:1}.provs{grid-template-columns:1fr}
+  .filerow-top{flex-wrap:wrap}.filerow-top .proj-t{flex-basis:calc(100% - 68px)}.filerow-top>.pill,.filerow-top>.btn{margin-left:68px}
   .guide{flex-direction:column;align-items:flex-start}
   .folder{flex-wrap:wrap}.folder .path{flex-basis:calc(100% - 40px)}.folder .pill{margin-left:36px}
   .wiz .folder-more{flex-direction:row;flex-wrap:wrap}
