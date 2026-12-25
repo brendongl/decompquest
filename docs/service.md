@@ -6,6 +6,8 @@
   issue and gives the reporter a page to follow: received, being worked on, fixed in version X.
 - **Community counter.** Installs that opted in send counts. The website reads the totals.
 
+- **Submitted projects.** The page `add.html` asks here what a repository says about itself, and sends in its name.
+
 It is not deployed yet, and the app has no service address until a release build sets one. Without an address the form
 offers "Copy the report" and "Post on GitHub", and the counter cannot be switched on.
 
@@ -39,6 +41,43 @@ the app, the website and reporters must reach it.
 | `DQ_AGENT_PICKUP` | `0` | `1` lets the AI maintainer triage reports, as untrusted work. Read the next section first |
 | `DQ_TRUSTED_LOGINS` | none | Every account the maintainer treats as the owner, separated by commas. Needed for `DQ_AGENT_PICKUP` |
 | `DQ_LISTEN`, `DQ_DATA`, `DQ_PROJECTS` | set in the image | Address, data folder, project list |
+
+| `DQ_SITE` | `https://decompquest.com` | The only website whose pages may use the project endpoints |
+| `DQ_READ_TOKEN` | none | Optional token without any permission, only for reading public repositories. Without it GitHub allows 60 requests an hour, enough for about 20 new projects; then the page says so and people fill in the file by hand |
+
+## Submitted projects
+
+`GET /v1/projects/check?repo=owner/name` looks at one public GitHub repository and keeps the answer for an hour. It takes
+a name or a github.com address and opens `api.github.com`, `raw.githubusercontent.com` and `decomp.dev`, nothing
+else. `202` means "still reading, ask again". `POST /v1/projects {"repo": "owner/name"}` remembers a name.
+`GET /v1/projects/status/owner/name` and the page `/p/owner/name` say how it is doing.
+
+Limits: 20 new looks an hour and 5 submissions a day per visitor, 60 of each for everybody together. A name
+whose team file never appears is forgotten after 30 days.
+
+The service decides nothing. `GET /v1/projects` lists names whose repository holds a `decompquest.json`. The hourly job
+(`scanner -submissions`, `.github/workflows/submissions.yml`) takes the names, reads every fact again itself and writes
+`registry/submissions.json`. The service shows that published decision on the status page.
+
+### Listing, step by step
+
+`internal/projcheck/decide.go` holds the rules in one place; the same input always gives the same answer.
+
+- `registry/submissions.json`: every submitted project, its state, the reason, and the approved commit.
+- `registry/reviewed.json`: written by a person only. To approve a project's own build scripts, read them at the
+  commit you saw, then add `{"repo", "scripts", "by", "at", "note"}` with the `scripts` value from its submission. That
+  approves these scripts, not later ones. Settings in `configure.py` may keep changing.
+- `internal/projcheck/buildcheck/known.json`: hashes of every published decomp-toolkit template version. After a new
+  template release run `python3 -I internal/projcheck/buildcheck/buildcheck.py --learn <checkout of the template>`.
+
+### When the job's pull request could merge by itself
+
+`tools/ci/registry_merge.py` answers this without network access. Either the change only stops things (a pause, a lower
+limit, a withdrawn agreement), or a second separate run wrote the same files. In both cases: only the job's four files
+changed; only submitted projects changed; both project lists are equal; people can only build a commit that is
+approved by the template check, by `reviewed.json` or by an unchanged earlier approval; every agreement links to the
+project's own `decompquest.json`; limits are in range; no id changed; at most 5 projects are new and 25 changed. The workflow
+writes the answer into its summary. Nothing uses it to merge yet.
 
 **Token.** Use a fine-grained token for this one repository with *Issues: read and write* and nothing else. The other
 calls (releases, comparing commits) read public data. Prefer a separate bot account.

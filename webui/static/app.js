@@ -234,6 +234,7 @@ function wLater() {
   return `${stepsBar()}
   <h1>Coming later</h1><p class="sub">These projects do not run on this computer yet. Each group says what is missing.</p>
   ${order.map(([why, ps]) => `<h2 class="gap">${esc(why)}</h2><ul class="works">${ps.sort((a, b) => a.game.localeCompare(b.game)).map(p => laterRow(p, why)).join('')}</ul>`).join('')}
+  <p class="hint">Rebuilding a game yourself? <a href="https://decompquest.com/add.html" target="_blank" rel="noopener">Add your project</a></p>
   <div class="foot"><button class="btn ghost" data-act="back">Back</button></div>`;
 }
 

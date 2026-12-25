@@ -1,0 +1,129 @@
+package main
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+)
+
+const teamText = `{"schema":1,"repo":"them/game","acceptsAI":true,"noGameFiles":true,"contact":"lead"`
+
+// agreedByFile: the project's team agreed with a file in its repository. The answer can be changed with *file.
+func agreedByFile(t *testing.T) (*handInFixture, *string, *int) {
+	f := setupHandIn(t)
+	file, asked := teamText+`}`, 0
+	raw := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked++
+		if r.URL.Path != "/them/game/main/decompquest.json" {
+			t.Errorf("asked for %s", r.URL.Path)
+		}
+		switch file {
+		case "":
+			http.NotFound(w, r)
+		case "down":
+			http.Error(w, "x", http.StatusBadGateway)
+		default:
+			_, _ = w.Write([]byte(file))
+		}
+	}))
+	old := teamRawBase
+	teamRawBase = raw.URL
+	t.Cleanup(func() { raw.Close(); teamRawBase = old })
+	f.setRules(5, 1, "")
+	f.rules = strings.Replace(f.rules, "/issues/1", "/blob/main/decompquest.json", 1)
+	polSeen, polTried = time.Time{}, time.Time{}
+	if err := refreshPolicy(); err != nil {
+		t.Fatal(err)
+	}
+	return f, &file, &asked
+}
+
+func TestTeamFileIsReadBeforeSending(t *testing.T) {
+	for name, c := range map[string]struct{ file, code string }{
+		"deleted":        {"", "consent"},
+		"broken":         {`{"schema":1`, "consent"},
+		"misspelled":     {teamText + `,"pausd":true}`, "consent"},
+		"for another":    {strings.Replace(teamText, "them/game", "famous/game", 1) + `}`, "consent"},
+		"no to AI":       {strings.Replace(teamText, `"acceptsAI":true`, `"acceptsAI":false`, 1) + `}`, "consent"},
+		"paused":         {teamText + `,"paused":true}`, "paused"},
+		"none for now":   {teamText + `,"maxOpen":0}`, "full"},
+		"claims":         {teamText + `,"claim":"issue"}`, "rules"},
+		"extra check":    {teamText + `,"extraCheck":"make check"}`, "rules"},
+		"another branch": {teamText + `,"targetBranch":"dev"}`, "paused"},
+		"unreachable":    {"down", "check"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, file, _ := agreedByFile(t)
+			*file = c.file
+			pc := f.verified("a", "src/a.c", "int a;\n")
+			maybeHandIn(f.p)
+			w := handWait["game"]
+			if len(f.writes) != 0 || pc.Status != "ready" {
+				t.Fatalf("sent: %q", f.writes)
+			}
+			if w == nil || c.code != "full" && w.Code != c.code {
+				t.Fatalf("%+v, want %s", w, c.code)
+			}
+		})
+	}
+}
+
+func TestTeamFileAllowsAndIsNotReadTooOften(t *testing.T) {
+	f, file, asked := agreedByFile(t)
+	*file = teamText + `,"maxOpen":2,"batch":1,"branchPrefix":"unit/","pullTitle":"Match {file} ({count})","doNotTouch":["src/sdk/"],"aiConditions":"Read our guide"}`
+	pc := f.verified("a", "src/a.c", "int a;\n")
+	maybeHandIn(f.p)
+	if pc.Status != "sent" || !strings.HasPrefix(f.find(101).Branch, "unit/") || *asked != 1 {
+		t.Fatalf("%+v, %d reads, wait %+v", pc, *asked, handWait["game"])
+	}
+	e := policyFor(f.p)
+	if e.MaxOpen != 2 || e.Batch != 1 || e.asks()[0] != "Read our guide" || pullTitle(e, []*Piece{pc}, "x") != "Match src/a.c (1)" {
+		t.Fatalf("%+v", e)
+	}
+	if !offLimits(f.p, "src/sdk/os.c") || offLimits(f.p, "src/a.c") || adapterSourceAllowed(f.p, "src/sdk/os.c") || !adapterSourceAllowed(f.p, "src/a.c") {
+		t.Fatal("protected files are not protected")
+	}
+}
+
+func TestAgreementElsewhereNeedsNoFile(t *testing.T) {
+	f := setupHandIn(t)
+	if err := refreshTeamFile(f.p); err != nil || !policyFor(f.p).agreed() {
+		t.Fatal("an agreement in an issue must keep working")
+	}
+	for _, u := range []string{"https://github.com/them/game/blob/a/../b/decompquest.json", "https://github.com/evil/game/blob/main/decompquest.json",
+		"https://github.com/them/game/blob/decompquest.json", "https://github.com/them/game/blob/main/x.json"} {
+		if b := teamFileBranch(launchEntry{Repo: "them/game", ConsentURL: u}); b != "" {
+			t.Errorf("%s: %q", u, b)
+		}
+	}
+}
+
+func TestPinnedProjectNeverBuildsTheBranch(t *testing.T) {
+	isolateShift(t)
+	var asked []string
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked = append(asked, r.URL.Path)
+		http.NotFound(w, r)
+	}))
+	old := githubAPIBase
+	githubAPIBase = api.URL
+	t.Cleanup(func() { api.Close(); githubAPIBase = old })
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel() // the download itself is not wanted here
+	if _, err := fetchProject(ctx, Project{ID: "game", Repo: "them/game", Branch: "main", Pin: strings.Repeat("a", 40)}); err == nil {
+		t.Fatal("downloaded with a cancelled request")
+	}
+	if len(asked) != 0 {
+		t.Fatalf("looked up the branch: %q", asked)
+	}
+}
+
+func TestSubmittedProjectBeingCheckedIsNotAvailable(t *testing.T) {
+	p := Project{ID: "x", Repo: "a/b", Console: "GameCube", Template: "dtk", AIPolicy: "welcomes", Review: "Being checked. This project has build scripts of its own."}
+	if projectAvailable(p) || laterReason(p) != "Being checked before anybody's computer runs them" {
+		t.Fatal(laterReason(p))
+	}
+}

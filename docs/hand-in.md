@@ -23,12 +23,20 @@ One line per project. The app reads the file from this repository's `main` branc
 | `paused`, `pauseReason` | Stops sending. The reason is shown to users |
 | `rules` | Up to 10 short wishes, shown to users as plain text |
 | `branchPrefix` | Optional first part of branch names, such as `unit/`. A pull request about one file is then named after it: `unit/JSystem__JAudio__JASHeapCtrl-x7k2mp` |
+| `targetBranch`, `pullTitle` | Optional. Where pull requests go, and their title with `{file}` and `{count}` |
+| `doNotTouch` | Optional. Up to 30 files, folders or patterns. No AI is given work there, and changes there are never sent |
+| `aiConditions`, `contact`, `progressUrl` | Optional. For people. The first is shown before sending |
+| `extraCheck` | Optional. A command the team wants run first. It is never run, and nothing is sent until a person adds it to the app |
+| `claimTitle` | Optional. Title of the claim issue, with `{file}`. For a later version |
 | `claimIssue` | Optional. `true` means the team wants an issue opened for each file first. The app cannot do that yet, so it does not send there |
 
-The file is accepted whole or not at all: an unknown field or a value out of range rejects it, and the app keeps
-the last good copy. Rules can stop or limit sending. They cannot choose where work goes, run anything, or say yes
+Each project's line is accepted whole or not at all: an unknown field or a value out of range stops sending to that
+project and to no other. If the file as a whole cannot be read, the app keeps the last good copy. Rules can stop or limit sending. They cannot choose where work goes, run anything, or say yes
 for a user. A user's yes is stored in their own data folder (`handin.json`) with the project and account it was
 given for. If either changes, they are asked again.
+
+When `consentUrl` is the team's own `decompquest.json`, the app reads that file again before sending, at most an hour
+old, and it wins over this one. If it is gone or broken, nothing is sent. See [the team file](team-file.md).
 
 Never set `agreed` without the link. To stop everything for one project, set `paused` to `true` on `main`.
 
