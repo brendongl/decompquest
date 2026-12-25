@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -124,6 +125,8 @@ func newMux() http.Handler {
 				return
 			}
 			h(w, r)
+			// Closing a connection with part of the request unread resets it, and Windows then drops our answer.
+			_, _ = io.Copy(io.Discard, io.LimitReader(r.Body, 1<<20))
 		})
 	}
 

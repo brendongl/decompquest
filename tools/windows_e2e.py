@@ -159,51 +159,6 @@ def screenshot(path):
         print("note: no screenshot:", str(exc)[-300:])
 
 
-CLICK = r"""
-Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
-$root = [System.Windows.Automation.AutomationElement]::RootElement
-foreach ($name in 'More info', 'Run anyway') {
-  for ($i = 0; $i -lt 20; $i++) {
-    $all = $root.FindAll('Descendants', (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, $name)))
-    foreach ($e in $all) {
-      $p = $null
-      if ($e.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$p)) { $p.Invoke(); "clicked $name"; $i = 99; break }
-    }
-    Start-Sleep -Milliseconds 500
-  }
-}
-exit 0
-"""
-
-
-def first_warning(exe, shots):
-    """Evidence only: open an unsigned, marked download the way a double-click does and photograph what
-    Windows says. Hosted machines may be set up not to warn, so nothing here can fail the run."""
-    folder = Path.home() / "Downloads" / "warning"
-    folder.mkdir(parents=True, exist_ok=True)
-    copy = folder / "DecompQuest-windows-x64.exe"
-    shutil.copyfile(exe, copy)
-    Path(str(copy) + ":Zone.Identifier").write_text("[ZoneTransfer]\nZoneId=3\nHostUrl=https://github.com/\n")
-    try:
-        opener = subprocess.Popen(["cmd", "/d", "/c", "start", "", str(copy)], creationflags=subprocess.CREATE_NO_WINDOW)
-        time.sleep(12)
-        screenshot(shots / "first-warning.png")
-        clicked = powershell(CLICK)
-        time.sleep(5)
-        screenshot(shots / "first-warning-after.png")
-        try:
-            started = App(6420).get("api/ping")["app"] == "sparecycles"
-        except OSError:
-            started = False
-        opener.kill()
-        print(f"NOTE: opening the unsigned download: clicks: {clicked or 'none'}; app started: {started}")
-        if started:
-            App(6420).post("api/quit", {})
-            time.sleep(3)
-    except (AssertionError, OSError) as exc:
-        print("NOTE: the first-open warning could not be recorded:", exc)
-
-
 def windows_named():
     out = powershell("Get-Process msedge,chrome -ErrorAction SilentlyContinue | "
                      "Where-Object { $_.MainWindowTitle -eq 'DecompQuest' } | ForEach-Object { $_.Id }; exit 0")
@@ -449,9 +404,6 @@ def main():
         parser.error("the install test needs Windows; use --no-install here")
     if not os.environ.get("CI"):
         parser.error("this changes the current user's profile; it is meant for a throwaway test machine")
-    if os.environ.get("DQ_WARNING"):
-        first_warning(exe, opts.evidence)
-        return
     watch = ConsoleWatch()
     watch.start()
     data, work = Path(os.environ["APPDATA"]) / "SpareCycles", Path.home() / "DQ work"

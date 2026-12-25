@@ -26,6 +26,7 @@ func setupLog() {
 		return
 	}
 	logger = log.New(f, "", log.LstdFlags)
+	log.SetOutput(f) // the web server reports a crashed page here; a Windows app has nowhere else to show it
 }
 
 // openBrowser opens a normal browser tab.

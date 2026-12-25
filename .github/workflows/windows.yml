@@ -57,11 +57,6 @@ jobs:
           cache: true
       - name: Use the app like a new user
         run: python tools/windows_e2e.py --evidence "$env:RUNNER_TEMP/evidence"
-      - name: Photograph what Windows says about an unsigned download
-        continue-on-error: true
-        env:
-          DQ_WARNING: "1"
-        run: python tools/windows_e2e.py --evidence "$env:RUNNER_TEMP/evidence/warning"
       - name: Build and verify again for a user whose name has accents
         run: python tools/windows_e2e.py --no-install --evidence "$env:RUNNER_TEMP/evidence/accents"
       - name: Keep screenshots and the app's log

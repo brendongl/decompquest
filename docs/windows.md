@@ -59,7 +59,8 @@ the same bytes.
 
 - Hosted machines run Windows Server 2025, not Windows 11, and already have many system certificates.
 - The "Run anyway" click is skipped with a Windows switch that means the same; the test then checks everything after
-  it. A photo of the real warning is attempted, and only counts as evidence if one appears.
+  it. The hosted machine shows no warning at all, even for a file marked as
+  downloaded, so the warning itself has not been seen.
 - Signing in to Claude or ChatGPT, and real AI sessions, need an account.
 - No real game disc is used.
 
