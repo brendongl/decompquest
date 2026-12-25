@@ -113,6 +113,37 @@ because their tools run on Windows with no extra layer (35 projects in the catal
   request gives facts found by fixed rules first and an AI's reading as advice after them. No automation may approve,
   whatever labels or settings say. The starting points of 2026-12-25 stay as they are.
 
+### What 1.0 needs (the first release without "preview" in its name)
+
+Everything public so far is a preview (the newest is v0.1.0-preview.6). The launch update becomes 1.0 when all of
+these are true. Until then it ships as a beta, and says so.
+
+1. **A real Windows 11 PC:** the downloaded `.exe` gets past the Windows warning, a real Claude or ChatGPT sign-in
+   works, and a real game reaches one piece at 100%. Done by the owner, not by a test machine.
+2. **Three people who are not developers** each go from download to a running shift without help.
+3. **One game team has said yes**, and one piece made in the app has reached that team as a real pull request.
+4. **The release path has run once for real:** a signed update from a preview to the new version, the website in
+   launch mode with a real Windows screenshot, and the bot account that files problem reports.
+5. **Only tried games are called workable.** Each game on the main list has been built once from an original disc,
+   or carries a plain "not tried yet" mark.
+6. **Seven days of beta** with outside users and no bug that loses work, leaks a file or blocks setup.
+
+### After 1.0: watch mode (owner's idea, 2026-12-25)
+
+A second way to watch a shift, next to the grid: a side-scrolling idle brawler that plays itself from what the AI
+really does. Nothing is invented for show.
+
+- **Mapping:** an enemy is a function, and bigger functions are bigger enemies. A try is a hit. A byte-for-byte
+  match defeats the enemy. A function the AI gives up on runs away. A file is a stage, its biggest function the
+  boss, and a folder is a world.
+- **On screen:** enemies defeated, enemies left in the stage, stage and world number, and the share of the game
+  rebuilt.
+- **Art:** our own characters, drawn for DecompQuest. Art from the player's game is never put in the app, the
+  website, share pictures or links other people can watch. A later option may show the small banner picture from
+  the player's own GameCube disc, on that computer only. This needs a legal check first.
+- **Rules:** the grid stays, reduced-motion settings are respected, it must cost almost no processor time, and
+  the AI never sees any picture.
+
 ## What & why
 Formerly Spare Cycles. The owner approved the DecompQuest name and DQ Match concept 3 on
 2026-12-02. Roll out the visible name and artwork to GitHub, website, PWA, native downloads
@@ -317,6 +348,7 @@ code now have local tests; production signing/publication and Windows runtime ev
   from a different computer are a separate workflow, not silently treated as server paths.
 
 ## Changelog
+- 2026-12-25: added what 1.0 needs, and the owner's watch-mode idea for after 1.0.
 - 2026-12-25: drafted the launch update (v0.2): Windows-first GameCube/Wii path, one-minute demo, game-first
   setup, enabled hand-in with per-project ceilings, game map, public built-by-AI record and the launch gate.
   Compared against decompdecomp; its engine stays a separate, Linux-only project type for now.
