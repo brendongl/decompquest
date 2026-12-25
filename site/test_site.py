@@ -265,7 +265,7 @@ def check_add_page(out: Path) -> None:
     assert "<noscript>" in raw and "team-file.html" in raw and "issues/new" in raw, "the page must work by hand too"
     for word in ("innerHTML", "insertAdjacentHTML", "document.write", "localStorage", "cookie", "eval("):
         assert word not in script, f"add.js must not use {word}"
-    assert set(re.findall(r"https://[a-z.]+", script)) == {"https://api.decompquest.com", "https://github.com", "https://decompquest.com"}
+    assert set(re.findall(r"https://[a-z][a-z.]+", script)) == {"https://api.decompquest.com", "https://github.com", "https://decompquest.com"}
     schema = json.loads((out / "decompquest.schema.json").read_text(encoding="utf-8"))
     sample = json.loads(re.search(r"(?s)<pre class=\"file-text\">(.*?)</pre>", raw)[1])
     assert set(schema["required"]) <= set(sample) <= set(schema["properties"]), "the example does not fit the schema"

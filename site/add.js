@@ -141,7 +141,7 @@
     const rows = text.trimEnd().split('\n');
     $('file').replaceChildren(...rows.map(t => {
       const span = document.createElement('span');
-      span.textContent = t + '\n';
+      span.textContent = t;
       if (last.length && !last.includes(t)) span.className = 'fresh';
       return span;
     }));
