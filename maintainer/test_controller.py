@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -280,6 +281,64 @@ class ControllerTests(unittest.TestCase):
             controller.review_pr({"number": 3, "headRefOid": sha, "isDraft": False, "labels": [], "title": "t"})
             events = [call.args[0] for call in controller.log.call_args_list]
             self.assertEqual("dry_run_merge" in events, merges, events)
+
+    def conflicted_repository(self, root: Path) -> tuple[str, dict[str, str]]:
+        """A local stand-in for GitHub whose branch agent/issue-5 conflicts with main; returns its head and env."""
+        origin, work = root / "origin.git", root / "work"
+        def git(*arguments: str, cwd: Path = work) -> str:
+            return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *arguments],
+                                  cwd=cwd, check=True, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE).stdout.strip()
+        git("init", "-q", "--bare", "-b", "main", str(origin), cwd=root)
+        git("clone", "-q", str(origin), str(work), cwd=root)
+        git("checkout", "-q", "-b", "main")
+        (work / "README.md").write_text("start\n")
+        git("add", "."), git("commit", "-qm", "start"), git("push", "-q", "origin", "main")
+        git("checkout", "-q", "-b", "agent/issue-5")
+        (work / "README.md").write_text("branch\n")
+        git("commit", "-qam", "branch"), git("push", "-q", "origin", "agent/issue-5")
+        head = git("rev-parse", "HEAD")
+        git("checkout", "-q", "main")
+        (work / "README.md").write_text("main\n")
+        git("commit", "-qam", "main"), git("push", "-q", "origin", "main")
+        return head, {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": f"url.{origin}.insteadOf",
+                      "GIT_CONFIG_VALUE_0": "https://github.com/example/spare-cycles.git"}
+
+    def test_conflicting_pull_is_merged_with_main_by_a_worker(self) -> None:
+        def resolve(checkout: Path, _context: str, *, trusted: bool) -> dict[str, object]:
+            self.assertIn("<<<<<<<", (checkout / "README.md").read_text())
+            (checkout / "README.md").write_text("main and branch\n")
+            return {"result": "changed"}
+        def give_up(_checkout: Path, _context: str, *, trusted: bool) -> dict[str, object]:
+            return {"result": "changed"}
+        for worker, resolved in ((resolve, True), (give_up, False)):
+            with self.subTest(resolved=resolved), tempfile.TemporaryDirectory() as directory:
+                head, env = self.conflicted_repository(Path(directory))
+                controller, _ = self.make_controller()
+                controller.changed_files = mock.Mock(return_value=[{"filename": "README.md", "changes": 1}])
+                controller.add_tree_modes = mock.Mock(side_effect=lambda _sha, files: files)
+                controller.gh_json = mock.Mock(return_value={"mergeStateStatus": "DIRTY"})
+                controller.required_check_passed = mock.Mock(side_effect=AssertionError("no checks run on a conflict"))
+                controller.auth_preflight = mock.Mock()
+                controller.remove_labels = mock.Mock()
+                pull = {"number": 5, "headRefOid": head, "headRefName": "agent/issue-5", "isDraft": False,
+                        "labels": [{"name": "agent:auto-merge"}]}
+                with mock.patch.dict("os.environ", env), mock.patch("maintainer.controller.agent.revise", side_effect=worker):
+                    self.assertTrue(controller.review_pr(pull))
+                def show(what: str) -> str:
+                    return subprocess.run(["git", "show", what], cwd=Path(directory) / "origin.git", check=True, text=True,
+                                          stdout=subprocess.PIPE).stdout
+                self.assertEqual(show("agent/issue-5:README.md"), "main and branch\n" if resolved else "branch\n")
+                if resolved:  # a real merge, so GitHub no longer sees a conflict
+                    self.assertEqual(show("agent/issue-5^2:README.md"), "main\n")
+                self.assertEqual(controller.state.get("repairs", {}), {})
+
+    def test_oldest_pull_goes_first(self) -> None:
+        controller, _ = self.make_controller()
+        controller.auth_preflight = mock.Mock()
+        controller.gh_json = mock.Mock(side_effect=[[{"number": 9}, {"number": 4}], []])
+        controller.review_pr = mock.Mock(return_value=False)
+        controller.once()
+        self.assertEqual([call.args[0]["number"] for call in controller.review_pr.call_args_list], [4, 9])
 
 
 if __name__ == "__main__":

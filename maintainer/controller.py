@@ -258,20 +258,39 @@ class Controller:
     def safe_branch(branch: str) -> bool:
         return bool(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,199}", branch)) and ".." not in branch
 
-    def repair_agent_pull(self, pull: dict[str, Any], sha: str, reviews: list[dict[str, Any]]) -> bool:
+    def merge_main(self, checkout: Path) -> list[str]:
+        """Merge main into the checked-out branch without committing; returns the files left in conflict."""
+        completed = subprocess.run(["git", "merge", "--no-commit", "--no-ff", "origin/main"], cwd=checkout, text=True,
+                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        conflicts = self.run(["git", "diff", "--name-only", "--diff-filter=U"], cwd=checkout).splitlines()
+        if completed.returncode != 0 and not conflicts:
+            raise ControllerError(f"merging main failed: {(completed.stderr or completed.stdout).strip()[-600:]}")
+        return conflicts
+
+    @staticmethod
+    def has_conflict_markers(path: Path) -> bool:
+        if path.is_symlink() or not path.is_file():
+            return False
+        return bool(re.search(r"^(<{7}|>{7}) ", path.read_text(encoding="utf-8", errors="replace"), re.M))
+
+    def repair_agent_pull(self, pull: dict[str, Any], sha: str, reviews: list[dict[str, Any]],
+                          *, conflicted: bool = False) -> bool:
+        """Let a worker answer review findings, or with ``conflicted`` bring the branch up to date with main."""
         number = int(pull["number"])
         branch = str(pull.get("headRefName", ""))
         trusted = self.owns_pull(pull)
         if not (trusted or self.is_agent_pull(pull)) or not self.safe_branch(branch):
             return False
-        repairs = self.state.setdefault("repairs", {})
+        # Conflicts come from other merges, not from this change, so they do not use up its repairs.
+        repairs = self.state.setdefault("conflict_repairs" if conflicted else "repairs", {})
         if int(repairs.get(str(number), 0)) >= int(self.config.get("max_repairs_per_pull", 4)):
             self.labels(number, "agent:failed")
             self.comment_once(number, "repair-cap", "Automatic repairs did not converge; this needs a decision.")
             return True
         if not self.agent_slots_available(1):
-            self.state.setdefault("pending_repairs", {})[str(number)] = {"sha": sha, "reviews": reviews}
-            self.save()
+            if not conflicted:
+                self.state.setdefault("pending_repairs", {})[str(number)] = {"sha": sha, "reviews": reviews}
+                self.save()
             self.log("pr_repair_waiting_budget", number=number, sha=sha)
             return False
         with tempfile.TemporaryDirectory(prefix=f"sparecycles-repair-{number}-") as temporary:
@@ -284,6 +303,22 @@ class Controller:
             if actual != sha:
                 self.log("pr_repair_stale", number=number, expected=sha, actual=actual)
                 return True
+            self.run(["git", "config", "user.name", "spare-cycles-maintainer"], cwd=checkout)
+            self.run(["git", "config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com"], cwd=checkout)
+            conflicts = self.merge_main(checkout) if conflicted else []
+            if conflicted and not conflicts:
+                # GitHub's answer was out of date, or git manages by itself: no worker needed.
+                if not self.dry_run:
+                    self.run(["git", "commit", "--allow-empty", "-m", f"Merge main into #{number}"], cwd=checkout)
+                    self.auth_preflight()
+                    self.run(["git", "push", "origin", f"HEAD:{branch}"], cwd=checkout)
+                self.log("pr_conflict_resolved", number=number, old_sha=sha, files=[])
+                return True
+            if conflicted:
+                reviews = [{"verdict": "request_changes", "summary": (
+                    "This branch was merged with main and these files have conflict markers: " + ", ".join(conflicts)
+                    + ". Resolve every marker so that both main's behaviour and this pull request's intent survive. "
+                    "Change nothing else.")}]
             self.detach_git_metadata(checkout, metadata)
             self.auth_preflight()
             self.agent_slot()
@@ -295,12 +330,18 @@ class Controller:
                 "reviews": reviews,
             }, indent=2)
             # Stays pending until it is pushed or refused, so a timeout or empty quota does not strand the PR.
-            self.state.setdefault("pending_repairs", {})[str(number)] = {"sha": sha, "reviews": reviews}
+            # A conflict needs no such note: GitHub keeps reporting it.
+            if not conflicted:
+                self.state.setdefault("pending_repairs", {})[str(number)] = {"sha": sha, "reviews": reviews}
             try:
                 with self.count_attempt(repairs, str(number)):
                     result = agent.revise(checkout, context, trusted=trusted)
             finally:
                 self.restore_git_metadata(checkout, metadata)
+            unresolved = [name for name in conflicts if self.has_conflict_markers(checkout / name)]
+            if unresolved:
+                self.log("pr_conflict_unresolved", number=number, sha=sha, files=unresolved)
+                return True
             modified = self.run(["git", "diff", "--name-only", "--no-renames"], cwd=checkout).splitlines()
             untracked = self.run(["git", "ls-files", "--others", "--exclude-standard"], cwd=checkout).splitlines()
             names = sorted(set(modified + untracked))
@@ -320,16 +361,15 @@ class Controller:
             if self.dry_run:
                 self.log("dry_run_pr_repair", number=number, sha=sha, files=names)
                 return True
-            self.run(["git", "config", "user.name", "spare-cycles-maintainer"], cwd=checkout)
-            self.run(["git", "config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com"], cwd=checkout)
             self.run(["git", "add", "--", *names], cwd=checkout)
-            self.run(["git", "commit", "-m", f"Address review findings for #{number}"], cwd=checkout)
+            message = f"Merge main into #{number}" if conflicted else f"Address review findings for #{number}"
+            self.run(["git", "commit", "-m", message], cwd=checkout)
             self.auth_preflight()
             self.run(["git", "push", "origin", f"HEAD:{branch}"], cwd=checkout)
             self.state.setdefault("pending_repairs", {}).pop(str(number), None)
             self.save()
             self.remove_labels(number, "agent:changes-requested")
-            self.log("pr_repair_pushed", number=number, old_sha=sha, files=names)
+            self.log("pr_conflict_resolved" if conflicted else "pr_repair_pushed", number=number, old_sha=sha, files=names)
             return True
 
     def triage_issue(self, issue: dict[str, Any]) -> bool:
@@ -386,6 +426,10 @@ class Controller:
             self.comment_once(number, f"risk-{sha}", "Autonomous merge is disabled for this exact revision:\n\n- " + "\n- ".join(decision.reasons))
             self.log("pr_high_risk", number=number, sha=sha, reasons=decision.reasons)
             return True
+        # GitHub does not run checks on a branch that conflicts with main, so this comes before waiting for them.
+        if (trusted or self.is_agent_pull(pull)) and self.gh_json(
+                ["pr", "view", str(number), "--json", "mergeStateStatus"]).get("mergeStateStatus") == "DIRTY":
+            return self.repair_agent_pull(pull, sha, [], conflicted=True)
         if not self.required_check_passed(sha):
             failure = self.check_failure(sha) if trusted else ""
             if failure and self.state.setdefault("repaired_ci", {}).get(str(number)) != sha:
@@ -582,7 +626,8 @@ class Controller:
         maximum = int(self.config.get("max_items_per_run", 2))
         pulls = self.gh_json(["pr", "list", "--state", "open", "--limit", "30", "--json",
                               "number,title,body,url,headRefOid,baseRefOid,headRefName,isDraft,labels,author,isCrossRepository"])
-        for pull in pulls:
+        # Oldest first: every merge can put the others in conflict, so finish what has waited longest.
+        for pull in sorted(pulls, key=lambda pull: int(pull["number"])):
             if handled >= maximum:
                 break
             if self.review_pr(pull):
