@@ -512,6 +512,7 @@ a.square:hover { border-color: var(--ink); border-style: solid; }
 /* ---------- Add your project ---------- */
 
 .find { max-width: 47rem; margin-top: 3rem; }
+.by-hand { margin-top: 3.5rem; }
 #rest > section { margin-top: 4.5rem; scroll-margin-top: 1.5rem; }
 .add-page .note { margin-top: .8rem; }
 .find label { display: block; margin-bottom: .6rem; font-size: 1.15rem; font-weight: 650; }
