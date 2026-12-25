@@ -84,6 +84,7 @@ func TestSafeColorPattern(t *testing.T) {
 		{"named colour", "red", false},
 		{"rgb function", "rgb(41,128,185)", false},
 		{"non hex letters", "#ggg", false},
+		{"css property prefix", "color:#fff", false},
 		{"css declaration injection", "#2980b9;color:red", false},
 		{"css block injection", "#fff}body{display:none", false},
 		{"url function", "url(javascript:alert(1))", false},
