@@ -5,6 +5,7 @@ const SHELL = [
   './',
   'index.html',
   'app.css',
+  'map.css',
   'pwa.js',
   'dq.js',
   'demo.js',
