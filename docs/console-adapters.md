@@ -76,10 +76,27 @@ The original Gex repository linking to an AI-assisted fork is not treated as per
 work back to the original repository.
 
 With `"workers": N` in the settings (up to 16), N functions are worked on at once, each in its own folder and
-under its own name in the database. The AI never runs the compiler itself: its check script leaves a request in
-its folder, and the app compiles a copy of `attempt.c` in decompdecomp's sandbox and writes the answer back.
-That lets Codex run inside its own sandbox (no network; reads limited to its folder and the app's tools).
+under its own name in the database. The AI never runs the compiler itself: the app compiles a copy of
+`attempt.c` in decompdecomp's sandbox and hands back the answer. With Codex the check script leaves a request in
+the folder, and Codex runs inside its own sandbox (no network; reads limited to its folder and the app's tools).
+With Claude or an API key the session works as described below.
 Code fragments that no C can produce, and overlay names sitting on other code, are not handed out.
 
 With Codex, an attempt that reaches 90% gets one more session with more reasoning, and the higher-scoring file
 is kept.
+
+## What an AI session can reach
+
+Anything an AI tool opens is sent to the company behind it, so a session gets no commands, no file access and no
+web of its own. The tool starts in an empty folder, and the app serves it six tools on `127.0.0.1` for the length of
+the session: `list_files`, `read_file`, `search`, `edit_file`, `write_file` and `check` (`app/confine.go`,
+`app/confine_run.go`). They see one folder, `src/`, which holds the project's public source and
+`.sparecycles/target.s`: the original assembly of the one function, plus the data blocks it names.
+
+- `orig/` and `build/` exist only in `verify/`, where the app itself runs every check and returns the result.
+- Only source files can be written, and a new `#include` cannot point outside the project, because compiler errors
+  quote the file they complain about.
+- A version of an AI tool without the options this needs is refused, and a session that offers any other tool is
+  stopped.
+- `DQ_INSTALLED_AI=1 go test ./app -run InstalledAI` checks the Claude Code and Codex on this computer against a
+  stand-in server, without an account. `DQ_REAL_AI=claude` or `codex` runs one small real session.
