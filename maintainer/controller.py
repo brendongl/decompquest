@@ -24,16 +24,17 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
 if __package__:
     from . import agent
-    from .policy import classify
+    from .policy import classify, record_comment, record_id
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import agent
-    from policy import classify
+    from policy import classify, record_comment, record_id
 
 
 class ControllerError(RuntimeError):
@@ -61,6 +62,7 @@ class Controller:
         self.state_path = self.state_dir / "state.json"
         self.log_path = self.state_dir / "audit.jsonl"
         self.dry_run = dry_run
+        self.login = ""
         self.state = self._load_state()
 
     def _load_state(self) -> dict[str, Any]:
@@ -102,6 +104,7 @@ class Controller:
         expected = self.config.get("github_login")
         if expected and login != expected:
             raise AuthError(f"authenticated as {login}, expected {expected}")
+        self.login = login
         self.log("auth_ok", login=login)
 
     def reset_daily_cap(self) -> None:
@@ -123,6 +126,22 @@ class Controller:
         self.reset_daily_cap()
         maximum = int(self.config.get("max_agent_jobs_per_day", 6))
         return int(self.state.get("agent_jobs", 0)) + required <= maximum
+
+    @contextmanager
+    def count_attempt(self, counters: dict, key: str):
+        """Reserve before launch. An outage only refunds this item, never the daily job budget."""
+        previous = counters.get(key)
+        counters[key] = int(previous or 0) + 1
+        self.save()
+        try:
+            yield
+        except (agent.SandboxError, agent.UsageLimit):
+            if previous is None:
+                del counters[key]
+            else:
+                counters[key] = previous
+            self.save()
+            raise
 
     def owner(self) -> str:
         return str(self.config.get("github_login") or "")
@@ -179,6 +198,49 @@ class Controller:
             self.run(["gh", "issue", "comment", str(number), "--repo", self.repo, "--body-file", "-"], input_text=body)
         comments.append(marker)
         self.save()
+
+    def record(self, event: str, number: int, head: str, base: str, reviews: list[dict[str, Any]] | None = None) -> None:
+        """Say in public what just happened. Queued first, so a comment that fails is tried again next run."""
+        if self.dry_run:
+            self.log("dry_run_public_record", number=number, record=event, sha=head)
+            return
+        try:
+            body = record_comment(event, number, head, base, at=utcnow(), engine=agent.ENGINE["name"], reviews=reviews,
+                                  private=(Path.home().name, os.uname().nodename))
+        except ValueError as error:
+            self.log("public_record_refused", number=number, record=event, sha=head, reason=str(error))
+            return
+        waiting = self.state.setdefault("public_records", {})
+        waiting.setdefault(f"{number}:{event}:{head}:{base}", {"number": number, "body": body, "tries": 0})
+        self.save()
+        self.post_records()
+
+    def post_records(self) -> None:
+        """Post waiting records once each. They only describe finished work, so no failure here may stop a run."""
+        waiting = self.state.get("public_records", {})
+        if self.dry_run or not waiting:
+            return
+        for key, item in list(waiting.items()):
+            try:
+                self.auth_preflight()
+                number = int(item["number"])
+                pages = json.loads(self.run([
+                    "gh", "api", "--paginate", "--slurp", f"repos/{self.repo}/issues/{number}/comments?per_page=100",
+                ]))
+                # GitHub is asked, not our own state: an earlier try may have posted and then failed.
+                posted = {record_id(str(comment.get("body") or "")) for page in pages for comment in page
+                          if (comment.get("user") or {}).get("login") == self.login}
+                if record_id(item["body"]) not in posted:
+                    self.run(["gh", "issue", "comment", str(number), "--repo", self.repo, "--body-file", "-"],
+                             input_text=item["body"])
+                del waiting[key]
+                self.log("public_record_posted", record=key)
+            except Exception as error:  # deliberately broad, see the docstring
+                item["tries"] = int(item.get("tries", 0)) + 1
+                if item["tries"] >= 20:
+                    del waiting[key]
+                self.log("public_record_failed", record=key, tries=item["tries"], dropped=key not in waiting, error=str(error))
+            self.save()
 
     def changed_files(self, number: int) -> list[dict[str, Any]]:
         pages = json.loads(self.run([
@@ -277,12 +339,11 @@ class Controller:
                 "head_sha": sha,
                 "reviews": reviews,
             }, indent=2)
-            repairs[str(number)] = int(repairs.get(str(number), 0)) + 1
             # Stays pending until it is pushed or refused, so a timeout or empty quota does not strand the PR.
             self.state.setdefault("pending_repairs", {})[str(number)] = {"sha": sha, "reviews": reviews}
-            self.save()
             try:
-                result = agent.revise(checkout, context, trusted=trusted)
+                with self.count_attempt(repairs, str(number)):
+                    result = agent.revise(checkout, context, trusted=trusted)
             finally:
                 self.restore_git_metadata(checkout, metadata)
             modified = self.run(["git", "diff", "--name-only", "--no-renames"], cwd=checkout).splitlines()
@@ -332,9 +393,7 @@ class Controller:
         if int(attempts.get(key, 0)) >= maximum:
             self.labels(number, "human-review-required", "agent:failed")
             return True
-        attempts[key] = int(attempts.get(key, 0)) + 1
-        self.save()
-        with tempfile.TemporaryDirectory(prefix=f"sparecycles-triage-{number}-") as temporary:
+        with self.count_attempt(attempts, key), tempfile.TemporaryDirectory(prefix=f"sparecycles-triage-{number}-") as temporary:
             self.auth_preflight()
             self.agent_slot()
             result = agent.triage(Path(temporary), json.dumps(issue, indent=2))
@@ -408,9 +467,6 @@ class Controller:
             self.labels(number, "human-review-required", "agent:failed")
             self.comment_once(number, f"review-cap-{sha}", f"The confined review attempt cap ({maximum}) was reached for this revision.")
             return True
-        attempts[attempt_key] = int(attempts.get(attempt_key, 0)) + 1
-        self.save()
-
         context = json.dumps({
             **{key: pull.get(key) for key in ("number", "title", "body", "author", "url")},
             "base_sha": merge_meta.get("baseRefOid"),
@@ -418,7 +474,7 @@ class Controller:
             "changed_files": files,
         }, indent=2)
         reviews: list[dict[str, Any]] = []
-        with tempfile.TemporaryDirectory(prefix=f"sparecycles-pr-{number}-") as temporary:
+        with self.count_attempt(attempts, attempt_key), tempfile.TemporaryDirectory(prefix=f"sparecycles-pr-{number}-") as temporary:
             checkout = Path(temporary) / "repo"
             self.checkout_sha(sha, checkout)
             self.remove_git_metadata(checkout, keep_repository=False)
@@ -432,6 +488,8 @@ class Controller:
                 self.auth_preflight()
                 self.agent_slot()
                 reviews.append(agent.review(checkout, context, focus))
+        if all(review.get("verdict") == "approve" for review in reviews):
+            self.record("approved", number, sha, str(merge_meta.get("baseRefOid")), reviews)
 
         latest_meta = self.gh_json([
             "pr", "view", str(number), "--json", "headRefOid,baseRefOid,mergeStateStatus"
@@ -453,9 +511,13 @@ class Controller:
         if self.dry_run:
             self.log("dry_run_merge", number=number, sha=sha, reviews=reviews)
             return True
+        if any(review.get("verdict") != "approve" for review in reviews):
+            # Whatever let this through, the record must not call it approved.
+            self.record("accepted", number, sha, str(merge_meta.get("baseRefOid")), reviews)
         self.auth_preflight()
         self.run(["gh", "pr", "merge", str(number), "--repo", self.repo, "--squash", "--delete-branch", "--match-head-commit", sha])
         self.log("pr_merged", number=number, sha=sha, reviews=reviews)
+        self.record("merged", number, sha, str(merge_meta.get("baseRefOid")))
         return True
 
     def implement_issue(self, issue: dict[str, Any]) -> bool:
@@ -470,11 +532,9 @@ class Controller:
             self.labels(number, "human-review-required", "agent:failed")
             self.comment_once(number, "attempt-cap", f"The autonomous attempt cap ({maximum}) was reached. A human must decide the next step.")
             return True
-        attempts[key] = int(attempts.get(key, 0)) + 1
-        self.save()
         context = json.dumps(issue, indent=2)
         branch = f"agent/issue-{number}"
-        with tempfile.TemporaryDirectory(prefix=f"sparecycles-issue-{number}-") as temporary:
+        with self.count_attempt(attempts, key), tempfile.TemporaryDirectory(prefix=f"sparecycles-issue-{number}-") as temporary:
             root = Path(temporary)
             checkout = root / "repo"
             metadata_dir = root / "git-metadata"
@@ -536,7 +596,10 @@ class Controller:
             return False
         # Only the owner's titles: what the scout writes is then trusted, so outsiders must not be able to steer it.
         history = self.gh_json(["issue", "list", "--state", "all", "--limit", "80", "--author", self.owner(),
-                                "--json", "title,state"])
+                                "--json", "title,state,labels"])
+        # Problem reports can be filed with the owner's login; their titles are not the owner's words.
+        history = [{"title": i["title"], "state": i["state"]} for i in history
+                   if "user-report" not in {label["name"] for label in i.get("labels", [])}]
         with tempfile.TemporaryDirectory(prefix="sparecycles-scout-") as temporary:
             checkout = Path(temporary) / "repo"
             self.run(["git", "clone", "--quiet", "--depth", "1", f"https://github.com/{self.repo}.git", str(checkout)])
@@ -562,6 +625,7 @@ class Controller:
     def once(self) -> None:
         self.auth_preflight()
         self.reset_daily_cap()
+        self.post_records()
         handled = 0
         maximum = int(self.config.get("max_items_per_run", 2))
         pulls = self.gh_json(["pr", "list", "--state", "open", "--limit", "30", "--json",
@@ -620,13 +684,12 @@ def main() -> int:
                 return 0
             agent.ENGINE.update(name=str(config.get("engine", "claude")), model=str(config.get("model", "")))
             controller = Controller(config, dry_run=args.dry_run)
-            counted = json.dumps({key: controller.state.get(key, {}) for key in ("attempts", "repairs")})
             try:
+                agent.preflight()
+                if agent.ENGINE["name"] == "codex":
+                    controller.log("codex_preflight_ok", profiles=["read-only", "editing"])
                 controller.once()
             except agent.UsageLimit:
-                # Out of usage says nothing about the item: do not count the attempt against it.
-                controller.state.update(json.loads(counted))
-                controller.save()
                 controller.log("out_of_usage")
         return 0
     except AuthError as error:

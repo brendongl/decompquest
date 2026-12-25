@@ -27,7 +27,7 @@ jobs:
           go-version-file: go.mod
           cache: true
       - name: Formatting
-        run: test -z "$(gofmt -l app scanner relay internal webui)"
+        run: test -z "$(gofmt -l app registry scanner relay service internal webui)"
       - name: Unit tests
         run: go test ./...
       - name: Race tests
@@ -87,6 +87,8 @@ jobs:
           persist-credentials: false
       - name: Build the exact pull request
         run: docker build --pull -t sparecycles:pr-check .
+      - name: Build the report service
+        run: docker build --pull -f service/Dockerfile -t decompquest-service:pr-check .
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.12"

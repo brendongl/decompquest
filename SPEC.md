@@ -2,7 +2,7 @@
 _Updated: 2026-11-30 · Status: public website live; Docker/Linux preview beta; hand-in and hosted relay disabled_
 
 ## Launch update (v0.2): the release we advertise
-_Drafted 2026-12-25 · Status: draft, waiting for the owner's answers below_
+_Drafted 2026-12-25 · Status: agreed 2026-12-25, being built_
 
 ### What & why
 This is the release we post about. Two promises have to be true and visible before the first post:
@@ -20,8 +20,8 @@ because their tools run on Windows with no extra layer (35 projects in the catal
    automatically on a hosted Windows test machine for every release (test fixture, no retail game) and
    once by hand on a real PC with a real game. Claude and ChatGPT sign-in both work on Windows, or the one
    that does not is hidden there with an honest note.
-2. **No scary download.** Done when: the Windows file is code-signed, the website shows exactly what the
-   user will see on first open, and that is re-checked with a fresh download before each post.
+2. **No surprise download.** Done when: the website shows exactly what the user will see on first open of the
+   unsigned Windows file, and that is re-checked with a fresh download before each post.
 3. **Try it in one minute.** Done when: the first screen offers "Try the demo". With no AI sign-in, no
    game file and no internet, a small original demo game has its pieces compiled and byte-checked for real
    and turning green inside 60 seconds. The AI answers in the demo are recorded and labelled as recorded.
@@ -47,7 +47,7 @@ because their tools run on Windows with no extra layer (35 projects in the catal
    by state, the user's own pieces marked, updating live; one click saves a picture ("I rebuilt 12 pieces
    of <game>") with no personal details, ready to post.
 9. **Built by AI, in public.** Done when all four are true:
-   - The maintainer works under its own bot account, so GitHub shows who did what. (Today all 28 merged
+   - The maintainer works under its own bot account, so GitHub shows who did what. (Today all 25 merged
      changes show the owner's account.)
    - A "How this is built" page on the website is regenerated from GitHub automatically: changes written,
      reviewed and merged by agents, changes a person had to approve, typical time from report to fix, and
@@ -64,6 +64,12 @@ because their tools run on Windows with no extra layer (35 projects in the catal
     covers legality, "is my game uploaded", cost and AI plan rules; a help Discord exists; and three
     non-technical testers have each gone from download to first verified piece unaided, with every place
     they got stuck fixed or filed. No post goes out before this item passes.
+
+12. **Add your own project.** Done when: a decomp team can submit its repository on the website, most answers are read
+    from the repository, the rest are asked in plain words, and a small file they commit to their own repository proves
+    they agree and holds their limits. Projects that pass every automatic check are added to the list by themselves.
+    A project whose build scripts are not a known template shows as "Being checked" and runs on nobody's PC until it is
+    cleared, because those scripts run on every contributor's computer.
 
 ### Must never
 - Send work to a project that has not agreed to receive it, or past its ceiling or pause.
@@ -87,17 +93,16 @@ because their tools run on Windows with no extra layer (35 projects in the catal
 - Releases, signing, credentials and policy stay owner-only, and the public page says so.
 - The demo uses a small free compiler shipped inside the app.
 
-### Open questions
-- [NEEDS ANSWER] **Where work lands when a project is slow.** The Norrath hand-in (84 functions) is
-  unreviewed and that project was last active on 3 November; most of the 35 are personal AI forks.
-  (A) Only projects whose maintainer confirms. (B) Also run DecompQuest community forks for 2 or 3 launch
-  games, where our bot re-checks each piece against its own game copy and merges in minutes.
-- [NEEDS ANSWER] **Windows signing.** Microsoft's low-cost signing is not open to individuals outside the
-  USA and Canada. Apply for free open-source signing first; buy a certificate if refused; unsigned with a
-  "what you will see" guide as the last resort.
-- [NEEDS ANSWER] **Public home.** A domain name, where the small service runs, and a help Discord.
-- [NEEDS ANSWER] **AI plan rules.** Confirm Claude and ChatGPT plan terms allow an app to drive their
-  official tool unattended, and word the posts to match.
+### Decisions (owner, 2026-12-25: "yes for everything you recommend")
+- **Where work lands:** projects whose maintainer agrees, plus DecompQuest community forks for 2 or 3 launch games.
+  Four Swords Adventures is asked first. The owner's own Champions of Norrath work also waits for a yes there.
+- **Windows:** the plain `.exe` download is the only one. No Microsoft Store and no paid certificate at launch, so the
+  website shows honestly what Windows says on first open.
+- **AI plans:** wording says the app runs the official tool, signed in by the user. API keys stand beside plans. The
+  terms, the FAQ and the first-shift notice say plainly that using a Claude plan this way is a grey area and may or may
+  not be allowed. The owner chose not to ask Anthropic first. Moving ChatGPT to OpenAI's plan-usage route comes later.
+- **Public home:** decompquest.com; the report and counter service runs on the owner's server under it; a help Discord.
+- **Bot identity:** a GitHub App for the maintainer, and a separate account or App for problem reports.
 
 ## What & why
 Formerly Spare Cycles. The owner approved the DecompQuest name and DQ Match concept 3 on

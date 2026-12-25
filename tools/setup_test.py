@@ -4,6 +4,7 @@
 Runs the app in demo mode with fresh storage: no AI, game files or credentials.
 """
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -14,9 +15,181 @@ from playwright.sync_api import sync_playwright
 from pwa_test import free_port, wait_for_app
 
 
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def synthetic_disc(code):
+    """A made-up GameCube disc label. Contains no game data."""
+    disc = bytearray(0x20000)
+    disc[:6] = code.encode()
+    disc[0x1c:0x20] = bytes.fromhex("C2339F3D")
+    disc[0x20:0x2f] = b"Synthetic Quest"
+    return bytes(disc)
+
+
+def check_first_run(browser, app_bin, width, height):
+    """First open to a running shift: at most 6 clicks and no typing, with the defaults.
+
+    Real: folder suggestions, Dolphin settings, scan, exact match, copy-in, limits, notice, shift state.
+    Faked: the catalogue's checksums (so harmless files match) and the AI tool's sign-in.
+    """
+    with tempfile.TemporaryDirectory(prefix="decompquest-first-run-") as folder:
+        home = Path(folder) / "home"
+        games = home / "Emulators" / "My discs"
+        games.mkdir(parents=True)
+        (home / "Downloads").mkdir()
+        dolphin = home / ".config" / "dolphin-emu"
+        dolphin.mkdir(parents=True)
+        (dolphin / "Dolphin.ini").write_text(f"[General]\nISOPaths = 1\nISOPath0 = {games}\n")
+        program = b"synthetic program, not a game"
+        (games / "racer.dol").write_bytes(program)
+        (games / "<img id=file-injection>.iso").write_bytes(synthetic_disc("GMSP01"))
+        catalogue = json.loads((ROOT / "app" / "projects.json").read_text())
+        forks = [p for p in catalogue if p["supported"] and not p["finished"] and p["version"] == "GFZE01"]
+        assert len(forks) > 1, "fixture needs a game version with several teams"
+        for project in forks:
+            project["sha1"] = hashlib.sha1(program).hexdigest()
+        forks[0]["game"] = "Racer <img id=game-injection>"
+        forks[1]["game"] = forks[0]["game"]
+        data = Path(folder) / "data"
+        data.mkdir()
+        (data / "projects.json").write_text(json.dumps(catalogue))
+        (data / "config.json").write_text(json.dumps({"remoteMode": "off", "workDir": str(home / "work")}))
+        port = free_port()
+        base = f"http://127.0.0.1:{port}/"
+        # The dead proxy keeps the run offline, so the fixture catalogue is used.
+        env = {**os.environ, "HOME": str(home), "XDG_CONFIG_HOME": "", "DOLPHIN_EMU_USERPATH": "",
+               "HTTP_PROXY": "http://127.0.0.1:9", "HTTPS_PROXY": "http://127.0.0.1:9", "SPARECYCLES_NO_TRAY": "1"}
+        proc = subprocess.Popen([str(Path(app_bin).resolve()), "--data", str(data), "--port", str(port),
+                                 "--no-window", "--demo"], env=env, stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, text=True)
+        try:
+            wait_for_app(base, proc)
+            page = browser.new_page(viewport={"width": width, "height": height})
+            errors, clicks, signed = [], [], []
+            page.on("pageerror", lambda err: errors.append(str(err)))
+            page.route("**/api/provider", lambda route: route.fulfill(json={
+                "claude": {"installed": bool(signed), "loggedIn": bool(signed)},
+                "codex": {"installed": False, "loggedIn": False}, "install": {}, "login": {}}))
+            page.route("**/api/provider/install", lambda route: (signed.append(1), route.fulfill(json={"ok": True})))
+
+            def click(selector):
+                page.locator(selector).first.click()
+                clicks.append(selector)
+
+            def fits():
+                wide = page.evaluate("[...document.querySelectorAll('#app *')].filter(e => e.getBoundingClientRect().right > innerWidth + 1).map(e => e.outerHTML.slice(0, 120))")
+                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), f"screen is wider than the window: {wide[:3]}"
+
+            page.goto(base, wait_until="networkidle")
+            assert page.evaluate("!S.config.setupDone && !S.config.consentAt && S.config.handIn === ''")
+            page.evaluate("delete DQ.actions.demo; render()")
+            assert page.locator('[data-act="demo"]').count() == 0, "no demo button without a demo"
+            page.evaluate("DQ.actions.demo = () => {}; render()")
+            assert page.locator('[data-act="demo"]').count() == 1
+            fits()
+            click('[data-act="findgames"]')
+            page.wait_for_selector(".folder.sel")
+            assert page.locator(".folder.sel .path").all_inner_texts() == [str(games)], "only Dolphin's folder is ticked"
+            assert page.evaluate("api('api/library/status', {}).then(s => !s.running && s.checked === 0)"), "nothing is opened before Scan"
+            fits()
+            click('[data-act="libraryscan"]')
+            page.wait_for_selector('[data-act="usematches"]')
+            assert page.locator("h1").inner_text() == "You can help this game"
+            assert page.locator(".proj").count() == 1, "one row per game, not one per team"
+            assert page.locator(".proj .chk.on").count() == 1, "matches start ticked"
+            assert page.locator("#game-injection, #file-injection").count() == 0
+            page.locator('[data-act="unused"]').click()
+            assert "European version" in page.locator(".leftout").inner_text()
+            assert page.locator("#file-injection").count() == 0
+            page.locator('[data-act="otherteams"]').click()
+            first = page.evaluate("[...W.selected][0]")
+            page.locator('[data-act="useteam"]').first.click()
+            second = page.evaluate("[...W.selected]")
+            assert len(second) == 1 and second[0] != first, "choosing another team swaps it, never adds it"
+            nav = page.locator('[data-act="usematches"]').bounding_box()
+            assert nav and nav["y"] + nav["height"] <= height and nav["x"] + nav["width"] <= width
+            fits()
+            click('[data-act="usematches"]')
+            page.wait_for_selector('[data-act="install"][data-p="claude"]')
+            text = page.locator("#app").inner_text()
+            assert "Install Claude Code and sign in there" in text and "Not affiliated with or endorsed by" in text
+            assert "API key" in text
+            fits()
+            click('[data-act="install"][data-p="claude"]')
+            page.wait_for_selector("#consent")
+            page.wait_for_function("W.advice && W.advised")
+            assert "keeps 25% of your AI week for you" in page.locator("#app").inner_text()
+            assert page.locator("#cpuPct").count() == 0, "today's controls stay behind Advanced"
+            page.locator('[data-act="advanced"]').click()
+            assert page.locator("#cpuPct, #ramPct, #diskGB, #reserve, #workDir").count() == 5
+            page.locator('[data-act="advanced"]').click()
+            start = page.locator('[data-act="startfirst"]')
+            assert start.is_disabled(), "Start needs the tick"
+            refused = page.evaluate("api('api/setup/finish', {}).then(() => '', e => e.message)")
+            assert "notice" in refused and not page.evaluate("S.shift.active"), "the server refuses without the tick"
+            fits()
+            click("#consent")
+            click('[data-act="startfirst"]')
+            page.wait_for_function("S.shift.active && S.config.setupDone && S.config.consentAt")
+            page.wait_for_function("S.projects.filter(p => p.selected && p.gameOk).length === 1", timeout=15000)
+            assert page.evaluate("S.projects.find(p => p.selected).id") == second[0]
+            assert len(clicks) <= 6, clicks
+            assert page.evaluate("Object.values(typed).filter(Boolean).length") == 0
+            assert (games / "racer.dol").read_bytes() == program
+            fits()
+            print(f"PASS {width}px: first open to a running shift in {len(clicks)} clicks, no typing")
+
+            # "Add another game" goes through the same screens; an empty folder leads to the help screen.
+            page.locator('[data-act="opendash"]').click()
+            if width < 760:
+                page.evaluate("tab = 'games'; render()")
+            page.locator('[data-act="addgame"]:visible').click()
+            page.wait_for_selector(".folder.sel")
+            for row in page.locator(".folder.sel").all():
+                row.click()
+            assert page.locator('[data-act="libraryscan"]').is_disabled()
+            page.locator(".folder", has_text="Downloads").click()
+            page.locator('[data-act="libraryscan"]').click()
+            page.wait_for_selector(".works")
+            text = page.locator("#app").inner_text()
+            assert "your own copy" in text and "American version" in text and "Sonic Heroes" in text
+            assert page.locator('a[href="https://dolphin-emu.org/docs/guides/ripping-games/"]').count() == 1
+            assert page.locator('[data-act="demo"]').count() == 1
+            assert page.locator("#game-injection").count() == 0
+            fits()
+            page.evaluate("DQ.actions.demodone()")
+            page.wait_for_function("document.querySelector('.dash')")
+
+            # The main list holds only what runs here; everything else has a plain reason on its own page.
+            page.evaluate("W.forceWizard = true; W.selected = null; go('list')")
+            listed = page.locator("#app").inner_text()
+            hidden = page.evaluate("S.projects.filter(p => !p.available).map(p => p.game)")
+            shown = page.evaluate("[...document.querySelectorAll('.proj-t b')].map(e => e.textContent)")
+            assert hidden and shown and "Mario Kart DS" in hidden and "Mario Kart DS" not in listed
+            page.locator('[data-act="showlater"]').click()
+            assert page.locator("h1").inner_text() == "Coming later"
+            assert page.locator(".works li").count() == len(hidden)
+            assert page.evaluate("S.projects.every(p => p.available !== !!p.later)")
+            fits()
+            page.locator('[data-act="back"]').click()
+            assert page.locator("h1").inner_text() == "Games that work today"
+            assert not errors, errors
+            page.close()
+            print(f"PASS {width}px: nothing-found help, Coming later page and Back")
+        finally:
+            proc.terminate()
+            try:
+                proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+
+
 def main():
     args = argparse.ArgumentParser()
     args.add_argument("--app-bin", required=True)
+    args.add_argument("--part", choices=["all", "first-run", "settings"], default="all")
     opts = args.parse_args()
     with tempfile.TemporaryDirectory(prefix="decompquest-setup-") as folder:
         data = Path(folder)
@@ -35,7 +208,9 @@ def main():
             with sync_playwright() as p:
                 browser = p.chromium.launch()
                 try:
-                    for width, height in [(900, 820), (390, 844)]:
+                    for width, height in [(1440, 900), (390, 844)] if opts.part != "settings" else []:
+                        check_first_run(browser, opts.app_bin, width, height)
+                    for width, height in [(900, 820), (390, 844)] if opts.part != "first-run" else []:
                         page = browser.new_page(viewport={"width": width, "height": height})
                         errors = []
                         page.on("pageerror", lambda err: errors.append(str(err)))
@@ -49,14 +224,28 @@ def main():
                         adapter_row = page.evaluate("projRow({id:'review-fixture',repo:'owner/project',game:'Synthetic console',template:'n64-gex',supported:true,aiPolicy:'assisted',supportNote:'Clean whole-game check required',progressPct:0})")
                         assert 'Experimental adapter' in adapter_row and 'Clean whole-game check required' in adapter_row
                         unknown_row = page.evaluate("projRow({id:'policy-fixture',repo:'owner/project',game:'Synthetic policy',supported:false,aiPolicy:'unconfirmed',progressPct:0})")
+                        later_row = page.evaluate("laterRow({id:'policy-fixture',repo:'owner/project',game:'Synthetic policy',supported:false,aiPolicy:'unconfirmed'})")
+                        assert 'AI permission unconfirmed' in later_row
                         assert 'AI permission unconfirmed' in unknown_row and 'AI-assisted' not in unknown_row
-                        page.evaluate("async () => { await api('api/shift', {action:'start'}); await refresh(); }")
+                        if width == 900:
+                            # An existing install is asked once, by its own Start button.
+                            refused = page.evaluate("api('api/shift', {action:'start'}).then(() => '', e => e.message)")
+                            assert "notice" in refused and not page.evaluate("S.shift.active")
+                            page.locator('[data-act="start"]:visible').click()
+                            go = page.locator('[data-act="consentstart"]')
+                            assert go.is_disabled()
+                            page.locator("#consent").click()
+                            go.click()
+                            page.wait_for_function("S.shift.active && S.config.consentAt")
+                            page.evaluate("async () => { await api('api/shift', {action:'stop'}); await refresh(); }")
+                        page.locator('[data-act="start"]:visible').click()
+                        page.wait_for_function("S.shift.active")
                         assert page.evaluate("S.shift.active")
                         page.evaluate("async () => { await api('api/config', {shiftActive:false, idleMinutes:30}); await refresh(); }")
                         assert page.evaluate("S.shift.active && S.config.idleMinutes === 0")
                         page.evaluate("async () => { await api('api/shift', {action:'stop'}); await refresh(); }")
                         assert not page.evaluate("S.shift.active")
-                        page.evaluate("W.forceWizard = true; W.selected = new Set(); step = 4; render()")
+                        page.evaluate("W.forceWizard = true; W.selected = new Set(); step = 'list'; render()")
                         nav = page.locator('[data-act="savegames"]')
                         assert nav.is_disabled(), "Continue must require a selection"
                         page.locator('[data-act="toggleproj"]').first.click()
@@ -76,15 +265,24 @@ def main():
                         library = data / f"library-{width}"
                         library.mkdir()
                         (library / "synthetic.dol").write_bytes(b"not a real game")
+                        page.evaluate("go('find')")
+                        page.wait_for_function("W.folders")
+                        page.locator('[data-act="typepath"]').click()
                         page.locator('#library-path').fill(str(library))
+                        page.wait_for_timeout(3300)
+                        assert page.locator('#library-path').input_value() == str(library), 'typed path must survive refreshes'
+                        page.locator('[data-act="addpath"]').click()
+                        page.wait_for_function("W.folders[0].source === 'chosen'")
+                        page.evaluate("W.folders.forEach((f, i) => { f.on = i === 0; }); render()")
                         page.locator('[data-act="libraryscan"]').click()
                         page.wait_for_function("W.library && !W.library.running && W.library.checked === 1", timeout=15000)
                         assert page.evaluate("W.library.matched") == 0
-                        assert 'Scan finished' in page.locator('#app').inner_text()
+                        page.wait_for_selector('.works')
+                        assert '1 file checked' in page.locator('#app').inner_text()
                         assert (library / 'synthetic.dol').read_bytes() == b'not a real game'
                         assert page.evaluate("W.library.problems.length > 0")
-                        page.locator('summary', has_text='Recent files that did not match').click()
-                        assert 'synthetic.dol' in page.locator('details').inner_text()
+                        assert page.evaluate("W.library.problems[0].file") == 'synthetic.dol'
+                        page.evaluate("go('files')")
                         assert page.locator('#file').get_attribute('accept') is None, 'Serial-named PS2 files must not be hidden by extension filters'
                         assert 'RAR' in page.locator('#drop').inner_text()
                         assert '.z64/.v64/.n64' in page.locator('#drop').inner_text()

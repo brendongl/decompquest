@@ -36,6 +36,12 @@ type Piece struct {
 	Attempts       int       `json:"attempts"`
 	Note           string    `json:"note"`
 	PRURL          string    `json:"prUrl,omitempty"`
+	Branch         string    `json:"branch,omitempty"` // branch it was sent on; see handin.go
+	Blob           string    `json:"blob,omitempty"`   // git name of the file content that was sent
+	Review         string    `json:"review,omitempty"` // "changes" when the team asked for changes
+	SentAt         time.Time `json:"sentAt"`
+	ClosedAt       time.Time `json:"closedAt"`
+	Settled        bool      `json:"settled,omitempty"` // checked for another computer sending at the same moment
 	Started        time.Time `json:"started"`
 	Updated        time.Time `json:"updated"`
 	CostUSD        float64   `json:"costUsd"`
@@ -151,6 +157,10 @@ func liveLog(s string) {
 // ---------- shift control ----------
 
 func startShift(hours float64) {
+	if getConfig().ConsentAt == "" {
+		logf("shift not started: the notice before the first shift has not been accepted")
+		return
+	}
 	if !beginUpdateActivity() {
 		return
 	}
@@ -293,8 +303,9 @@ func tick() {
 			}
 		}
 	}
-	if !found {
-		setLive("waiting", "Pick a game and add your copy of it")
+	checks := projectsToCheck(p.ID)
+	if !found && len(checks) == 0 {
+		setLive("waiting", noGameReason())
 		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -328,7 +339,18 @@ func tick() {
 	if isDD(p) {
 		work = ddWorkOnce
 	}
-	if err := work(ctx, p); err != nil {
+	checkOthers(ctx, checks)
+	if !found || ctx.Err() != nil {
+		return
+	}
+	stMu.Lock()
+	live.Project = p.ID
+	stMu.Unlock()
+	err := checkWaitingWork(ctx, p)
+	if err == nil {
+		err = work(ctx, p)
+	}
+	if err != nil {
 		liveLog("Problem: " + err.Error())
 		logf("work error: %v", err)
 		if why := blockedByWindows(err.Error(), smartAppControlOn()); why != "" {
@@ -341,6 +363,11 @@ func tick() {
 }
 
 func finishPiece(pc *Piece, status string, match float64, note string) {
+	if p, ok := projectByID(pc.Project); status == "ready" && ok && !isDD(p) {
+		if err := recordVerified(p.ID, pc.ID); err != nil { // queued again before it is sent
+			logf("hand-in queue %s: %v", p.ID, err)
+		}
+	}
 	withState(func() {
 		pc.Status, pc.Match, pc.Note, pc.Updated = status, match, note, time.Now()
 		live.PieceID = ""
@@ -439,36 +466,6 @@ func summarizeEvent(ln string) string {
 		}
 	}
 	return ""
-}
-
-// claimedSources: files someone else has an open issue/PR about (we never take over claimed work).
-func claimedSources(p Project) map[string]bool {
-	out := map[string]bool{}
-	b, err := githubAPI("GET", "repos/"+p.Repo+"/issues?state=open&per_page=100", nil, getConfig().GitHubToken)
-	if err != nil {
-		return out
-	}
-	var is []struct {
-		Title string `json:"title"`
-		User  struct {
-			Login string `json:"login"`
-		} `json:"user"`
-	}
-	_ = json.Unmarshal(b, &is)
-	me := getConfig().GitHubUser
-	for _, i := range is {
-		if me != "" && i.User.Login == me {
-			continue
-		}
-		for _, w := range strings.FieldsFunc(i.Title, func(r rune) bool { return r == ' ' || r == ':' || r == ',' || r == '`' }) {
-			if strings.Contains(w, ".c") || strings.Contains(w, "/") {
-				out[filepath.Base(w)] = true
-				out[strings.TrimSuffix(filepath.Base(w), filepath.Ext(w))+".cpp"] = true
-				out[strings.TrimSuffix(filepath.Base(w), filepath.Ext(w))+".c"] = true
-			}
-		}
-	}
-	return out
 }
 
 // pctText never rounds an unfinished match up to 100%.

@@ -15,7 +15,7 @@ func isolateShift(t *testing.T) {
 	t.Helper()
 	oldCfg, oldData, oldState, oldLive, oldCancel, oldDisk := getConfig(), dataDir, st, live, shCancel, diskUsed
 	dataDir = t.TempDir()
-	cfg = Config{SetupDone: true, Provider: "api", MoneyCap: 5, IdleMinutes: 30, WorkDir: dataDir, ReservePct: 25}
+	cfg = Config{SetupDone: true, ConsentAt: "2026-01-01T00:00:00Z", Provider: "api", MoneyCap: 5, IdleMinutes: 30, WorkDir: dataDir, ReservePct: 25}
 	st, live, shCancel, diskUsed = State{WeeklyPct: -1}, Live{}, nil, 0
 	t.Cleanup(func() {
 		cfg, dataDir, st, live, shCancel, diskUsed = oldCfg, oldData, oldState, oldLive, oldCancel, oldDisk

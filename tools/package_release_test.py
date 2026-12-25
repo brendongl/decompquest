@@ -38,10 +38,25 @@ class ReleasePackagingTests(unittest.TestCase):
             self.assertIn("main.updateSequence=9", flags)
             self.assertIn("main.updatePublicKey=" + KEY, flags)
             self.assertIn("main.previewBuild=true", flags)
+            self.assertIn("main.handInBuild=true", flags)
             self.assertIn("main.releaseMetadataRequired=true", flags)
             self.assertEqual("-H=windowsgui" in flags, goos == "windows")
             self.assertEqual((env["GOOS"], env["GOARCH"], env["CGO_ENABLED"]), (goos, arch, "0"))
             self.assertEqual(env["GOPROXY"], "off")
+
+    def test_github_client_id(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "id.txt"
+            self.assertEqual(release.github_client_id(path), "")
+            path.write_text("Ov23liAbCdEfGhIjKlMn\n")
+            self.assertEqual(release.github_client_id(path), "Ov23liAbCdEfGhIjKlMn")
+            path.write_text("x -X main.version=9")
+            with self.assertRaises(ValueError):
+                release.github_client_id(path)
+
+    def test_docker_stays_local(self):
+        dockerfile = (Path(__file__).resolve().parents[1] / "Dockerfile").read_text(encoding="utf-8")
+        self.assertNotIn("handInBuild", dockerfile)
 
     def test_output_must_be_new_and_outside_checkout(self):
         with tempfile.TemporaryDirectory() as temp:

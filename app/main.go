@@ -18,6 +18,7 @@ import (
 var (
 	version        = "0.1.0-preview-dev"
 	previewBuild   = "true"
+	handInBuild    = "false" // only the reviewed release build sets "true"; see docs/hand-in.md
 	defaultRelay   = ""
 	registryURL    = "https://raw.githubusercontent.com/sparecycles/sparecycles/main/registry/projects.json"
 	projectHome    = "https://github.com/sparecycles/sparecycles"
@@ -43,7 +44,7 @@ func main() {
 	portable := flag.Bool("portable", false, "run from this folder without installing (Windows)")
 	disableHandInFlag := flag.Bool("disable-hand-in", false, "verify work but never submit it (safe testing)")
 	flag.Parse()
-	disableHandIn = previewBuild == "true" || *disableHandInFlag || os.Getenv("SPARECYCLES_DISABLE_HANDIN") == "1"
+	disableHandIn = handInBuild != "true" || *disableHandInFlag || os.Getenv("SPARECYCLES_DISABLE_HANDIN") == "1"
 	if v := os.Getenv("SPARECYCLES_DATA"); v != "" && *data == "" {
 		*data = v
 	}

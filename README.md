@@ -5,25 +5,25 @@
 
 # DecompQuest
 
-**Website:** [brendongl.github.io/decompquest](https://brendongl.github.io/decompquest/)
+[Website](https://decompquest.com/) · [Questions and answers](docs/FAQ.md) ·
+[How AI builds this app](https://decompquest.com/how-its-built.html)
 
 > **Preview beta:** Docker and Linux only. It verifies work and saves it locally, but cannot submit anything
 > to game projects yet. Windows test downloads are experimental, not supported releases. The hosted phone
 > link and macOS releases are not part of this preview.
 
-**You're a gamer. You pay for an AI. You probably have usage left at the end of the week.**
-DecompQuest turns that leftover into verified game decompilation ("decomp") work for open-source projects
+**Put your leftover AI time to work.**
+DecompQuest turns it into verified game decompilation ("decomp") work for open-source projects
 that are rebuilding classic games, so they can be preserved and run anywhere, forever.
-
-No coding. No terminal. Download, sign in, pick your games, done.
 
 ![Dashboard](mockups/dash2.png)
 
 ## How it works
 
 1. **Download** the file for your computer (see [Releases](../../releases)) and double-click it.
-2. **Connect your AI.** Sign in to Claude (Pro/Max) or ChatGPT (Plus/Pro) in your browser, or paste an API key
-   (OpenRouter, Anthropic, OpenAI, Google, DeepSeek or any OpenAI-compatible service) with a weekly money cap.
+2. **Install Claude Code (or Codex) and sign in there**, or paste an API key (OpenRouter, Anthropic, OpenAI, Google,
+   DeepSeek or any OpenAI-compatible service) with a weekly money cap. An API key is the clearest route under the AI
+   companies' rules: [what we found](docs/FAQ.md#do-the-ai-plan-rules-allow-this).
 3. **Set your limits.** How much CPU, memory and disk it may use, which folder, and how long each shift runs
    (1 h, 3 h, 5 h, custom, or until you stop it).
 4. **Pick games.** Only projects that openly welcome AI help, or are already AI-assisted, are listed.
@@ -74,7 +74,8 @@ DecompQuest is running, not remote push messages.
 ## Privacy
 
 - Your AI login is handled by the official Claude Code / Codex tools. DecompQuest never reads or stores it.
-- Game files stay on your computer, always.
+- Your game file is never uploaded. The AI you choose does see some of the game's code: [exactly what is
+  sent](docs/FAQ.md#is-my-game-uploaded).
 - Stats are opt-in and are only counts (pieces finished, % added per project) for the community totals.
 
 ## Downloads
@@ -106,8 +107,8 @@ when Docker runs on your computer. Without the key, even a published localhost
 port is view-only: a proxy's Host header is not proof of who is connecting.
 The `/data` volume keeps setup, downloaded tools and work across upgrades.
 Change the CPU and memory values to the hard maximums you want Docker to enforce. Do not remove `127.0.0.1`
-unless you intentionally want the dashboard reachable from your network; use DecompQuest' private phone link
-for remote access.
+unless you intentionally want the dashboard reachable from your network; the hosted phone link is not
+available yet.
 
 For direct access from a phone on the same trusted LAN, publish `-p 16420:6420` (without the `127.0.0.1:`
 prefix) and open the keyed LAN URL printed in the container log. Without the key the page is view-only. Plain
@@ -167,4 +168,4 @@ Clear routine issues may be triaged, implemented, tested, repaired and merged by
 Documentation needs two fresh file-confined approvals; routine product code needs a third test-integrity
 review. The owner-only controls in [maintainer/README.md](maintainer/README.md) always wait for a person.
 
-MIT licensed. Fonts: Space Grotesk and JetBrains Mono (SIL OFL).
+Independent project, not affiliated with or endorsed by Anthropic or OpenAI. MIT licensed. Fonts: Space Grotesk and JetBrains Mono (SIL OFL).

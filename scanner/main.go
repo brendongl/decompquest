@@ -1082,7 +1082,17 @@ var (
 	mdNoise    = regexp.MustCompile(`[*_` + "`" + `]`)
 )
 
+// knownNames: repositories whose own text does not name the game plainly. Checked by hand (disc ID or repository page).
+var knownNames = map[string]string{
+	"freeqaz/rb3":                     "Rock Band 3",
+	"grien25/sdwiidecomp":             "Spider-Man: Shattered Dimensions",
+	"nautaro/dbz-bt4-tag-team-decomp": "Dragon Ball Z: Budokai Tenkaichi 4",
+}
+
 func gameName(r repoInfo, readme string) string {
+	if n := knownNames[strings.ToLower(r.FullName)]; n != "" {
+		return n
+	}
 	for _, s := range []string{r.Description, firstProse(readme)} {
 		if m := descGameRe.FindStringSubmatch(s); m != nil {
 			if n := tidyName(m[1]); len(n) > 2 && len(n) < 80 {

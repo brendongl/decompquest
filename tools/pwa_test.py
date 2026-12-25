@@ -226,7 +226,7 @@ async def main(base_override: str | None = None, app_bin: str | None = None) -> 
         # json.Unmarshal overlays this on the app defaults, so all unrelated
         # config remains realistic while the test starts directly on dashboard.
         (data / "config.json").write_text(
-            json.dumps({"setupDone": True, "nickname": "PWA Test", "remoteMode": "off", "shiftActive": False}),
+            json.dumps({"setupDone": True, "consentAt": "2026-01-01T00:00:00Z", "nickname": "PWA Test", "remoteMode": "off", "shiftActive": False}),
             encoding="utf-8",
         )
         env = os.environ.copy()

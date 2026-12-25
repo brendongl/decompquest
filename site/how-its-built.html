@@ -1,0 +1,62 @@
+    <div class="page built">
+      <header class="page-head">
+        <h1>AI agents build this app. Check for yourself.</h1>
+        <p>Below is every change merged into DecompQuest, read from GitHub's public record every six hours. It shows what agents did, what was held for a person, and what nobody wrote down.</p>
+        <p class="updated">Last read: <time datetime="{{updated_iso}}">{{updated}}</time></p>
+        {{stale}}
+      </header>
+
+      <section aria-labelledby="wall-heading">
+        <h2 id="wall-heading">{{total}}, oldest first</h2>
+        {{wall}}
+        <ul class="legend">
+          <li><span class="square pipeline" aria-hidden="true"></span>Written by the maintainer agent, from an issue</li>
+          <li><span class="square disclosed" aria-hidden="true"></span>Says an AI wrote it or helped</li>
+          <li><span class="square unknown" aria-hidden="true"></span>Who wrote it is not recorded</li>
+          <li><span class="square disclosed held" aria-hidden="true"></span>Orange edge: held for a person</li>
+        </ul>
+      </section>
+
+      <section aria-labelledby="facts-heading">
+        <h2 id="facts-heading">What the record shows</h2>
+        <table class="facts">
+          <thead><tr><th scope="col">Merged changes that</th><th scope="col">Answer</th><th scope="col">How we know</th></tr></thead>
+          <tbody>{{facts}}</tbody>
+        </table>
+      </section>
+
+      <section aria-labelledby="loop-heading">
+        <h2 id="loop-heading">How a problem becomes an update</h2>
+        <p class="lead">This is the path the project is built for. The table above shows how much of it has really happened.</p>
+        <ol class="loop">
+          <li><h3>Report</h3><p>Anyone opens an issue.</p></li>
+          <li class="agent"><h3>An agent writes a fix</h3><p>In a throwaway copy, with no GitHub login.</p></li>
+          <li class="agent"><h3>Checks</h3><p>GitHub's computers build and test it.</p></li>
+          <li class="agent"><h3>2 or 3 reviews</h3><p>Fresh agents each look for different faults. Code gets three, documents two.</p></li>
+          <li class="agent"><h3>Merge</h3><p>Only the exact version they approved.</p></li>
+          <li class="person"><h3>Signed update</h3><p>A person signs and publishes it.</p></li>
+        </ol>
+        <p class="loop-back">If a check fails or any reviewer says no, it goes back to the agent. After a few failed tries it stops and waits for a person.</p>
+      </section>
+
+      <section class="split" aria-labelledby="person-heading">
+        <div><h2 id="person-heading">What stays with a person</h2></div>
+        <ul class="plain-list">
+          <li><strong>Releases.</strong> Agents cannot publish a download.</li>
+          <li><strong>Signing.</strong> The key that signs updates is <a href="https://github.com/brendongl/decompquest/blob/main/docs/update-signing.md">kept off GitHub</a> and away from the agents.</li>
+          <li><strong>Logins.</strong> Agents that write and review never get a password or access token.</li>
+          <li><strong>The rules.</strong> Requests from anyone else to change <a href="https://github.com/brendongl/decompquest/blob/main/maintainer/policy.py">protected files</a> wait for the owner. When the owner asks for such a change, agents <a href="https://github.com/brendongl/decompquest/blob/main/maintainer/README.md">may review and merge it</a> without a second look from a person.</li>
+        </ul>
+      </section>
+
+      <section aria-labelledby="latest-heading">
+        <h2 id="latest-heading">Latest changes</h2>
+        <ol class="ledger">{{latest}}</ol>
+        {{older}}
+      </section>
+
+      <section class="method" aria-labelledby="method-heading">
+        <h2 id="method-heading">How this page is made</h2>
+        <p><a href="https://github.com/brendongl/decompquest/blob/main/tools/build_record.py">One script</a> reads branch names, labels, comments, commits, linked issues and check results. It does not guess: if GitHub does not show something, the page says "not recorded". If GitHub cannot be read, the last good record stays up with its date. The first version of the code was put online before this record starts, so it is not counted. You can also <a href="record.json">download the record</a>.</p>
+      </section>
+    </div>

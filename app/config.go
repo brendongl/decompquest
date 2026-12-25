@@ -12,6 +12,7 @@ import (
 // Config is everything the user chose in the wizard. Stored as JSON in the app data folder.
 type Config struct {
 	SetupDone  bool   `json:"setupDone"`
+	ConsentAt  string `json:"consentAt"`  // when the player ticked the notice before the first shift
 	TimeFormat string `json:"timeFormat"` // "12h" or "24h"
 
 	// AI
@@ -44,7 +45,7 @@ type Config struct {
 	Projects []ProjectChoice `json:"projects"`
 
 	// Hand-in
-	HandIn      string `json:"handIn"` // "github" | "bot"
+	HandIn      string `json:"handIn"` // "" = not chosen yet | "github"; sending also needs a yes per game (handin_choice.go)
 	Nickname    string `json:"nickname"`
 	GitHubToken string `json:"githubToken,omitempty"`
 	GitHubUser  string `json:"githubUser,omitempty"`
@@ -89,7 +90,6 @@ func defaultConfig() Config {
 		RAMPct:      25,
 		DiskGB:      disk,
 		ShiftHours:  0,
-		HandIn:      "bot",
 		Nickname:    "NightOwl_" + randCode(4),
 		StatsOptIn:  false,
 		InstallID:   randCode(16),
@@ -113,6 +113,9 @@ func loadConfig() {
 	cfg.IdleMinutes = 0
 	cfg.ShiftActive = false
 	cfg.TimeFormat = normalizeTimeFormat(cfg.TimeFormat)
+	if !cfg.SetupDone && cfg.HandIn == "bot" {
+		cfg.HandIn = "" // the old default was saved before anybody chose it
+	}
 	if a, err := filepath.Abs(cfg.WorkDir); err == nil && cfg.WorkDir != "" {
 		cfg.WorkDir = a
 	}

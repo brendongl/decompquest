@@ -73,7 +73,7 @@
   },
   {
     "id": "rb3",
-    "game": "AI-assisted fork of MiloHax's Rock Band 3",
+    "game": "Rock Band 3",
     "console": "Wii",
     "region": "USA",
     "repo": "freeqaz/rb3",
@@ -436,7 +436,7 @@
   },
   {
     "id": "sdwiidecomp",
-    "game": "SDWiiDecomp",
+    "game": "Spider-Man: Shattered Dimensions",
     "console": "Wii",
     "region": "USA",
     "repo": "Grien25/SDWiiDecomp",
@@ -2324,7 +2324,7 @@
   },
   {
     "id": "dbz-bt4-tag-team",
-    "game": "Windows",
+    "game": "Dragon Ball Z: Budokai Tenkaichi 4",
     "console": "PS2",
     "region": "USA",
     "repo": "NauTaro/DBZ-BT4-Tag-Team-Decomp",

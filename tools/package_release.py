@@ -61,6 +61,16 @@ def output_path(repo, output):
     return output
 
 
+def github_client_id(path=Path(__file__).resolve().parents[1] / "release/github-client-id.txt"):
+    """Public ID of the GitHub sign-in app. Without the file, the app keeps work local and says why."""
+    if not path.exists():
+        return ""
+    value = path.read_text(encoding="ascii").strip()
+    if not re.fullmatch(r"[A-Za-z0-9.]{10,40}", value):
+        raise ValueError("release/github-client-id.txt must hold one GitHub client ID")
+    return value
+
+
 def build_command(version, sequence, public_key, goos, arch, output):
     validate(version, sequence, public_key)
     if (goos, arch) not in {(p[0], p[1]) for p in PLATFORMS}:
@@ -69,8 +79,11 @@ def build_command(version, sequence, public_key, goos, arch, output):
     if goos == "windows":
         flags.append("-H=windowsgui")
     for value in (f"main.version={version[1:]}", "main.previewBuild=true",
+                  # The one switch that lets the app send work at all. Docker and plain builds leave it off.
+                  "main.handInBuild=true", f"main.githubClientID={github_client_id()}",
                   "main.registryURL=https://raw.githubusercontent.com/brendongl/decompquest/main/registry/projects.json",
                   "main.projectHome=https://github.com/brendongl/decompquest",
+                  "main.serviceURL=https://api.decompquest.com",
                   f"main.updatePublicKey={public_key}", f"main.updateSequence={sequence}",
                   "main.releaseMetadataRequired=true"):
         flags.extend(("-X", value))
