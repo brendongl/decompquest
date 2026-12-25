@@ -46,8 +46,8 @@ int steam_size(int age) {
 
 int sky_color(int row) {
     int red = 1 + row;
-    int green = 1 + row / 3;
-    int blue = 4 + row / 4;
+    int green = 1 + row / 5;
+    int blue = 4 + row / 3;
     return red * 256 + green * 16 + blue;
 }
 

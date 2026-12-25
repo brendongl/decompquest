@@ -17,13 +17,13 @@ var answersJSON []byte
 // checks the code again every time.
 type Try struct {
 	Code string `json:"code"`
-	Note string `json:"note"` // the AI's own one-line comment
 }
 
 // Piece is one function of the game.
 type Piece struct {
 	ID       string `json:"id"`
 	Title    string `json:"title"`
+	Short    string `json:"short"`  // for the map of blocks
 	Effect   string `json:"effect"` // what starts working in the game
 	Tries    []Try  `json:"tries"`
 	Original string `json:"original"` // the bytes to match

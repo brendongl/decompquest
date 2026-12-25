@@ -239,7 +239,8 @@ func (c *compiler) temp() byte {
 }
 
 func (c *compiler) function(want string) {
-	if !c.accept("void") {
+	answers := !c.accept("void")
+	if answers {
 		c.expect("int")
 	}
 	if t := c.name(); t.text != want {
@@ -264,6 +265,8 @@ func (c *compiler) function(want string) {
 	// A closing return is only needed when something can still reach the end.
 	if n := len(c.code); n > 1 && c.code[n-2][0] == opRET && !c.jumpsTo(n-1) {
 		c.code = c.code[:n-1]
+	} else if answers {
+		fail(c.peek().line, "%s can reach its end without returning an answer", want)
 	}
 }
 

@@ -1,1 +1,175 @@
-{"pieces":[]}
+{
+ "model": "Claude Haiku 5.5",
+ "recorded": "2026-12-25",
+ "pieces": [
+  {
+   "id": "roof_height",
+   "short": "Rooftops",
+   "title": "Build the rooftops",
+   "effect": "Rooftops appear",
+   "tries": [
+    {
+     "code": "int roof_height(int x) {\n    int t;\n    int h;\n    t = x / 5;\n    h = 30 + (t * 7 % 4) * 8;\n    if (t % 3 == 1) {\n        h = h + 10;\n    }\n    return h;\n}\n"
+    }
+   ]
+  },
+  {
+   "id": "hero_frame",
+   "short": "Dot",
+   "title": "Draw Dot, the kettle",
+   "effect": "Dot appears",
+   "tries": [
+    {
+     "code": "int hero_frame(int time) {\n    if (on_roof) {\n        return time / 8 % 3;\n    }\n    return 3;\n}\n"
+    },
+    {
+     "code": "int hero_frame(int time) {\n    if (!on_roof) {\n        return 3;\n    }\n    return time / 8 % 3;\n}\n"
+    }
+   ]
+  },
+  {
+   "id": "walk_on",
+   "short": "Walking",
+   "title": "Get Dot walking",
+   "effect": "The town rolls by",
+   "tries": [
+    {
+     "code": "void walk_on(void)\n{\n    scroll = scroll + 1;\n    if (streak > 4) {\n        scroll = scroll + 1;\n    }\n    return;\n}\n"
+    }
+   ]
+  },
+  {
+   "id": "fall_and_land",
+   "short": "Falling",
+   "title": "Let Dot fall and land",
+   "effect": "Dot has weight",
+   "tries": [
+    {
+     "code": "void fall_and_land(void) {\n    speed = speed + 3;\n    hero_y = hero_y - speed / 16;\n    on_roof = 0;\n    if (hero_y <= ground) {\n        hero_y = ground;\n        speed = 0;\n        on_roof = 1;\n    }\n}\n"
+    }
+   ]
+  },
+  {
+   "id": "chimney_at",
+   "short": "Chimneys",
+   "title": "Put up the chimneys",
+   "effect": "Chimneys to hop over",
+   "tries": [
+    {
+     "code": "int chimney_at(int x)\n{\n    if (x < 14)\n        return 0;\n    if (x % 5 != 2)\n        return 0;\n    return (x * 3) % 7 < 4 ? 14 : 0;\n}\n"
+    }
+   ]
+  },
+  {
+   "id": "hop",
+   "short": "Hop",
+   "title": "Teach Dot to hop",
+   "effect": "Dot can hop",
+   "tries": [
+    {
+     "code": "void hop(void)\n{\n    if (button != 0 && on_roof != 0) {\n        speed = -58;\n        on_roof = 0;\n        steam = 24;\n    }\n    if (button == 0) {\n        if (speed < -30) {\n            speed = -30;\n        }\n    }\n}\n"
+    },
+    {
+     "code": "void hop(void)\n{\n    if (button && on_roof) {\n        speed = -58;\n        on_roof = 0;\n        steam = 24;\n    }\n    if (!button) {\n        if (speed < -30) {\n            speed = -30;\n        }\n    }\n}\n"
+    }
+   ]
+  },
+  {
+   "id": "steam_size",
+   "short": "Steam",
+   "title": "Puff some steam",
+   "effect": "Steam on every hop",
+   "tries": [
+    {
+     "code": "int steam_size(int age)\n{\n    int size = 2 + age / 4;\n    if (age > 16)\n    {\n        size = 24 - age;\n    }\n    return size;\n}\n"
+    }
+   ]
+  },
+  {
+   "id": "sky_color",
+   "short": "Sky",
+   "title": "Paint the evening sky",
+   "effect": "The sky lights up",
+   "tries": [
+    {
+     "code": "int sky_color(int row) {\n    int a = row + 1;\n    int b = 1 + row / 5;\n    int c = 4 + row / 3;\n    return a * 0x100 + b * 0x10 + c;\n}\n"
+    },
+    {
+     "code": "int sky_color(int row) {\n    int a = 1 + row;\n    int b = 1 + row / 5;\n    int c = 4 + row / 3;\n    return a * 0x100 + b * 0x10 + c;\n}\n"
+    }
+   ]
+  },
+  {
+   "id": "star_at",
+   "short": "Stars",
+   "title": "Hang the stars",
+   "effect": "Stars come out",
+   "tries": [
+    {
+     "code": "int star_at(int x, int y)\n{\n    int h = x * 37 + y * 91;\n    h = h ^ (h >> 3);\n    return h % 29 == 0;\n}\n"
+    }
+   ]
+  },
+  {
+   "id": "sugar_at",
+   "short": "Sugar",
+   "title": "Scatter the sugar cubes",
+   "effect": "Sugar to collect",
+   "tries": [
+    {
+     "code": "int sugar_at(int x)\n{\n    int m = x % 10;\n\n    if (x < 12 || m > 4) {\n        return 0;\n    }\n    return 26 + m * (4 - m) * 5;\n}\n"
+    }
+   ]
+  },
+  {
+   "id": "touching",
+   "short": "Catching",
+   "title": "Let Dot catch the sugar",
+   "effect": "Dot picks up sugar",
+   "tries": [
+    {
+     "code": "int touching(int dx, int dy)\n{\n    if (dx < 0)\n        dx = 0 - dx;\n    if (dy < 0)\n        dy = 0 - dy;\n    if (dx < 13)\n        if (dy < 15)\n            return 1;\n    return 0;\n}\n"
+    },
+    {
+     "code": "int touching(int dx, int dy)\n{\n    if (dx < 0)\n        dx = 0 - dx;\n    if (dy < 0)\n        dy = 0 - dy;\n    if (dx < 13 && dy < 15)\n        dx = 1;\n    else\n        dx = 0;\n}\n"
+    },
+    {
+     "code": "int touching(int dx, int dy)\n{\n    if (dx < 0)\n        dx = 0 - dx;\n    if (dy < 0)\n        dy = 0 - dy;\n    if (dx < 13 && dy < 15)\n        dx = 1;\n    else\n        dx = 0;\n    return dx;\n}\n"
+    }
+   ]
+  },
+  {
+   "id": "add_score",
+   "short": "Score",
+   "title": "Count the score",
+   "effect": "The score counts",
+   "tries": [
+    {
+     "code": "void add_score(void)\n{\n    streak = streak + 1;\n    score = score + 10;\n    if (streak % 5 == 0) {\n        score = score + 50;\n    }\n}\n"
+    }
+   ]
+  },
+  {
+   "id": "window_lit",
+   "short": "Windows",
+   "title": "Switch on the windows",
+   "effect": "Lights in the windows",
+   "tries": [
+    {
+     "code": "int window_lit(int x, int floor, int time) {\n    int h = x * 13 + floor * 7;\n    if (h % 4 == 0) {\n        return 0;\n    }\n    return (h + time / 90) % 5 != 0;\n}\n"
+    }
+   ]
+  },
+  {
+   "id": "paint",
+   "short": "Colours",
+   "title": "Bring back the colours",
+   "effect": "Full colour",
+   "tries": [
+    {
+     "code": "int paint(int part)\n{\n    if (part == 0) return 0xE84;\n    if (part == 1) return 0xFC8;\n    if (part == 2) return 0xA42;\n    if (part == 3) return 0x436;\n    if (part == 4) return 0x96A;\n    if (part == 5) return 0x214;\n    if (part == 6) return 0xFC5;\n    if (part == 7) return 0xC57;\n    return 0xFFE;\n}\n"
+    }
+   ]
+  }
+ ]
+}
