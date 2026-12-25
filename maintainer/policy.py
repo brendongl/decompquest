@@ -91,8 +91,12 @@ class Decision:
         return 3 if self.risk == "routine-code" else 2
 
 
-# What still stops the owner's own work: things no reviewer can inspect.
-UNINSPECTABLE = ("unsafe path", "unsafe repository", "binary or archive", "uninspectable")
+# Build scripts that may run on users' computers are approved here. Only the owner's own hand on the merge button is an
+# approval, so no automation merges a change of this file, whoever wrote it and whatever the labels or settings say.
+OWNER_ONLY = frozenset({"internal/projcheck/reviewed.json"})
+
+# What still stops the owner's own work: things no reviewer can inspect, and approvals only the owner can give.
+UNINSPECTABLE = ("only the owner", "unsafe path", "unsafe repository", "binary or archive", "uninspectable")
 
 
 def classify(files: list[dict[str, object]] | list[str], *, trusted: bool = False) -> Decision:
@@ -120,6 +124,8 @@ def classify(files: list[dict[str, object]] | list[str], *, trusted: bool = Fals
         if not name or name.startswith("/") or ".." in PurePosixPath(name).parts:
             reasons.add(f"unsafe path: {name or '<empty>'}")
             continue
+        if name in OWNER_ONLY:
+            reasons.add(f"only the owner can approve build scripts: {name}")
         if name in PROTECTED_FILES or name.startswith(PROTECTED_PREFIXES):
             reasons.add(f"protected path: {name}")
         if name.startswith(ROUTINE_CODE_PREFIXES):

@@ -58,6 +58,8 @@ func collect(ctx context.Context, gh *projcheck.GitHub, python, repo, version, e
 	switch {
 	case scripts != expect:
 		c.Why = "the scripts changed again"
+	case how == projcheck.ByTemplate:
+		c.Why = "they are the public template's own scripts and need no approval"
 	case how != projcheck.ByReview:
 		c.Why = "an approval of the scripts would not be enough"
 	default:

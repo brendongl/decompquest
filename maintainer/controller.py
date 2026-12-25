@@ -29,11 +29,12 @@ from pathlib import Path
 from typing import Any
 
 if __package__:
-    from . import agent
+    from . import agent, script_reader
     from .policy import classify, record_comment, record_id
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import agent
+    import script_reader
     from policy import classify, record_comment, record_id
 
 
@@ -630,6 +631,10 @@ class Controller:
         maximum = int(self.config.get("max_items_per_run", 2))
         pulls = self.gh_json(["pr", "list", "--state", "open", "--limit", "30", "--json",
                               "number,title,body,url,headRefOid,baseRefOid,headRefName,isDraft,labels,author,isCrossRepository"])
+        # Two kinds have a job of their own on GitHub: the hourly list, and questions only the owner answers.
+        asked = [pull for pull in pulls if script_reader.is_request(pull)]
+        pulls = [pull for pull in pulls if pull not in asked and str(pull.get("headRefName", "")) != "automation/submitted-projects"]
+        script_reader.handle(self, asked)
         for pull in pulls:
             if handled >= maximum:
                 break
