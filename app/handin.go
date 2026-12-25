@@ -21,19 +21,53 @@ const batchSize = 3 // hand in once this many pieces are ready (or after 12 h)
 
 var (
 	handMu           sync.Mutex
+	acceptedMu       sync.Mutex               // publish files and ready status together; always before stMu
 	handRetry        = map[string]time.Time{} // after a failed hand-in, wait before trying again
 	disableHandIn    bool
 	disableHandInLog sync.Once
 )
 
+// Keep at most one scan in flight across scheduler ticks and worker pools.
+// Ready pieces persist, so a busy scan can be retried on the next tick.
+func scheduleHandIns(ps []Project) {
+	if !handMu.TryLock() {
+		return
+	}
+	if !beginUpdateActivity() {
+		handMu.Unlock()
+		return
+	}
+	go func() {
+		defer handMu.Unlock()
+		defer endUpdateActivity()
+		for _, p := range ps {
+			maybeHandIn(p)
+		}
+	}()
+}
+
 // maybeHandIn sends ready pieces as ONE pull request per project (stacking onto the open PR).
+// The caller holds handMu.
 func maybeHandIn(p Project) {
 	if disableHandIn {
 		disableHandInLog.Do(func() { logf("hand-in disabled: verified work will stay local") })
 		return
 	}
-	handMu.Lock()
-	defer handMu.Unlock()
+	if time.Now().Before(handRetry[p.ID]) {
+		return
+	}
+	if err := handIn(p, os.ReadFile); err != nil {
+		handRetry[p.ID] = time.Now().Add(30 * time.Minute)
+		logf("hand-in %s: %v", p.ID, err)
+		liveLog("Hand-in failed, will retry later: " + tail(err.Error(), 160))
+	}
+}
+
+// Capture the ready list and standard overlay in one save-lock interval.
+// DD verifies individual pieces later, without holding up other workers.
+func captureBatch(p Project, readFile func(string) ([]byte, error)) ([]*Piece, map[string]*string, error) {
+	acceptedMu.Lock()
+	defer acceptedMu.Unlock()
 	stMu.Lock()
 	var ready []*Piece
 	oldest := time.Now()
@@ -51,21 +85,25 @@ func maybeHandIn(p Project) {
 		batch = ddBatch
 	}
 	if len(ready) == 0 || (len(ready) < batch && time.Since(oldest) < 12*time.Hour) {
-		return
+		return nil, nil, nil
 	}
-	if time.Now().Before(handRetry[p.ID]) {
-		return
+	if isDD(p) {
+		return ready, nil, nil
 	}
-	if err := handIn(p, ready); err != nil {
-		handRetry[p.ID] = time.Now().Add(30 * time.Minute)
-		logf("hand-in %s: %v", p.ID, err)
-		liveLog("Hand-in failed, will retry later: " + tail(err.Error(), 160))
+	files, err := acceptedSnapshot(p.ID, readFile)
+	if err != nil {
+		return nil, nil, fmt.Errorf("could not read all verified files: %w", err)
 	}
+	return ready, files, nil
 }
 
-func handIn(p Project, ready []*Piece) error {
+func handIn(p Project, readFile func(string) ([]byte, error)) error {
 	if disableHandIn {
 		return fmt.Errorf("hand-in disabled: verified work stays local")
+	}
+	ready, files, err := captureBatch(p, readFile)
+	if err != nil || len(ready) == 0 {
+		return err
 	}
 	c := getConfig()
 	if isDD(p) {
@@ -85,23 +123,13 @@ func handIn(p Project, ready []*Piece) error {
 		markSent(sending, res.PRURL)
 		return nil
 	}
-	b, err := os.ReadFile(manifestPath(p.ID))
+	b, err := readFile(manifestPath(p.ID))
 	if err != nil {
 		return err
 	}
 	var m map[string]string
-	_ = json.Unmarshal(b, &m)
-	files := map[string]*string{}
-	walkTracked(acceptedDir(p.ID), func(rel, abs string) {
-		if rel == ".deleted.json" || strings.HasSuffix(rel, ".tmp") {
-			return
-		}
-		data, _ := os.ReadFile(abs)
-		s := string(data)
-		files[rel] = &s
-	})
-	for rel := range readDeleted(p.ID) {
-		files[rel] = nil // deletion
+	if err := json.Unmarshal(b, &m); err != nil {
+		return err
 	}
 	if len(files) == 0 {
 		return fmt.Errorf("nothing to hand in")
@@ -142,6 +170,40 @@ gate/CI as usual. Happy to have this closed if it doesn't fit the project.`, len
 	}
 	markSent(ready, res.PRURL)
 	return nil
+}
+
+// Caller holds acceptedMu. Never submit a partial overlay.
+func acceptedSnapshot(id string, readFile func(string) ([]byte, error)) (map[string]*string, error) {
+	files := map[string]*string{}
+	var deleted []string
+	err := walkTrackedEntries(acceptedDir(id), func(rel, abs string, info os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		if strings.HasSuffix(rel, ".tmp") {
+			return nil
+		}
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("expected an ordinary file at %s", rel)
+		}
+		data, err := readFile(abs)
+		if err != nil {
+			return err
+		}
+		if rel == ".deleted.json" {
+			return json.Unmarshal(data, &deleted)
+		}
+		s := string(data)
+		files[rel] = &s
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	for _, rel := range deleted {
+		files[rel] = nil // deletion
+	}
+	return files, nil
 }
 
 func markSent(pieces []*Piece, url string) {
@@ -337,16 +399,19 @@ func deviceState() DeviceFlow {
 // resetAfterPR: once nothing of ours is waiting (no ready or sent pieces), clear the accepted overlay and
 // re-download, so the next pull request starts from the project's latest code and doesn't resend old work.
 func resetAfterPR(id string) {
+	handMu.Lock()
+	defer handMu.Unlock()
+	acceptedMu.Lock()
+	defer acceptedMu.Unlock()
+	// Workers can start and finish while we wait for an upload. Keep state
+	// locked from the eligibility check through removal so none can start here.
 	stMu.Lock()
+	defer stMu.Unlock()
 	for _, pc := range st.Pieces {
 		if pc.Project == id && (pc.Status == "ready" || pc.Status == "sent" || pc.Status == "working") {
-			stMu.Unlock()
 			return
 		}
 	}
-	stMu.Unlock()
-	handMu.Lock()
-	defer handMu.Unlock()
 	_ = os.RemoveAll(acceptedDir(id))
 	_ = os.Remove(manifestPath(id)) // workOnce downloads the latest code next time
 }

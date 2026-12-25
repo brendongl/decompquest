@@ -17,6 +17,7 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/sparecycles/sparecycles/internal/ghpr"
@@ -27,7 +28,7 @@ const (
 	ddTemplate = "decompdecomp"
 	// The revision the save's own verifier pins. Changing it needs an application release.
 	ddRevision = "4edd17e11987ba2ac03ebdd6b226cc8b799b081b"
-	ddBatch    = 10 // matches per hand-in: these maintainers merge big batches, not a stream of small ones
+	ddBatch    = 25 // matches per hand-in: these maintainers merge big batches, not a stream of small ones
 )
 
 //go:embed decompdecomp/dq_dd.py
@@ -95,18 +96,26 @@ func ddTools(ctx context.Context, p Project) error {
 	if err := ensureBuildTools(); err != nil {
 		return err
 	}
+	return ensureDDVerifier(ctx, p, installDDVerifier)
+}
+
+var ddToolsMu sync.Mutex
+
+// Workers, imports and submissions share a single environment and each project's helper.
+func ensureDDVerifier(ctx context.Context, p Project, install func(context.Context) error) error {
+	ddToolsMu.Lock()
+	defer ddToolsMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	stamp := filepath.Join(ddRoot(), "revision")
 	if got, err := os.ReadFile(stamp); err != nil || string(got) != ddRevision || !fileExists(ddPython()) {
-		uv := filepath.Join(toolsDir(), "bin", exe("uv"))
-		venv := filepath.Join(ddRoot(), "venv")
-		for _, args := range [][]string{
-			{uv, "venv", "--clear", "--python", venvBin("python"), venv},
-			{uv, "pip", "install", "--python", ddPython(), "decompnet @ git+https://github.com/n-delic/decompdecomp.git@" + ddRevision},
-		} {
-			out, err := runCaptured(limitedCmd(ctx, "", ddEnv(), args[0], args[1:]...))
-			if err != nil {
-				return fmt.Errorf("could not install decompdecomp: %w\n%s", err, tail(out, 800))
-			}
+		// A failed rebuild may leave a Python executable without the verifier.
+		if err := os.Remove(stamp); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		if err := install(ctx); err != nil {
+			return err
 		}
 		if err := os.WriteFile(stamp, []byte(ddRevision), 0600); err != nil {
 			return err
@@ -120,6 +129,21 @@ func ddTools(ctx context.Context, p Project) error {
 		return nil
 	}
 	return writeFileAtomic(ddHelperPath(p.ID), ddHelper)
+}
+
+func installDDVerifier(ctx context.Context) error {
+	uv := filepath.Join(toolsDir(), "bin", exe("uv"))
+	venv := filepath.Join(ddRoot(), "venv")
+	for _, args := range [][]string{
+		{uv, "venv", "--clear", "--python", venvBin("python"), venv},
+		{uv, "pip", "install", "--python", ddPython(), "decompnet @ git+https://github.com/n-delic/decompdecomp.git@" + ddRevision},
+	} {
+		out, err := runCaptured(limitedCmd(ctx, "", ddEnv(), args[0], args[1:]...))
+		if err != nil {
+			return fmt.Errorf("could not install decompdecomp: %w\n%s", err, tail(out, 800))
+		}
+	}
+	return nil
 }
 
 // ddRun runs one helper command and decodes its result line.
@@ -565,8 +589,7 @@ func ddAttempt(ctx context.Context, p Project, s ddState, t ddTarget, slot int) 
 	if best := "best/" + name + ".c"; fileExists(filepath.Join(baseDir(p.ID), filepath.FromSlash(best))) {
 		dels = append(dels, best)
 	}
-	saveAccepted(p.ID, map[string]string{"src/" + name + ".c": stage}, dels)
-	finishPiece(piece, "ready", 100, "Perfect match, ready to hand in")
+	saveAccepted(piece, map[string]string{"src/" + name + ".c": stage}, dels)
 	go sendStats()
 	return nil
 }
