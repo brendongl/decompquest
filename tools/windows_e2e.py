@@ -225,14 +225,16 @@ def install_ai_tools(app, data, env):
     for name in seen:
         app.post("api/provider/install", {"provider": name})
 
-        def finished():
-            step = app.get("api/provider")["install"][name]
-            if step["step"] not in seen[name]:
-                seen[name].append(step["step"])
-            assert not step.get("error"), step
-            return step["done"]
+    def finished():
+        steps = app.get("api/provider")["install"]
+        for name in seen:
+            if steps[name]["step"] not in seen[name]:
+                seen[name].append(steps[name]["step"])
+            assert not steps[name].get("error"), steps[name]
+        return all(steps[name]["done"] for name in seen)
 
-        wait(f"{name} to install", finished, 900)
+    wait("both AI tools to install", finished, 900, 0.2)
+    for name in seen:
         need(app.get("api/provider")[name]["installed"], f"{name}: installed by the app's own button")
     print("codex steps shown:", seen["codex"][:3], "...", seen["codex"][-3:])
     need(any(" of " in s and "MB" in s for s in seen["codex"]), "codex: download shows size and progress")
