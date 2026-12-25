@@ -67,6 +67,43 @@ class PickTests(unittest.TestCase):
     def claims(self):
         return dict(self.db.execute("SELECT function_id, agent_id FROM claims"))
 
+    def test_hand_in_uses_upstream_header_and_refuses_stale_compiler(self):
+        save = self.args.home / "upstream"
+        (save / "include").mkdir(parents=True)
+        header = save / "include" / "shared.h"
+        compiler = {"toolchain": "ee-gcc-test", "flags": ["-O2"]}
+        manifest = {"format": 1, "platform": "ps2", "game": {"sha1": "game"}, "compiler": compiler,
+                    "headers": {"main": "shared.h"}, "layout": [{"vram": 10, "size": 32, "name": "first"}]}
+        path = save / dq_dd.MANIFEST
+        path.write_text(json.dumps(manifest))
+        self.args.command, self.args.save, self.args.sha1 = "verify-save", save, "game"
+        self.args.name, self.args.source = "first", self.args.home / "attempt.c"
+        self.args.source.write_text("int first(void) { return VALUE; }")
+        self.net._project.return_value["config"] = json.dumps({"compiler": compiler})
+        self.net._function.return_value = dict(manifest["layout"][0], unit="main")
+        self.net._context.return_value = {"header": "#define VALUE 1"}
+
+        def compile_source(proj, context, source, fn):
+            return SimpleNamespace(ok=True, obj=source.replace("VALUE", context.split()[-1]))
+
+        self.net._compile.side_effect = compile_source
+        self.net._evaluate.side_effect = lambda fn, proj, obj: (obj, obj == "int first(void) { return 1; }", [])
+        scoring = mock.Mock()
+        scoring.diff.return_value = SimpleNamespace(percent=75, render=lambda: "different constant")
+        with mock.patch.dict("sys.modules", {"decompnet": SimpleNamespace(scoring=scoring)}):
+            header.write_text("#define VALUE 1")
+            dq_dd.check(self.args)
+            self.assertTrue(self.emit.call_args.args[0]["matched"])
+            header.write_text("#define VALUE 2")
+            dq_dd.check(self.args)
+            self.assertFalse(self.emit.call_args.args[0]["matched"])
+            self.net._context.assert_not_called()
+            for change in ({"compiler": dict(compiler, flags=["-O0"])}, {"compiler_ranges": [compiler]}):
+                path.write_text(json.dumps({**manifest, **change}))
+                with self.assertRaisesRegex(SystemExit, "Nothing was sent"):
+                    dq_dd.check(self.args)
+            self.assertEqual(self.net._compile.call_count, 2)
+
     def test_empty_and_filtered_preserve_claims(self):
         self.claim(self.worker, "game", "first")
         for sql in ("UPDATE functions SET asm='nop'", "UPDATE functions SET status='matched'"):

@@ -29,6 +29,10 @@ var (
 
 // maybeHandIn sends ready pieces as ONE pull request per project (stacking onto the open PR).
 func maybeHandIn(p Project) {
+	handInReady(p, handIn)
+}
+
+func handInReady(p Project, submit func(Project, []*Piece) error) {
 	if disableHandIn {
 		disableHandInLog.Do(func() { logf("hand-in disabled: verified work will stay local") })
 		return
@@ -62,7 +66,12 @@ func maybeHandIn(p Project) {
 	if time.Now().Before(handRetry[p.ID]) {
 		return
 	}
-	if err := handIn(p, ready); err != nil {
+	// The scheduler also hands in while paused, outside the worker's activity guard.
+	if !beginUpdateActivity() {
+		return
+	}
+	defer endUpdateActivity()
+	if err := submit(p, ready); err != nil {
 		handRetry[p.ID] = time.Now().Add(30 * time.Minute)
 		logf("hand-in %s: %v", p.ID, err)
 		liveLog("Hand-in failed, will retry later: " + tail(err.Error(), 160))

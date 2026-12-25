@@ -355,7 +355,28 @@ def misfiled(name: str, unit: str) -> bool:
     return name.startswith("ovl_") and not name.startswith(f"{unit}_")
 
 
-def judge(net, slug, name, source_path: Path) -> tuple[bool, float, str]:
+def hand_in_header(save: Path, sha1: str, proj, fn) -> str:
+    """Use the pinned save without changing the database under active workers."""
+    manifest = json.loads((save / MANIFEST).read_text(encoding="utf-8"))
+    cfg = json.loads(proj["config"])
+    if (manifest.get("format") != 1 or manifest.get("platform") != "ps2"
+            or manifest["game"]["sha1"] != sha1
+            or manifest["compiler"] != cfg["compiler"]
+            or (manifest.get("compiler_ranges") or []) != (cfg.get("compiler_ranges") or [])
+            or listed(manifest).get(fn["vram"]) != (fn["name"], fn["size"])):
+        raise SystemExit("The project's build settings or target changed. Nothing was sent. "
+                         "Refresh the local import before handing in work.")
+    headers = manifest.get("headers") or {}
+    if not headers:
+        return ""
+    name = headers.get(fn["unit"] or "")
+    if not name or not re.fullmatch(r"[A-Za-z0-9_$.]{1,200}", name) or name == "." or ".." in name:
+        raise SystemExit("The project's shared header could not be identified. Nothing was sent. "
+                         "Check the project save before trying again.")
+    return (save / "include" / name).read_text(encoding="utf-8")
+
+
+def judge(net, slug, name, source_path: Path, save: Path | None = None, sha1: str = "") -> tuple[bool, float, str]:
     """(matched, percent, report) for one C file, judged without recording anything."""
     from decompnet import scoring
 
@@ -366,7 +387,8 @@ def judge(net, slug, name, source_path: Path) -> tuple[bool, float, str]:
         # would be filed under the wrong one.
         return False, 0.0, f"{name} names an overlay function, but here it points at other code. Nothing to do."
     source = source_path.read_text(encoding="utf-8")
-    context = net._context(proj["id"], fn["unit"])["header"]
+    context = (hand_in_header(save, sha1, proj, fn) if save is not None
+               else net._context(proj["id"], fn["unit"])["header"])
     result = net._compile(proj, context, source, fn)
     if not result.ok:
         return False, 0.0, "COMPILE ERROR\n" + result.log.strip()[-4000:]
@@ -384,7 +406,10 @@ def judge(net, slug, name, source_path: Path) -> tuple[bool, float, str]:
 
 def check(args):
     net = open_network(Path(args.home))
-    matched, percent, report = judge(net, args.slug, args.name, Path(args.source))
+    if args.command == "verify-save":
+        matched, percent, report = judge(net, args.slug, args.name, Path(args.source), Path(args.save), args.sha1)
+    else:
+        matched, percent, report = judge(net, args.slug, args.name, Path(args.source))
     if args.command == "try":
         print(report)
         print(f"MATCH {percent:.3f}% for {args.name}")
@@ -457,6 +482,7 @@ def main():
     command("pick", pick, "--home", "--slug", "--work", "--skip", "--agent")
     command("try", check, "--home", "--slug", "--name", "--source")
     command("verify", check, "--home", "--slug", "--name", "--source")
+    command("verify-save", check, "--home", "--slug", "--name", "--source", "--save", "--sha1")
     command("accept", accept, "--home", "--slug", "--name", "--source", "--agent")
     command("give-up", give_up, "--home", "--slug", "--name", "--agent")
     command("manifest", manifest, "--manifest", "--names", "--out", "--who")

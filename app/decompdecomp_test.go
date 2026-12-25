@@ -1,14 +1,136 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"strings"
 	"testing"
 )
+
+func TestDecompdecompHandInKeepsWorkFolder(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("decompdecomp saves are Linux only")
+	}
+	isolateShift(t)
+	p := Project{ID: "test", Template: ddTemplate}
+	defer delete(ddVerifications, p.ID)
+	pc := &Piece{Project: p.ID, Function: "first", Source: "src/first.c", Status: "ready"}
+	st.Pieces = []*Piece{pc}
+	stage := filepath.Join(dataDir, "stage.c")
+	if err := os.WriteFile(stage, []byte("first"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	saveAccepted(p.ID, map[string]string{pc.Source: stage}, nil)
+	home, other := ddHome(p.ID), t.TempDir()
+	mux := newMux()
+	changeFolder := func(key string) int {
+		body, _ := json.Marshal(map[string]string{key: other})
+		r := httptest.NewRequest(http.MethodPost, "http://127.0.0.1/api/config", strings.NewReader(string(body)))
+		r.Header.Set("X-SC", "1")
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, r)
+		return w.Code
+	}
+	verified := false
+	handInReady(p, func(p Project, ready []*Piece) error {
+		_, _, err := ddVerifyBatch(p, ddState{Slug: "game"}, "A", ready, func(name, path string) (bool, error) {
+			for _, key := range []string{"workDir", "workdir"} {
+				if got := changeFolder(key); got != http.StatusConflict || ddHome(p.ID) != home {
+					t.Fatalf("work folder changed during verification via %s: %d", key, got)
+				}
+			}
+			verified = true
+			return true, nil
+		})
+		return err
+	})
+	if !verified || ddVerifications[p.ID].home != home {
+		t.Fatal("verification did not use the original import")
+	}
+	if got := changeFolder("workDir"); got != http.StatusOK || getConfig().WorkDir != other {
+		t.Fatalf("work folder still blocked after hand-in: %d", got)
+	}
+}
+
+func TestDecompdecompStagesPinnedSave(t *testing.T) {
+	isolateShift(t)
+	p := Project{ID: "test", Repo: "test/save"}
+	head := strings.Repeat("a", 40)
+	const header = "#define VALUE 2"
+	manifest := `{"headers":{"main":"shared.h"}}`
+	base := "https://raw.githubusercontent.com/test/save/" + head + "/"
+	headerURL := base + "include/shared.h"
+	fixtureToolClient(t, func(req *http.Request) (*http.Response, error) {
+		var body string
+		switch req.URL.String() {
+		case base + "decompdecomp.json":
+			body = manifest
+		case headerURL:
+			body = header
+		default:
+			t.Fatalf("unexpected save request: %s", req.URL)
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
+	})
+	stage := func(save string, budget int64) error {
+		_, err := ddStageSave(context.Background(), p, head, save, map[string]*string{}, budget)
+		return err
+	}
+	save := t.TempDir()
+	budget := int64(len(manifest) + len(header))
+	if err := stage(save, budget); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(filepath.Join(save, "include", "shared.h")); err != nil || string(got) != header {
+		t.Fatalf("wrong staged header: %q, %v", got, err)
+	}
+	if err := stage(t.TempDir(), budget-1); err == nil {
+		t.Fatal("accepted an over-budget save")
+	}
+	t.Run("restored header", func(t *testing.T) {
+		if runtime.GOOS != "linux" {
+			t.Skip("decompdecomp saves are Linux only")
+		}
+		from := strings.Repeat("b", 40)
+		if err := os.MkdirAll(projDir(p.ID), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(projDir(p.ID), "restored-shared.h"), []byte(from), 0600); err != nil {
+			t.Fatal(err)
+		}
+		old := http.DefaultTransport
+		t.Cleanup(func() { http.DefaultTransport = old })
+		http.DefaultTransport = toolDownloadTransport(func(req *http.Request) (*http.Response, error) {
+			if req.URL.String() != "https://api.github.com/repos/test/save/contents/include/shared.h?ref="+head {
+				t.Fatalf("unexpected lookup: %s", req.URL)
+			}
+			return &http.Response{StatusCode: 404, Status: "404 Not Found", Body: http.NoBody}, nil
+		})
+		headerURL = "https://raw.githubusercontent.com/test/save/" + from + "/include/shared.h"
+		files := map[string]*string{}
+		dir := t.TempDir()
+		note, err := ddStageSave(context.Background(), p, head, dir, files, budget)
+		if err != nil || !strings.Contains(note, from) {
+			t.Fatalf("missing restoration note: %q, %v", note, err)
+		}
+		got, err := os.ReadFile(filepath.Join(dir, "include", "shared.h"))
+		if sent := files["include/shared.h"]; err != nil || string(got) != header || sent == nil || *sent != string(got) {
+			t.Fatal("restored header differs between verification and submission")
+		}
+	})
+	manifest = `{"headers":{"main":"../shared.h"}}`
+	if err := stage(t.TempDir(), budget); err == nil {
+		t.Fatal("accepted a header outside the save")
+	}
+}
 
 func TestDecompdecompHandInCache(t *testing.T) {
 	if runtime.GOOS != "linux" {
