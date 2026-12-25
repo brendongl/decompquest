@@ -84,7 +84,7 @@ func defaultConfig() Config {
 		MoneyCap:    5,
 		IdleMinutes: 0,
 		ReservePct:  25,
-		WorkDir:     filepath.Join(hw.Home, "SpareCycles"),
+		WorkDir:     defaultWorkDir(hw.Home),
 		CPUPct:      50,
 		RAMPct:      25,
 		DiskGB:      disk,

@@ -1,0 +1,65 @@
+# DecompQuest on Windows
+
+## What the app does on a new PC
+
+1. **First double-click.** The downloaded `.exe` copies itself to `%LOCALAPPDATA%\Programs\DecompQuest`, adds a
+   Start-menu shortcut and an entry in "Installed apps", starts the installed copy and exits. Everything is for
+   this user only, so Windows never asks for an administrator. If copying is not possible, the app simply runs
+   from where it is.
+2. **Opening it again** brings back the same window. There is only ever one copy running.
+3. **Opening a newer download** replaces the installed copy (never during a shift). Opening an older download
+   does not undo an update.
+4. **Tools are fetched when needed**, into `%APPDATA%\SpareCycles\tools`, with their size shown: Python and ninja
+   (about 40 MB), the AI tool (Codex about 200 MB, Claude about 310 MB), and, inside the first build of a game,
+   that project's own compilers (about 100 MB). Git, WSL, Docker and a terminal are not needed.
+5. **Uninstall** removes the app, its shortcut and the downloaded tools. Settings and finished work stay, and the
+   window that asks says where they are.
+
+Options for testing: any command-line option skips the install (`--portable` does only that), and
+`--uninstall --quiet` removes the app without asking.
+
+## Windows details the code takes care of
+
+| Problem | What we do |
+| :- | :- |
+| The virus scanner holds new files open for a moment | Moves and replacements are retried for up to 5 seconds |
+| The original compilers cannot start from a folder with letters like é | The work folder defaults to a plain one (`C:\DecompQuest` if the user name has such letters); others are refused with a reason |
+| Python assumes an old code page | Every tool runs with `PYTHONUTF8=1` |
+| A brand-new PC may lack the certificates Python needs | `certifi` is installed and used for the projects' own downloads |
+| Terminal windows flashing up | Child programs start without a window |
+| Pausing must stop everything | Each program runs in a job object with the user's CPU and memory limits; ending the job ends the whole tree |
+| npm installs the AI tools as `.cmd` scripts, which garble long instructions | Only real `.exe` tools are used; otherwise the app installs the official one |
+| Codex has no sandbox on Windows unless one is chosen | The app selects the one that needs no administrator |
+| Claude has no Bash tool on a PC without Git | The PowerShell tool is allowed for the one check command |
+| The AI writes Windows line endings | They are changed back to the project's own before checking |
+
+Paths longer than 260 characters still break the old compilers. The default folder leaves plenty of room; a deeply
+nested one may not.
+
+## The automatic test
+
+`.github/workflows/windows.yml` runs on GitHub's hosted Windows machines, without secrets. `tools/windows_e2e.py`
+uses the real app like a new user, with an original 800-byte test game (`tools/windows_fixture/`). The AI is a
+stand-in with prepared answers, some wrong on purpose; the build, the check and the verdict are the app's own.
+
+The compilers are the ones the project template downloads for every contributor. They are old commercial tools that
+the decompilation community hosts; there is no licence text with them that grants CI use, so we do not store, cache
+or upload them. A free compiler cannot replace them: the point of the check is that this exact compiler produces
+the same bytes.
+
+### What it cannot show
+
+- Hosted machines run Windows Server 2025, not Windows 11, and already have many system certificates.
+- SmartScreen does not run for programs started by a script, so the first-open warning is not covered.
+- Signing in to Claude or ChatGPT, and real AI sessions, need an account.
+- No real game disc is used.
+
+### By hand, on a real Windows 11 PC, before launch
+
+1. Download the release in Edge. Write down every message shown when opening it.
+2. Double-click. The app opens; no administrator prompt; it is in the Start menu.
+3. Sign in to Claude, then ChatGPT. Close and reopen: still signed in.
+4. Use "Choose…" for the work folder: the window appears in front.
+5. Add a real game, start a shift, wait for one piece at 100%.
+6. Pause: Task Manager shows no compilers or AI tools left after a few seconds.
+7. Restart the PC with "Start with Windows" on. Then uninstall from Settings.

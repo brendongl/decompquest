@@ -138,6 +138,12 @@ var policyText = regexp.MustCompile(`(?i)(usage polic|content[ _]polic|safety po
 
 func codexBin() string { return findTool("codex") }
 
+// codexLoggedIn reads "Logged in using ChatGPT"; "Not logged in" contains the same words.
+func codexLoggedIn(out string) bool {
+	out = strings.ToLower(out)
+	return strings.Contains(out, "logged in") && !strings.Contains(out, "not logged in")
+}
+
 func codexStatus() ProviderStatus {
 	b := codexBin()
 	if b == "" {
@@ -145,7 +151,7 @@ func codexStatus() ProviderStatus {
 	}
 	out, _ := newCmd(b, "login", "status").CombinedOutput()
 	s := strings.TrimSpace(string(out))
-	return ProviderStatus{Installed: true, LoggedIn: strings.Contains(strings.ToLower(s), "logged in")}
+	return ProviderStatus{Installed: true, LoggedIn: codexLoggedIn(s)}
 }
 
 // installCodexWindows takes the full package: codex.exe alone lacks the helpers that let it run commands

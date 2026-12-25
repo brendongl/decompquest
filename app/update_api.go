@@ -52,7 +52,7 @@ func updateStartAllowed() bool {
 
 func updateConfigured() bool {
 	k, err := base64.StdEncoding.DecodeString(updatePublicKey)
-	return err == nil && len(k) == 32
+	return err == nil && len(k) == 32 && storeBuild != "true"
 }
 func updateContainer() bool { _, err := os.Stat("/.dockerenv"); return err == nil }
 func updateStatus() desktopUpdateStatus {
@@ -65,7 +65,9 @@ func formatUpdateStatus(s desktopUpdateStatus, configured, docker bool) desktopU
 	s.Configured = configured
 	s.Docker = docker
 	if s.Message == "" {
-		if !s.Configured {
+		if storeBuild == "true" {
+			s.Message = "The Microsoft Store keeps this copy up to date."
+		} else if !s.Configured {
 			s.Message = "Automatic updates are not configured in this build. Your app and work are unchanged."
 		} else {
 			s.Message = "Updates have not been checked yet."

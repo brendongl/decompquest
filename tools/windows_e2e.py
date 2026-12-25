@@ -108,8 +108,11 @@ def go_build(out, package, ldflags=""):
 
 
 def powershell(script):
-    return subprocess.run(["powershell", "-NoProfile", "-Command", script], check=True, capture_output=True,
-                          text=True).stdout.strip()
+    env = {k: v for k, v in os.environ.items() if k.upper() != "PSMODULEPATH"}  # the runner's shell is PowerShell 7
+    out = subprocess.run(["powershell", "-NoProfile", "-Command", script], capture_output=True, text=True, env=env)
+    if out.returncode:
+        raise AssertionError(f"PowerShell: {script[:200]}\n{out.stderr[-1500:]}")
+    return out.stdout.strip()
 
 
 class ConsoleWatch(threading.Thread):
@@ -152,8 +155,8 @@ def screenshot(path):
                    "$b=New-Object System.Drawing.Bitmap $s.Width,$s.Height;"
                    "[System.Drawing.Graphics]::FromImage($b).CopyFromScreen($s.Location,[System.Drawing.Point]::Empty,$s.Size);"
                    f"$b.Save('{path}')")
-    except subprocess.CalledProcessError as exc:
-        print("note: no screenshot:", exc.stderr[-300:])
+    except AssertionError as exc:
+        print("note: no screenshot:", str(exc)[-300:])
 
 
 def windows_named():
@@ -167,7 +170,7 @@ def clean_env():
     env = dict(os.environ)
     if WINDOWS:
         root = os.environ["SystemRoot"]
-        env = {k: v for k, v in env.items() if not k.upper().startswith(("GO", "PYTHON", "GITHUB_", "RUNNER_", "ACTIONS_", "PATH"))}
+        env = {k: v for k, v in env.items() if not k.upper().startswith(("GO", "PYTHON", "GITHUB_", "RUNNER_", "ACTIONS_", "PSMODULEPATH")) and k.upper() != "PATH"}
         env["PATH"] = ";".join([root + r"\System32", root, root + r"\System32\Wbem", root + r"\System32\WindowsPowerShell\v1.0"])
         for tool in ("git", "python", "ninja", "claude", "codex"):
             assert shutil.which(tool, path=env["PATH"]) is None, f"{tool} is on the clean PATH"
@@ -222,14 +225,16 @@ def install_ai_tools(app, data, env):
     for name in seen:
         app.post("api/provider/install", {"provider": name})
 
-        def finished():
-            step = app.get("api/provider")["install"][name]
-            if step["step"] not in seen[name]:
-                seen[name].append(step["step"])
-            assert not step.get("error"), step
-            return step["done"]
+    def finished():
+        steps = app.get("api/provider")["install"]
+        for name in seen:
+            if steps[name]["step"] not in seen[name]:
+                seen[name].append(steps[name]["step"])
+            assert not steps[name].get("error"), steps[name]
+        return all(steps[name]["done"] for name in seen)
 
-        wait(f"{name} to install", finished, 900)
+    wait("both AI tools to install", finished, 900, 0.2)
+    for name in seen:
         need(app.get("api/provider")[name]["installed"], f"{name}: installed by the app's own button")
     print("codex steps shown:", seen["codex"][:3], "...", seen["codex"][-3:])
     need(any(" of " in s and "MB" in s for s in seen["codex"]), "codex: download shows size and progress")
@@ -239,7 +244,7 @@ def install_ai_tools(app, data, env):
         out = subprocess.run([str(path), "--version"], env=env, capture_output=True, text=True, timeout=120)
         need(out.returncode == 0 and out.stdout.strip(), f"{name}: starts ({out.stdout.strip()})", out.stderr)
     state = app.get("api/provider")
-    need(not state["claude"]["loggedIn"] and not state["codex"]["loggedIn"], "both report 'not signed in' without an account")
+    need(not state["claude"]["loggedIn"] and not state["codex"]["loggedIn"], "both report 'not signed in' without an account", state)
     return codex
 
 
@@ -260,6 +265,13 @@ def codex_sandbox(codex, data, env):
 
 
 def build_and_verify(app, data, work, stub, shots):
+    if WINDOWS:
+        try:
+            app.post("api/config", {"workDir": str(work) + " é"})
+        except AssertionError as exc:
+            need("plain English" in str(exc), "a work folder the old compilers cannot use is refused with a reason")
+        else:
+            raise AssertionError("a work folder with an accent was accepted")
     app.post("api/config", {"workDir": str(work), "provider": "claude", "remoteMode": "off", "cpuPct": 100, "ramPct": 50})
     app.post("api/projects/select", {"ids": [PROJECT]})
     wrong = bytearray(game())
@@ -358,10 +370,11 @@ def main():
     go_build(exe, "./app", flags + (" -H=windowsgui" if WINDOWS else ""))
     go_build(stub, "./tools/windows_fixture/stubai")
     env = clean_env()
-    # A space and an accent: ordinary Windows user names have both.
     if opts.no_install:
-        data, work = scratch / "data", scratch / "Dé Quest work"
+        # Windows user names have spaces and accents, and the app's own folder lives under the user name.
+        data, work = scratch / "Đỗ José data", scratch / "DQ work"
         port = 16477
+        env["SPARECYCLES_NO_TRAY"] = "1"
         proc = subprocess.Popen([str(exe), "--data", str(data), "--port", str(port), "--no-window"], env=env)
         app = App(port)
         try:
@@ -381,7 +394,7 @@ def main():
         parser.error("this changes the current user's profile; it is meant for a throwaway test machine")
     watch = ConsoleWatch()
     watch.start()
-    data, work = Path(os.environ["APPDATA"]) / "SpareCycles", Path.home() / "Dé Quest work"
+    data, work = Path(os.environ["APPDATA"]) / "SpareCycles", Path.home() / "DQ work"
     try:
         app, data, installed = install_like_a_user(exe, env, opts.evidence)
         codex = install_ai_tools(app, data, env)
