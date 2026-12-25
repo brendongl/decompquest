@@ -52,6 +52,8 @@ def main() -> None:
         config.setdefault("engine", "codex")
     config_path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
     config_path.chmod(0o600)
+    # PrivateTmp is invisible to the separate Codex unit. Share only job directories
+    # from a private runtime directory, removed when the controller exits.
     service = f"""[Unit]
 Description=Spare Cycles bounded public maintainer
 After=network-online.target
@@ -62,6 +64,10 @@ ExecStart=/usr/bin/python3 {install_dir / 'controller.py'} --config {config_path
 Environment=PYTHONDONTWRITEBYTECODE=1
 Environment=SPARE_CYCLES_CLAUDE={claude}
 Environment=SPARE_CYCLES_CODEX={Path(codex).resolve() if codex else 'codex'}
+Environment=SPARE_CYCLES_CODEX_SERVICE=1
+RuntimeDirectory=spare-cycles-maintainer
+RuntimeDirectoryMode=0700
+Environment=TMPDIR=%t/spare-cycles-maintainer
 Environment=PATH={os.environ.get('PATH', '/usr/local/bin:/usr/bin:/bin')}
 Nice=10
 NoNewPrivileges=yes
