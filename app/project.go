@@ -144,7 +144,7 @@ func laterReason(p Project) string {
 		return "Already fully rebuilt"
 	}
 	if strings.HasPrefix(p.Review, "Being checked") {
-		return "Being checked before anybody's computer runs them"
+		return "Build scripts still being checked"
 	}
 	if p.Review != "" && isDiscConsole(p) {
 		return strings.TrimSuffix(tail(p.Review, 160), ".")
@@ -159,7 +159,7 @@ func laterReason(p Project) string {
 		return "Only works on Linux computers for now"
 	}
 	if p.Supported && noPin(p) {
-		return "Being checked before anybody's computer runs them"
+		return "Build scripts still being checked"
 	}
 	if isDiscConsole(p) {
 		return "Built in a way DecompQuest cannot follow yet"
