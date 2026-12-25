@@ -3,9 +3,16 @@ package webui
 import (
 	"encoding/json"
 	"io/fs"
+	"os/exec"
 	"strings"
 	"testing"
 )
+
+func TestProviderPolling(t *testing.T) {
+	if out, err := exec.Command("node", "--test", "providers_test.js").CombinedOutput(); err != nil {
+		t.Fatalf("provider polling: %v\n%s", err, out)
+	}
+}
 
 func TestEmbeddedPWAAssets(t *testing.T) {
 	for _, name := range []string{"index.html", "manifest.json", "sw.js", "pwa.js", "icon-192.png", "icon-512.png"} {

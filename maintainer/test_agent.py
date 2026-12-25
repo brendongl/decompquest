@@ -73,6 +73,25 @@ pathlib.Path("pid").write_text(str(helper.pid))
             with self.assertRaises(ProcessLookupError):
                 os.kill(pid, 0)
 
+    def test_stopped_supervisor_cannot_leave_cli_or_detached_helper(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            checkout = Path(directory)
+            script = """
+import os, pathlib, signal, subprocess, sys, time
+helper = subprocess.Popen([sys.executable, "-I", "-c", "import time; time.sleep(20)"],
+                          start_new_session=True)
+pathlib.Path("pids").write_text(f"{os.getppid()} {os.getpid()} {helper.pid}")
+os.kill(os.getppid(), signal.SIGSTOP)
+time.sleep(20)
+"""
+            started = time.monotonic()
+            with self.assertRaisesRegex(agent.AgentError, "supervisor timed out"):
+                agent._run_cli([sys.executable, "-I", "-c", script], checkout, 1)
+            self.assertLess(time.monotonic() - started, 10)
+            for pid in (checkout / "pids").read_text().split():
+                with self.subTest(pid=pid), self.assertRaises(ProcessLookupError):
+                    os.kill(int(pid), 0)
+
     def test_supervised_claude_gets_eof_and_filtered_environment(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             checkout = Path(directory)

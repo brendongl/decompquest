@@ -40,6 +40,17 @@ var (
 
 const statusTimeoutNote = "The sign-in check timed out. Your login hasn't changed. Press Check again to retry."
 
+const providerSupervisor = "decompquest-provider-supervisor"
+
+func startProvider(cmd *exec.Cmd) error {
+	if runtime.GOOS == "linux" && cmd.Err == nil {
+		// Keep the already resolved executable, arguments, limits and environment.
+		cmd.Args = append([]string{providerSupervisor, cmd.Path}, cmd.Args...)
+		cmd.Path = "/proc/self/exe"
+	}
+	return cmd.Start()
+}
+
 // CommandContext can stop watching once the launcher exits, while Wait is
 // still copying output from its helpers. Keep the deadline through that copy.
 func waitProvider(ctx context.Context, cmd *exec.Cmd) error {
@@ -73,7 +84,7 @@ func providerProbe(ctx context.Context, combined bool, bin string, args ...strin
 	if combined {
 		cmd.Stderr = &out
 	}
-	if err := cmd.Start(); err != nil {
+	if err := startProvider(cmd); err != nil {
 		return "", err
 	}
 	afterStart(cmd)
@@ -244,8 +255,9 @@ func codexStatus() ProviderStatus {
 	if err == context.DeadlineExceeded {
 		return ProviderStatus{Installed: true, Note: statusTimeoutNote}
 	}
-	s := strings.TrimSpace(out)
-	return ProviderStatus{Installed: true, LoggedIn: strings.Contains(strings.ToLower(s), "logged in")}
+	s := strings.ToLower(strings.TrimSpace(out))
+	positive := s == "logged in" || strings.HasPrefix(s, "logged in using ") || strings.HasPrefix(s, "logged in with ")
+	return ProviderStatus{Installed: true, LoggedIn: err == nil && positive}
 }
 
 func installCodex() error {
@@ -492,13 +504,16 @@ func streamJSON(ctx context.Context, cmd *exec.Cmd, r *RunResult, onLine func(st
 	}
 	var errBuf strings.Builder
 	cmd.Stderr = &limitedWriter{w: &errBuf, n: 4000}
-	if err := cmd.Start(); err != nil {
+	if err := startProvider(cmd); err != nil {
 		r.Err = err
 		return
 	}
 	afterStart(cmd)
 	trackPID(cmd.Process.Pid, true)
 	defer trackPID(cmd.Process.Pid, false)
+	// A helper may retain stdout after the launcher exits. Interrupt Scan
+	// directly on cancellation, independently of process cleanup in Wait.
+	stop := context.AfterFunc(ctx, func() { stdout.Close() })
 	sc := bufio.NewScanner(stdout)
 	sc.Buffer(make([]byte, 1<<20), 16<<20)
 	for sc.Scan() {
@@ -511,6 +526,7 @@ func streamJSON(ctx context.Context, cmd *exec.Cmd, r *RunResult, onLine func(st
 			}
 		}
 	}
+	stop()
 	err = waitProvider(ctx, cmd)
 	if err != nil {
 		r.Err = fmt.Errorf("%v: %s", err, tail(errBuf.String(), 500))
@@ -634,7 +650,7 @@ func startLoginWithTimeout(provider string, timeout time.Duration) error {
 	pr, pw := io.Pipe()
 	cmd.Stdout, cmd.Stderr = pw, pw
 	s := &LoginSession{Provider: provider, Running: true, stdin: in, cmd: cmd}
-	if err := cmd.Start(); err != nil {
+	if err := startProvider(cmd); err != nil {
 		if in != nil {
 			in.Close()
 		}

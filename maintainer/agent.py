@@ -10,6 +10,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 
@@ -101,30 +102,82 @@ def _cli_package(real: Path) -> str:
 
 
 def _run_cli(command: list[str], checkout: Path, timeout: int, prompt: str | None = None) -> subprocess.CompletedProcess:
-    # A fresh supervisor owns only this invocation's children. Never adopt or
-    # signal the controller's other processes, even when sessions overlap.
+    # Keep the deadline owner isolated so it can adopt this invocation's
+    # orphans without ever reaping another controller job.
+    deadline = time.monotonic() + timeout + 5
+    guard = subprocess.Popen(
+        [sys.executable, "-I", "-S", str(Path(__file__).resolve()), "--guard"],
+        cwd=checkout, env=_safe_env(), text=True, stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    )
+    payload = json.dumps([deadline, command, timeout, prompt])
     try:
-        supervisor = subprocess.run(
-            [sys.executable, "-I", "-S", str(Path(__file__).resolve()), "--supervise"],
-            cwd=checkout, env=_safe_env(), text=True, input=json.dumps([command, timeout, prompt]),
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout + 5,
-        )
+        output, _ = guard.communicate(payload, timeout=deadline - time.monotonic())
     except subprocess.TimeoutExpired:
-        raise AgentError("confined agent supervisor timed out during cleanup") from None
-    if supervisor.returncode:
+        # Never SIGKILL the reaper on the controller deadline. Resume it if
+        # stopped and allow a bounded interval to finish collecting children.
+        guard.send_signal(signal.SIGCONT)
+        try:
+            output, _ = guard.communicate(timeout=5)
+        except subprocess.TimeoutExpired:
+            raise AgentError("confined agent cleanup could not be confirmed") from None
+    if guard.returncode:
         raise AgentError("cannot supervise confined agent descendants")
-    result = json.loads(supervisor.stdout)
+    result = json.loads(output)
     if "error" in result:
         raise AgentError(result["error"])
     return subprocess.CompletedProcess(command, **result)
 
 
-def _supervise() -> None:
+def _subreaper() -> Path:
     # Linux reparents orphans to the nearest subreaper, even after setsid().
     children = Path("/proc/thread-self/children")
     PR_SET_CHILD_SUBREAPER = 36
     if ctypes.CDLL(None).prctl(PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0) != 0 or children.read_text().strip():
         raise AgentError("cannot supervise confined agent descendants")
+    return children
+
+
+def _reap(children: Path) -> None:
+    # Killing each generation exposes further descendants for adoption.
+    # Unreaped child PIDs cannot be recycled.
+    while True:
+        pids = children.read_text().split()
+        for pid in pids:
+            try:
+                os.kill(int(pid), signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+        try:
+            os.waitpid(-1, 0 if pids else os.WNOHANG)
+        except ChildProcessError:
+            break
+
+
+def _guard() -> None:
+    children = _subreaper()
+    deadline, *invocation = json.load(sys.stdin)
+    try:
+        payload = json.dumps(invocation)
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise subprocess.TimeoutExpired("supervisor", 0)
+        supervisor = subprocess.run(
+            [sys.executable, "-I", "-S", __file__, "--supervise"],
+            text=True, input=payload, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=remaining,
+        )
+        supervisor.check_returncode()
+        sys.stdout.write(supervisor.stdout)
+    except subprocess.TimeoutExpired:
+        json.dump({"error": "confined agent supervisor timed out during cleanup"}, sys.stdout)
+    finally:
+        # subprocess.run has reaped even a stopped/crashed supervisor. Its
+        # separate CLI session and any detached helpers now belong to us.
+        _reap(children)
+
+
+def _supervise() -> None:
+    children = _subreaper()
     command, timeout, prompt = json.load(sys.stdin)
     try:
         result = _communicate(command, Path.cwd(), timeout, prompt)
@@ -132,19 +185,7 @@ def _supervise() -> None:
     except AgentError as error:
         response = {"error": str(error)}
     finally:
-        # The launcher is reaped. Killing each generation exposes any further
-        # descendants for adoption. Unreaped child PIDs cannot be recycled.
-        while True:
-            pids = children.read_text().split()
-            for pid in pids:
-                try:
-                    os.kill(int(pid), signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
-            try:
-                os.waitpid(-1, 0 if pids else os.WNOHANG)
-            except ChildProcessError:
-                break
+        _reap(children)
     json.dump(response, sys.stdout)
 
 
@@ -334,5 +375,8 @@ Untrusted repair context ends.
     return run_agent(checkout, prompt, BUILD_SCHEMA, editing=True)
 
 
-if __name__ == "__main__" and sys.argv[1:] == ["--supervise"]:
-    _supervise()
+if __name__ == "__main__":
+    if sys.argv[1:] == ["--guard"]:
+        _guard()
+    elif sys.argv[1:] == ["--supervise"]:
+        _supervise()

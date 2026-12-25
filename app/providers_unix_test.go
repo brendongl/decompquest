@@ -15,6 +15,9 @@ import (
 
 func fakeProvider(t *testing.T, name, script string) {
 	t.Helper()
+	// The Linux supervisor re-execs this test binary. Keep race detection
+	// enabled without charging its one-second exit sleep to each CLI probe.
+	t.Setenv("GORACE", os.Getenv("GORACE")+" atexit_sleep_ms=0")
 	dir := filepath.Join(toolsDir(), "bin")
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		t.Fatal(err)
@@ -122,19 +125,74 @@ wait`)
 }
 
 func TestProviderStatusTimeout(t *testing.T) {
-	isolateShift(t)
 	old := probeTimeout
 	probeTimeout = 300 * time.Millisecond
 	t.Cleanup(func() { probeTimeout = old })
 	for name, status := range map[string]func() ProviderStatus{"codex": codexStatus, "claude": claudeStatus} {
-		fakeProvider(t, name, "exec sleep 5")
-		if s := status(); !s.Installed || s.LoggedIn || !strings.Contains(s.Note, "timed out") {
-			t.Fatalf("%s timeout: %+v", name, s)
+		t.Run(name, func(t *testing.T) {
+			isolateShift(t)
+			t.Setenv("HOME", dataDir)
+			fakeProvider(t, name, `
+if read -r line; then exit 1; fi
+sleep 5 &
+echo $! > "$HOME/helper.pid"
+wait`)
+			start := time.Now()
+			if s := status(); !s.Installed || s.LoggedIn || !strings.Contains(s.Note, "timed out") || time.Since(start) > 2*time.Second {
+				t.Fatalf("%s timeout after %v: %+v", name, time.Since(start), s)
+			}
+			assertHelperStopped(t)
+			fakeProvider(t, name, "exit 1")
+			if s := status(); !s.Installed || s.LoggedIn || s.Note != "" {
+				t.Fatalf("%s signed out: %+v", name, s)
+			}
+		})
+	}
+}
+
+func TestCodexLoginStatus(t *testing.T) {
+	isolateShift(t)
+	for script, want := range map[string]bool{
+		"echo 'Not logged in'":                       false,
+		"echo 'Not logged in' >&2; exit 1":           false,
+		"echo 'Logged in using ChatGPT' >&2; exit 1": false,
+		"echo 'Logged in using ChatGPT' >&2":         true,
+		"echo 'Logged in with an API key'":           true,
+	} {
+		fakeProvider(t, "codex", script)
+		if s := codexStatus(); !s.Installed || s.LoggedIn != want || s.Note != "" {
+			t.Errorf("status for %q: %+v", script, s)
 		}
-		fakeProvider(t, name, "exit 1")
-		if s := status(); !s.Installed || s.LoggedIn || s.Note != "" {
-			t.Fatalf("%s signed out: %+v", name, s)
-		}
+	}
+}
+
+func TestClaudeRetriesFailedIsolationProbe(t *testing.T) {
+	isolateShift(t)
+	t.Setenv("HOME", dataDir)
+	flags := claudeIsolationFlags
+	claudeIsolationFlags = nil
+	t.Cleanup(func() { claudeIsolationFlags = flags })
+	fakeProvider(t, "claude", `
+if read -r line; then exit 1; fi
+if [ "$1" = --help ]; then
+  if [ ! -f "$HOME/retry" ]; then echo '--strict-mcp-config '; exit 1; fi
+  echo '--safe-mode  isolate'
+  exit 0
+fi
+echo started > "$HOME/work"
+for arg in "$@"; do
+  if [ "$arg" = --safe-mode ]; then echo '{"type":"result","result":"isolated"}'; exit 0; fi
+done
+exit 1`)
+	run := func() RunResult { return runClaude(context.Background(), dataDir, "test", "check", "", nil) }
+	if r := run(); r.Err == nil || fileExists(filepath.Join(dataDir, "work")) {
+		t.Fatalf("failed help probe did not prevent work: %+v", r)
+	}
+	if err := os.WriteFile(filepath.Join(dataDir, "retry"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if r := run(); r.Err != nil || r.Text != "isolated" {
+		t.Fatalf("retry did not apply isolation: %+v", r)
 	}
 }
 
