@@ -22,6 +22,7 @@ type RunResult struct {
 	WeeklyPct float64 // 0-100, -1 if unknown
 	ResetAt   time.Time
 	LimitHit  bool
+	Blocked   bool // the AI service declined the request under its safety or usage policy
 	CostUSD   float64
 	Err       error
 }
@@ -73,6 +74,11 @@ func installClaude() error {
 		setInstall(key, "Installer failed", fmt.Errorf("%v: %s", err, tail(string(out), 300)), false)
 		return err
 	}
+	if claudeBin() == "" { // the installer can end quietly without installing anything
+		err := fmt.Errorf("the installer finished but Claude Code is not there: %s", tail(string(out), 300))
+		setInstall(key, "Installer failed", err, false)
+		return err
+	}
 	setInstall(key, "Installed", nil, true)
 	return nil
 }
@@ -93,9 +99,13 @@ func claudeIsolation() []string {
 }
 
 func isolationFlags(help string) []string {
+	shell := "Bash"
+	if runtime.GOOS == "windows" {
+		shell = "Bash,PowerShell" // without Git Bash, PowerShell is the only way to run the check
+	}
 	var flags []string
 	for _, f := range [][]string{{"--safe-mode"}, {"--setting-sources", ""}, {"--strict-mcp-config"},
-		{"--no-session-persistence"}, {"--tools", "Read,Edit,Write,Glob,Grep,Bash"}} {
+		{"--no-session-persistence"}, {"--tools", "Read,Edit,Write,Glob,Grep," + shell}} {
 		if strings.Contains(help, f[0]+" ") || strings.Contains(help, f[0]+"\n") {
 			flags = append(flags, f...)
 		}
@@ -153,7 +163,11 @@ func runClaude(ctx context.Context, dir, prompt, check, model string, onLine fun
 			if e, _ := m["is_error"].(bool); e && limitText.MatchString(r.Text) {
 				r.LimitHit = true
 			}
+			if m["stop_reason"] == "refusal" {
+				r.Blocked = true
+			}
 			if e, _ := m["is_error"].(bool); e {
+				r.Blocked = r.Blocked || policyText.MatchString(r.Text)
 				r.Err = fmt.Errorf("Claude reported a session error")
 			}
 		}
@@ -162,6 +176,9 @@ func runClaude(ctx context.Context, dir, prompt, check, model string, onLine fun
 }
 
 var limitText = regexp.MustCompile(`(?i)(usage limit|rate limit|limit reached|hit your limit|out of (extra )?usage)`)
+
+// policyText is only ever tested against error events, never against ordinary AI replies.
+var policyText = regexp.MustCompile(`(?i)(usage polic|content[ _]polic|safety polic|(cyber|bio|misalignment)[ _]polic|policy[ _]violation|violat\w* (our|the|openai|anthropic)\S* [\w ]*polic|can't help with this\. start a new session|flagged (for|as) )`)
 
 // ---------------- Codex (ChatGPT) ----------------
 
@@ -177,8 +194,36 @@ func codexStatus() ProviderStatus {
 	return ProviderStatus{Installed: true, LoggedIn: strings.Contains(strings.ToLower(s), "logged in")}
 }
 
+// installCodexWindows takes the full package: codex.exe alone lacks the helpers that let it run commands
+// inside its Windows sandbox.
+func installCodexWindows(arch string) error {
+	name, url, _ := latestAsset("openai/codex", "codex-package-"+arch+"-pc-windows-msvc.tar.gz")
+	out, err := fetchArchive("codex", name, url)
+	defer os.RemoveAll(out)
+	if err == nil && !fileExists(filepath.Join(out, "bin", "codex.exe")) {
+		err = fmt.Errorf("the download did not contain Codex")
+	}
+	dst := filepath.Join(toolsDir(), "codex")
+	if err == nil {
+		err = removeTree(dst)
+	}
+	if err == nil {
+		err = renameRetry(out, dst)
+	}
+	if err != nil {
+		setInstall("codex", "Could not install", err, false)
+		return err
+	}
+	_ = os.Remove(filepath.Join(toolsDir(), "bin", "codex.exe")) // from versions that installed only this
+	setInstall("codex", "Installed", nil, true)
+	return nil
+}
+
 func installCodex() error {
 	arch, _ := archTriple()
+	if runtime.GOOS == "windows" {
+		return installCodexWindows(arch)
+	}
 	target := map[string]string{"linux": "unknown-linux-musl", "windows": "pc-windows-msvc", "darwin": "apple-darwin"}[runtime.GOOS]
 	prefix := "codex-" + arch + "-" + target
 	err := installBinary("codex", "openai/codex", func(n string) bool {
@@ -192,8 +237,18 @@ func installCodex() error {
 	return nil
 }
 
+// codexSandboxArgs picks the Windows sandbox that needs no administrator. Without a choice, Codex on Windows
+// asks for one interactively, which an unattended session cannot answer.
+func codexSandboxArgs() []string {
+	if runtime.GOOS != "windows" {
+		return nil
+	}
+	return []string{"-c", `windows.sandbox="unelevated"`}
+}
+
 func runCodex(ctx context.Context, dir, prompt, check, model string, onLine func(string)) RunResult {
 	args := []string{"exec", "--json", "--skip-git-repo-check", "-s", "workspace-write", "-C", dir}
+	args = append(args, codexSandboxArgs()...)
 	if model != "" {
 		args = append(args, "--model", model)
 	}
@@ -254,6 +309,7 @@ func streamCodex(ctx context.Context, dir string, args []string, onLine func(str
 			if limitText.Match(b) {
 				r.LimitHit = true
 			}
+			r.Blocked = r.Blocked || policyText.Match(b)
 		}
 	})
 	if r.WeeklyPct < 0 {

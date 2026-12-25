@@ -108,7 +108,18 @@ func afterWait(cmd *exec.Cmd) {
 }
 
 func killTree(cmd *exec.Cmd) {
-	if cmd.Process != nil {
+	if cmd.Process == nil {
+		return
+	}
+	jobMu.Lock()
+	j := jobs[cmd.Process.Pid]
+	ended := j != 0
+	if ended {
+		r, _, _ := pTerminateJobObject.Call(j, 1)
+		ended = r != 0
+	}
+	jobMu.Unlock()
+	if !ended {
 		_ = newCmd("taskkill", "/T", "/F", "/PID", itoa(cmd.Process.Pid)).Run()
 	}
 }

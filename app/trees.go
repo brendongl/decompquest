@@ -12,6 +12,7 @@ package main
 // The AI can only influence verify/ through allowed source files that we copy over ourselves.
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -47,14 +48,18 @@ func fetchProject(ctx context.Context, p Project) (string, error) {
 	if r, ok := recipes.Lookup(p.Repo); ok {
 		ref = r.Commit
 	}
-	b, err := githubAPI("GET", "repos/"+p.Repo+"/commits/"+ref, nil, "")
-	if err != nil {
-		return "", err
-	}
 	var c struct {
 		SHA string `json:"sha"`
 	}
-	_ = json.Unmarshal(b, &c)
+	if fullCommit.MatchString(ref) {
+		c.SHA = ref // already exact
+	} else {
+		b, err := githubAPI("GET", "repos/"+p.Repo+"/commits/"+ref, nil, "")
+		if err != nil {
+			return "", err
+		}
+		_ = json.Unmarshal(b, &c)
+	}
 	if c.SHA == "" {
 		return "", fmt.Errorf("could not find branch %s", p.Branch)
 	}
@@ -63,7 +68,7 @@ func fetchProject(ctx context.Context, p Project) (string, error) {
 	}
 	tgz := filepath.Join(projDir(p.ID), "code.tar.gz")
 	setInstall(key, "Downloading the project", nil, false)
-	if err := download("https://codeload.github.com/"+p.Repo+"/tar.gz/"+c.SHA, tgz); err != nil {
+	if err := downloadReporting(ctx, "https://codeload.github.com/"+p.Repo+"/tar.gz/"+c.SHA, tgz, downloadProgress(key, "Downloading the project")); err != nil {
 		return "", err
 	}
 	tmp := filepath.Join(projDir(p.ID), "unpack")
@@ -75,8 +80,10 @@ func fetchProject(ctx context.Context, p Project) (string, error) {
 	if len(ents) != 1 {
 		return "", fmt.Errorf("unexpected download layout")
 	}
-	_ = os.RemoveAll(baseDir(p.ID))
-	if err := os.Rename(filepath.Join(tmp, ents[0].Name()), baseDir(p.ID)); err != nil {
+	if err := removeTree(baseDir(p.ID)); err != nil {
+		return "", err
+	}
+	if err := renameRetry(filepath.Join(tmp, ents[0].Name()), baseDir(p.ID)); err != nil {
 		return "", err
 	}
 	_ = os.RemoveAll(tmp)
@@ -88,6 +95,8 @@ func fetchProject(ctx context.Context, p Project) (string, error) {
 	setInstall(key, "Downloaded", nil, true)
 	return c.SHA, nil
 }
+
+var fullCommit = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
 func manifestCommit(id string) string {
 	b, _ := os.ReadFile(manifestPath(id))
@@ -172,6 +181,54 @@ func syncTree(id, dst string, want map[string]string) error {
 		_ = os.MkdirAll(filepath.Dir(to), 0o755)
 		return copyFile(p, to)
 	})
+}
+
+// seedSrc gives the AI's copy our finished first build, file times included, so its first check is a quick
+// rebuild. Without it the check downloads every build tool again, which cannot work at all when the AI's
+// commands have no internet access.
+func seedSrc(id string) error {
+	src, from := srcDir(id), verifyDir(id)
+	if fileExists(filepath.Join(src, "build")) {
+		return nil
+	}
+	tmp := src + ".new"
+	if err := removeTree(tmp); err != nil {
+		return err
+	}
+	err := filepath.Walk(from, func(p string, info os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(from, p)
+		to := filepath.Join(tmp, rel)
+		if info.IsDir() {
+			return os.MkdirAll(to, 0o755)
+		}
+		if !info.Mode().IsRegular() {
+			return nil
+		}
+		if err := copyFile(p, to); err != nil {
+			return err
+		}
+		return os.Chtimes(to, info.ModTime(), info.ModTime())
+	})
+	if err == nil {
+		// Folder times too, after every copy is done: the compilers are tracked by folder.
+		err = filepath.Walk(from, func(p string, info os.FileInfo, err error) error {
+			if err != nil || !info.IsDir() {
+				return err
+			}
+			rel, _ := filepath.Rel(from, p)
+			return os.Chtimes(filepath.Join(tmp, rel), info.ModTime(), info.ModTime())
+		})
+	}
+	if err == nil {
+		err = removeTree(src)
+	}
+	if err == nil {
+		err = renameRetry(tmp, src)
+	}
+	return err
 }
 
 func sameFile(a, b string) bool {
@@ -437,7 +494,7 @@ func buildIn(ctx context.Context, p Project, dir string, full bool, log func(str
 			live.BuildStarted = started
 			live.BuildEstimate = st.BuildSeconds[key]
 		})
-		cmd := limitedCmd(ctx, dir, adapterEnv(p), s[0], s[1:]...)
+		cmd := limitedCmd(ctx, dir, append(adapterEnv(p), certEnv()...), s[0], s[1:]...)
 		out, err := runCaptured(cmd)
 		if log != nil {
 			log(tail(out, 1500))
@@ -585,7 +642,10 @@ func workOnce(ctx context.Context, p Project) error {
 		return err
 	}
 	setLive("setup", "Preparing a clean build of "+p.Game+" for the next attempt")
-	if err := buildIn(ctx, p, verifyDir(p.ID), adapted, liveLog); err != nil {
+	stopWatching := watchFirstBuild("proj:"+p.ID, verifyDir(p.ID))
+	err := buildIn(ctx, p, verifyDir(p.ID), adapted, liveLog)
+	stopWatching()
+	if err != nil {
 		return err
 	}
 	base, err := readReportIn(p, verifyDir(p.ID))
@@ -594,6 +654,11 @@ func workOnce(ctx context.Context, p Project) error {
 	}
 	withState(func() { st.ProjectPct[p.ID] = base.MatchedCodePct; st.ProjectCode[p.ID] = float64(base.TotalCode) })
 	snapshotTools(p)
+	if !adapted {
+		if err := seedSrc(p.ID); err != nil {
+			return err
+		}
+	}
 
 	stMu.Lock()
 	skip := map[string]bool{}
@@ -695,6 +760,10 @@ func attempt(ctx context.Context, p Project, base *Report, t FnInfo) error {
 		return nil
 	}
 	setLive("verifying", "Double-checking the AI's work with a clean rebuild")
+	if res.Blocked {
+		skipBlocked(piece, key)
+		return nil
+	}
 	if res.Err != nil {
 		withState(func() { st.Tried[key]--; piece.Attempts = st.Tried[key] })
 		finishPiece(piece, "tricky", t.Match, "The AI session failed before verification. Check your sign-in and selected model. No work from this attempt was accepted.")
@@ -843,6 +912,9 @@ func verifyCandidate(ctx context.Context, p Project, base *Report, t FnInfo) (bo
 		dst := filepath.Join(stage, filepath.FromSlash(rel))
 		_ = os.MkdirAll(filepath.Dir(dst), 0o755)
 		if err := copyFile(abs, dst); err != nil {
+			return false, t.Match, err.Error(), nil, nil
+		}
+		if err := keepLineEndings(want[rel], dst); err != nil {
 			return false, t.Match, err.Error(), nil, nil
 		}
 		cand[rel] = dst
@@ -1030,20 +1102,27 @@ func writeFileAtomic(path string, b []byte) error {
 	return renameOver(tmp, path)
 }
 
-// renameOver replaces dst (Windows can't rename over an open/locked file; retry briefly).
+// renameOver replaces dst. Windows refuses while anything has dst open, and when dst is read-only.
 func renameOver(tmp, dst string) error {
-	var err error
-	for i := 0; i < 10; i++ {
-		if err = os.Rename(tmp, dst); err == nil {
-			return nil
+	if runtime.GOOS == "windows" {
+		if info, err := os.Stat(dst); err == nil && info.Mode().Perm()&0o200 == 0 {
+			_ = os.Chmod(dst, 0o666)
 		}
-		if runtime.GOOS != "windows" {
-			return err
-		}
-		_ = os.Remove(dst)
-		time.Sleep(100 * time.Millisecond)
 	}
-	return err
+	return renameRetry(tmp, dst)
+}
+
+// keepLineEndings turns Windows line endings an editor added back into the project's own, so a small fix
+// does not show up as a change to every line.
+func keepLineEndings(original, edited string) error {
+	b, err := os.ReadFile(edited)
+	if err != nil || !bytes.Contains(b, []byte("\r\n")) {
+		return err
+	}
+	if old, err := os.ReadFile(original); err == nil && bytes.Contains(old, []byte("\r\n")) {
+		return nil
+	}
+	return os.WriteFile(edited, bytes.ReplaceAll(b, []byte("\r\n"), []byte("\n")), 0o644)
 }
 
 // ---------- the check script the AI runs ----------
@@ -1095,7 +1174,7 @@ def sha(p):
     with open(p, "rb") as f:
         for b in iter(lambda: f.read(1 << 20), b""): h.update(b)
     return h.hexdigest()
-prot = json.load(open(os.path.join(SC, "protected.json")))
+prot = json.load(open(os.path.join(SC, "protected.json"), encoding="utf-8"))
 fixed = 0
 for rel, src in prot.items():
     if not os.path.exists(rel) or sha(rel) != sha(src):
@@ -1109,7 +1188,7 @@ for root, dirs, files in os.walk("."):
     for f in files:
         rel = os.path.normpath(os.path.join(rr, f)).replace(os.sep, "/")
         if f.endswith((".py", ".pyc")) and rel not in prot: os.remove(os.path.join(root, f))
-tools = json.load(open(os.path.join(SC, "tools.json")))
+tools = json.load(open(os.path.join(SC, "tools.json"), encoding="utf-8"))
 for name, h in tools.items():
     p = os.path.join("build", "tools", name)
     if os.path.exists(p) and sha(p) != h: os.remove(p)
@@ -1118,14 +1197,14 @@ env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", RAYON_NUM_THREADS=JOBS)
 env["PATH"] = PYTHON_BIN + os.pathsep + env.get("PATH", "")
 for args in BUILD_STEPS:
     if subprocess.call(args, env=env) != 0: sys.exit("build failed")
-d = json.load(open(REPORT))
+d = json.load(open(REPORT, encoding="utf-8"))
 for u in d["units"]:
     if u["name"] == UNIT:
         for f in u.get("functions", []):
             if f["name"] == FN:
                 score = f.get("fuzzy_match_percent", 0)
                 if ADAPTED:
-                    text = open(SOURCE).read().replace("\\\n", "").replace("\\\r\n", "")
+                    text = open(SOURCE, encoding="utf-8", errors="replace").read().replace("\\\n", "").replace("\\\r\n", "")
                     text = re.sub(r"/\*.*?\*/|//[^\n]*", " ", text, flags=re.S)
                     if re.search(r'\bINCLUDE_(?:ASM|RODATA)\s*\(\s*"[^"]*"\s*,\s*' + re.escape(FN) + r'\s*\)', text): score = 0
                 print("MATCH %%.3f%%%% for %%s" %% (score, FN)); sys.exit(0)

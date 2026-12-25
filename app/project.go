@@ -192,10 +192,10 @@ func ensureDTK(ctx context.Context) (string, error) {
 	if runtime.GOOS == "windows" {
 		want += ".exe"
 	}
-	name, url, err := githubAssetContext(ctx, "encounter/decomp-toolkit", func(n string) bool { return n == want })
-	if err != nil {
-		return "", err
+	if runtime.GOOS == "windows" && arch == "aarch64" {
+		want = "dtk-windows-arm64.exe"
 	}
+	name, url, _ := latestAsset("encounter/decomp-toolkit", want)
 	dst := filepath.Join(toolsDir(), "bin", exe("dtk"))
 	if err := downloadContext(ctx, url, dst); err != nil {
 		return "", fmt.Errorf("%s: %v", name, err)

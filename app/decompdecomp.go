@@ -487,6 +487,10 @@ func ddAttempt(ctx context.Context, p Project, s ddState, t ddTarget, slot int) 
 		finishPiece(piece, "tricky", piece.Match, note)
 		return nil
 	}
+	if res.Blocked {
+		skipBlocked(piece, key)
+		return ddRun(ctx, p, &struct{}{}, "give-up", "--home", ddHome(p.ID), "--slug", s.Slug, "--name", name, "--agent", ddAgent(slot))
+	}
 	if res.Err != nil {
 		withState(func() { st.Tried[key]--; piece.Attempts = st.Tried[key] })
 		finishPiece(piece, "tricky", piece.Match, "The AI session failed before verification. No work from this attempt was accepted.")

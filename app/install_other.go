@@ -1,0 +1,10 @@
+//go:build !windows
+
+package main
+
+// Only Windows installs itself; Linux and Docker run from wherever the user put the file.
+func desktopInstall() bool    { return false }
+func desktopUninstall(bool)   {}
+func focusAppWindow() bool    { return false }
+func fileBusy(error) bool     { return false }
+func windowsDrives() []string { return nil }

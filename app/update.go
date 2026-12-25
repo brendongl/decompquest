@@ -258,12 +258,12 @@ func replaceUpdate(executable, candidate string, a updateAsset, paused bool, sta
 	}
 	rollback := func(cause error) error {
 		// The startup callback must stop a failed new process before returning.
-		if e := os.Rename(backup, executable); e != nil {
+		if e := renameRetry(backup, executable); e != nil {
 			return fmt.Errorf("Update failed; the old app is safe in its .previous backup, but automatic recovery failed: %w", e)
 		}
 		return fmt.Errorf("The update did not start correctly. The previous app was restored: %w", cause)
 	}
-	if err = os.Rename(staged, executable); err != nil {
+	if err = renameRetry(staged, executable); err != nil {
 		return rollback(err)
 	}
 	if err = startAndConfirm(); err != nil {
