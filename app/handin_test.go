@@ -36,6 +36,7 @@ type fakeGitHub struct {
 	saved   int                 // answered with 304
 	limit   bool                // answer everything with a rate limit
 	before  func(f *fakeGitHub) // runs once, right before our pull request is created
+	atRef   func(f *fakeGitHub) // runs once, when our branch is created
 	hide    int                 // leave the newest pull request out of this many lists
 }
 
@@ -132,6 +133,10 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		send(map[string]any{"sha": "commit"})
 	case r.Method == "POST" && mine == "git/refs":
 		f.branch = strings.TrimPrefix(in["ref"].(string), "refs/heads/")
+		if f.atRef != nil {
+			f.atRef(f)
+			f.atRef = nil
+		}
 		send(map[string]any{})
 	case r.Method == "DELETE" && strings.HasPrefix(mine, "git/refs/heads/"):
 		w.WriteHeader(204)
@@ -491,6 +496,33 @@ func TestSecondOfTwoSimultaneousSendersStepsBack(t *testing.T) {
 			}
 			if f.created() != 1 {
 				t.Fatalf("%d pull requests", f.created())
+			}
+		})
+	}
+}
+
+// The place is taken, or the user changes their mind, while the branch is being prepared.
+func TestLastLookBeforeOpening(t *testing.T) {
+	cases := map[string]struct {
+		change func(f *fakeGitHub)
+		code   string
+	}{
+		"full":       {func(f *fakeGitHub) { f.open("ann", "decompquest/ann-1", "", "src/x.c") }, "full"},
+		"same file":  {func(f *fakeGitHub) { f.open("human", "fix", "", "src/a.c") }, "claimed"},
+		"user stops": {func(f *fakeGitHub) { _ = keepHandInHere("game") }, "kept"},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			f := setupHandIn(t)
+			f.setRules(1, 1, "")
+			f.atRef = c.change
+			pc := f.verified("fn_1", "src/a.c", "one\n")
+			wantWait(t, f.tick(), c.code, "")
+			if f.created() != 0 || pc.Status != "ready" {
+				t.Fatalf("%d pull requests, piece %s", f.created(), pc.Status)
+			}
+			if last := f.writes[len(f.writes)-1]; !strings.HasPrefix(last, "DELETE /repos/me/game/git/refs/heads/decompquest/") {
+				t.Fatalf("the unused branch was left behind: %s", last)
 			}
 		})
 	}
