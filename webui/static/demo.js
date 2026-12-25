@@ -295,7 +295,7 @@
     const t = piece.tries[attempt];
     const before = attempt ? new Set(piece.tries[attempt - 1].code.split('\n').map(s => s.trim())) : null;
     el('.demo-work', page).innerHTML = `<div class="demo-head"><small>Piece ${number + 1} of ${data.pieces.length}</small><h1>${safe(piece.title)}</h1></div>
-      <ol class="demo-steps"><li class="now">AI writes the code</li><li>Compiler builds it</li><li>Every byte is checked</li></ol>
+      <ol class="demo-steps"><li class="now">AI writes the code</li><li>Compiler builds it</li><li>Bytes are checked</li></ol>
       <div class="demo-from"><span class="pill warn">Recorded AI answer</span><small>${attempt ? `Try ${attempt + 1}, after seeing what was wrong` : 'Try 1'}</small></div>
       <pre class="demo-code mono">${t.code.trimEnd().split('\n').map(line => `<span class="${before && line.trim() && !before.has(line.trim()) ? 'new' : ''}">${paint(line) || ' '}</span>`).join('')}</pre>
       <div class="demo-out"></div>
@@ -309,7 +309,7 @@
     const lines = [...page.querySelectorAll('.demo-code span')];
     if (!quiet) {
       lines.forEach(l => { l.style.visibility = 'hidden'; });
-      for (const l of lines) { l.style.visibility = ''; await wait(pace(560) / lines.length); if (id !== runId) return; }
+      for (const l of lines) { l.style.visibility = ''; await wait(pace(480) / lines.length); if (id !== runId) return; }
       await wait(pace(120));
     } else await wait(pace(600));
     if (id !== runId) return;
@@ -347,7 +347,7 @@
       state.set(piece.id, { status: 'miss', percent: res.percent });
     }
     drawMap(res.ok ? piece.id : '');
-    await wait(pace(res.ok ? 520 : 1650));
+    await wait(pace(res.ok ? 420 : 1650));
   }
 
   function news(text) {
@@ -421,6 +421,7 @@
       state.set(id, { status: res.ok ? 'ok' : 'own', percent: res.percent, code });
       game.install(id, bytesOf(res.bytes), !calm()); if (!moving) game.draw();
       news(res.ok ? piece.effect : 'Running your version');
+      if (small()) setTimeout(() => { if (page && picked === id) scrollTo({ top: 0, behavior: calm() ? 'auto' : 'smooth' }); }, 1300);
     }
     drawMap();
   }
