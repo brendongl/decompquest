@@ -10,6 +10,7 @@ issues, and agent branches built from those issues) is reviewed by the workers a
 person, protected paths included. Failed reviews and failed CI are repaired, up to `max_repairs_per_pull` times.
 `"scout": true` files the next bug or improvement when nothing is queued. `"engine": "codex"` runs the workers on
 Codex in its own sandbox. Everyone else's issues and pull requests follow the rules below. It is off by default.
+On the owner's work, findings that reviewers rate low are logged and do not block; anything higher does.
 `no-auto-merge`, `agent:blocked` and `agent:failed` stop the automation on any item.
 
 ## Trust split
