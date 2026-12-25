@@ -32,6 +32,9 @@ func maybeHandIn(p Project) {
 		disableHandInLog.Do(func() { logf("hand-in disabled: verified work will stay local") })
 		return
 	}
+	if h := getConfig().HandIn; h != "github" && h != "bot" {
+		return // the player has not chosen yet: verified work stays on this computer
+	}
 	handMu.Lock()
 	defer handMu.Unlock()
 	stMu.Lock()

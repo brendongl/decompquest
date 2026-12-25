@@ -119,6 +119,40 @@ func projectAvailable(p Project) bool {
 	return p.Supported && !p.Finished && p.ProgressPct < 99.995
 }
 
+// availableProjects are the ones this computer can work on right now.
+func availableProjects() (out []Project) {
+	for _, p := range allProjects() {
+		if projectAvailable(p) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// laterReason says in plain words why a project is not in the main list.
+// It is empty for projects that work on this computer.
+func laterReason(p Project) string {
+	if projectAvailable(p) {
+		return ""
+	}
+	if p.Finished || p.ProgressPct >= 99.995 {
+		return "Already fully rebuilt"
+	}
+	if p.AIPolicy != "welcomes" && p.AIPolicy != "assisted" {
+		return "The team has not said whether AI help is welcome"
+	}
+	if r, ok := recipes.Lookup(p.Repo); ok || isDD(p) {
+		if ok && !r.PolicyVerified {
+			return "The team has not said whether AI help is welcome"
+		}
+		return "Only works on Linux computers for now"
+	}
+	if isDiscConsole(p) {
+		return "Built in a way DecompQuest cannot follow yet"
+	}
+	return "DecompQuest cannot build " + p.Console + " games yet"
+}
+
 func fetchURL(u string) ([]byte, error) {
 	c := &http.Client{Timeout: 15 * time.Second}
 	req, _ := http.NewRequest("GET", u, nil)

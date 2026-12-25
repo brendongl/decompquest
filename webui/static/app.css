@@ -122,3 +122,87 @@ a.btn{text-decoration:none}
 
 /* long folder paths end in … instead of being cut mid-character */
 #workDir{text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+
+/* ---------- game-first setup ---------- */
+.linkbtn{color:var(--ink);text-decoration:underline;text-decoration-color:var(--mute);text-underline-offset:3px;font-size:14px;padding:4px 0;text-align:left}
+.linkbtn:hover{text-decoration-color:var(--acc)}
+.wiz button:focus-visible,.wiz a:focus-visible,.modal button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.hint{color:var(--mute);font-size:14px;line-height:1.5;margin-top:14px}
+.gap{margin:26px 0 10px}.gap-s{margin-top:14px}
+.wiz .clip{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.big-pill{font-size:14px;padding:6px 13px}
+
+.wiz-first{padding-top:9vh}
+.wiz-first h1{font-size:44px;margin:14px 0 10px}
+.wiz-first .sub{font-size:18px;max-width:640px}
+.first-logo{margin-left:-6px}
+.first-go .btn{font-size:17px;padding:15px 26px;justify-content:center}
+.match{margin-top:44px;display:grid;gap:14px;padding:20px}
+.bytes{display:grid;grid-template-columns:190px 1fr;align-items:center;gap:14px}
+.bytes small{font-size:14px}
+.bytes>div{display:grid;grid-template-columns:repeat(8,1fr);gap:8px}
+.bytes i{font-style:normal;text-align:center;font-weight:600;font-size:17px;padding:9px 0;border-radius:6px;background:var(--panel2);color:var(--mute)}
+.bytes.got i{background:#7cf2c426;color:var(--acc2);animation:byte-match .35s calc(.5s + var(--i)*.22s) backwards}
+@keyframes byte-match{from{background:var(--panel2);color:transparent}60%{background:#ffb54755;color:var(--acc)}}
+.first-note{color:var(--mute);font-size:14px;line-height:1.55;margin-top:14px;max-width:640px}
+
+.folders,.games{display:grid;gap:10px}
+.folder{display:flex;align-items:center;gap:14px;padding:14px 16px;text-align:left;width:100%}
+.folder .path{flex:1;min-width:0;overflow-wrap:anywhere;font-size:14px}
+.folder-more{margin-top:12px;align-items:center}
+.typepath{margin-top:10px}
+.scan-n{font-size:20px;line-height:1.7}.scan-n b{font-size:26px}.scan-n .hit{color:var(--acc2)}
+.scan p{margin:10px 0 2px;color:var(--mute);font-size:14px}
+.scan small{min-height:18px}
+
+.proj{padding:0}
+.proj-main{display:flex;gap:14px;align-items:center;width:100%;padding:14px 16px 6px;text-align:left}
+.proj-main:disabled{cursor:default}
+.proj-t{flex:1;min-width:0;display:grid;gap:2px}.proj-t b{font-size:16px;font-weight:600;line-height:1.3}
+.proj-pct{text-align:right}.proj-pct b{display:block;font-size:18px}
+.proj-more{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;padding:0 16px 12px 52px;font-size:13px;color:var(--mute)}
+.proj-more .linkbtn,.proj-more a{font-size:13px}
+.proj-note{display:block;padding:0 16px 12px 52px;line-height:1.45}
+.teams{border-top:1px solid var(--line);padding:12px 16px;display:grid;gap:10px}
+.teams>div{display:flex;justify-content:space-between;align-items:center;gap:14px}.teams>div small{display:block}
+.leftout{display:grid;gap:10px;margin-top:10px}.leftout small{line-height:1.45;display:block}
+.filters{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px}
+.filters #search{width:190px;margin-left:auto;padding:7px 12px}
+.filters #search:focus{width:190px!important}
+.works{list-style:none;columns:2;column-gap:26px}
+.works li{break-inside:avoid;padding:8px 0;border-bottom:1px solid var(--line)}
+.works b{font-weight:600;font-size:15px}.works small{display:block}
+.guide{display:flex;justify-content:space-between;align-items:center;gap:18px;margin-top:12px}
+.guide h2{font-size:16px;margin-bottom:3px}.guide .btn{flex:none}
+
+.filerow{padding:14px}.filerow-top{display:flex;gap:14px;align-items:center}
+.wiz button.drop{width:100%;color:inherit}
+.provs{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.prov{display:flex;flex-direction:column;gap:4px}.prov small{line-height:1.45}
+.prov-act{margin-top:auto;padding-top:14px}.prov .btn{white-space:normal;text-align:left;line-height:1.35}.prov .pill{white-space:normal;border-radius:10px}
+
+.split{display:grid;grid-template-columns:90px 1fr 150px;gap:14px;align-items:center;margin-bottom:14px;font-size:14px}
+.split .bar{height:12px}.split .bar b{background:var(--acc)}.split>b{text-align:right;font-size:13px}
+.consent{margin-top:16px;border-color:#ffb54766}.consent h2{font-size:17px}
+.consent ul{margin:10px 0 6px 18px;font-size:14px;line-height:1.65;color:var(--mute)}
+.modal .consent{margin:0;border:none;padding:0}
+.tick{display:flex;gap:12px;align-items:center;text-align:left;padding:10px 0;font-size:15px;width:100%}
+.adv{display:block;margin-top:12px}.adv .folderpick{align-items:center}.adv .tick{font-size:14px;padding:8px 0}.adv .pills{margin-bottom:10px}
+.imports{display:grid;gap:12px;padding:14px 16px}.imports>div{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 14px;align-items:center}
+.imports p{grid-column:1/-1;font-size:14px;line-height:1.5;color:var(--mute)}.imports p b{color:var(--pink)}
+.done{display:flex;gap:34px;align-items:center;padding-top:5vh}.done>div:first-child{flex:1;min-width:0}
+.qr small{color:#555}
+.addgame{border-style:dashed;text-align:center;color:var(--ink)}
+@media (max-width:760px){
+  .wiz-first{padding-top:28px}.wiz-first h1{font-size:34px}.wiz-first .sub{font-size:16px}
+  .match{margin-top:30px;padding:16px}.bytes{grid-template-columns:1fr;gap:8px}.bytes>div{gap:5px}.bytes i{font-size:14px;padding:8px 0}
+  .works{columns:1}.provs{grid-template-columns:1fr}
+  .guide{flex-direction:column;align-items:flex-start}
+  .folder{flex-wrap:wrap}.folder .pill{margin-left:36px}
+  .proj-more,.proj-note{padding-left:16px}
+  .split{grid-template-columns:1fr auto;gap:6px 14px}.split .bar{grid-column:1/-1;grid-row:2}
+  .filters #search,.filters #search:focus{width:100%!important;margin:4px 0 0}
+  .done{flex-direction:column;align-items:stretch;padding-top:0}
+  .wiz .row .btn{justify-content:center}.wiz .teams .btn,.wiz .prov .btn{justify-content:flex-start}
+}
+@media (prefers-reduced-motion:reduce){.bytes.got i{animation:none}}
