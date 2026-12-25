@@ -95,7 +95,7 @@ var (
 	live      Live
 	shCtx     context.Context
 	shCancel  context.CancelFunc
-	ddCancel  context.CancelFunc
+	aiCancel  context.CancelFunc
 	shiftWake = make(chan struct{}, 1)
 )
 
@@ -291,13 +291,13 @@ func usageReasonLocked(c Config) string {
 // Stop dispatch and outstanding AI sessions immediately, without discarding
 // the completed session's candidate before local verification.
 func checkPoolUsageLocked() {
-	if ddCancel == nil {
+	if aiCancel == nil {
 		return
 	}
 	if reason := usageReasonLocked(getConfig()); reason != "" {
 		liveLogLocked("Stopping: " + reason)
-		ddCancel()
-		ddCancel = nil
+		aiCancel()
+		aiCancel = nil
 	}
 }
 
@@ -335,10 +335,19 @@ func canWork() string {
 	return ""
 }
 
-// stopReason re-checks, while an attempt is running, the limits that must interrupt it right away.
-// Computer/AI activity is not a gate: the user controls Start and Pause.
+// Recheck AI eligibility after a long build, before starting the session.
 func stopReason() string {
 	c := getConfig()
+	if reason := shiftStopReason(c); reason != "" {
+		return reason
+	}
+	stMu.Lock()
+	defer stMu.Unlock()
+	return usageReasonLocked(c)
+}
+
+// These limits also interrupt local verification and saving.
+func shiftStopReason(c Config) string {
 	if !c.ShiftActive {
 		return "Shift is off"
 	}
@@ -346,14 +355,11 @@ func stopReason() string {
 		return "Set a positive weekly spending cap in Settings before continuing API work"
 	}
 	stMu.Lock()
-	end, spend, usage := st.ShiftEnd, st.SpendWeek, usageReasonLocked(c)
+	end, spend := st.ShiftEnd, st.SpendWeek
 	stMu.Unlock()
 	if !end.IsZero() && time.Now().After(end) {
 		go stopShift("Shift timer finished")
 		return "Shift timer finished"
-	}
-	if usage != "" {
-		return usage
 	}
 	if c.Provider == "api" && c.MoneyCap > 0 && spend >= c.MoneyCap {
 		return "Money cap reached"
@@ -362,6 +368,18 @@ func stopReason() string {
 		return "Drive almost full, paused"
 	}
 	return ""
+}
+
+func watchdogCheck(cancel context.CancelFunc) bool {
+	if reason := shiftStopReason(getConfig()); reason != "" {
+		liveLog("Stopping: " + reason)
+		cancel()
+		return true
+	}
+	stMu.Lock()
+	checkPoolUsageLocked()
+	stMu.Unlock()
+	return false
 }
 
 func tick() {
@@ -412,9 +430,7 @@ func tick() {
 			case <-ctx.Done():
 				return
 			case <-time.After(15 * time.Second):
-				if r := stopReason(); r != "" {
-					liveLog("Stopping: " + r)
-					cancel()
+				if watchdogCheck(cancel) {
 					return
 				}
 			}

@@ -77,20 +77,27 @@ func beginDDPool(ctx context.Context) (context.Context, int) {
 	updateMu.Lock()
 	defer updateMu.Unlock()
 	workers := ddWorkers()
+	return beginAI(ctx, workers), workers
+}
+
+// The ordinary build loop also needs a cancellable AI session separate from
+// its local rebuild. Check for quota changes during setup before dispatch.
+func beginAI(ctx context.Context, workers int) context.Context {
 	aiCtx, cancel := context.WithCancel(ctx)
 	stMu.Lock()
-	live.PoolSize, ddCancel = workers, cancel
+	live.PoolSize, aiCancel = workers, cancel
+	checkPoolUsageLocked()
 	stMu.Unlock()
-	return aiCtx, workers
+	return aiCtx
 }
 
 func endDDPool() {
 	stMu.Lock()
 	defer stMu.Unlock()
-	if ddCancel != nil {
-		ddCancel()
+	if aiCancel != nil {
+		aiCancel()
 	}
-	live.PoolSize, ddCancel = 0, nil
+	live.PoolSize, aiCancel = 0, nil
 }
 
 // ddPool keeps the workers busy until usage, the shift or a limit stops them.

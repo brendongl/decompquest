@@ -60,6 +60,11 @@ print(json.dumps({"type":"result", "result":"synthetic test", "is_error":False})
 	write(filepath.Join(baseDir(p.ID), "configure.py"), `
 import os, pathlib, json
 value = pathlib.Path("src/test.c").read_text().strip()
+if value == "99.75":
+    import time
+    gate = pathlib.Path(os.environ["DQ_VERIFY_GATE"])
+    gate.touch()
+    while gate.exists(): time.sleep(0.01)
 match = 100 if value == "invalid-size" else float(value)
 size = "101" if value == "invalid-size" else "100"
 report = {"measures":{"total_code":"200", "matched_code":"0", "matched_code_percent":0},
@@ -121,5 +126,32 @@ with open(os.environ["DQ_DRAFT_BUILDS"], "a") as f: f.write(str(pathlib.Path.cwd
 		if dir != verifyDir(p.ID) {
 			t.Fatalf("verification ran in agent tree: %s", dir)
 		}
+	}
+
+	// Hold an actual local rebuild open across a reserve update and watchdog check.
+	cfg.ShiftActive = true
+	gate := filepath.Join(root, "verifying")
+	t.Setenv("DQ_VERIFY_GATE", gate)
+	t.Setenv("DQ_DRAFT_MODE", "99.75")
+	done := make(chan error, 1)
+	go func() { done <- attempt(ctx, p, base, target) }()
+	for !fileExists(gate) {
+		select {
+		case err := <-done:
+			t.Fatalf("attempt ended before verification: %v", err)
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	noteUsage(cfg, &Piece{}, RunResult{WeeklyPct: 75})
+	stopped := watchdogCheck(cancel)
+	if err := os.Remove(gate); err != nil {
+		cancel()
+		t.Error(err)
+	}
+	if err := <-done; err != nil || stopped || ctx.Err() != nil {
+		t.Fatalf("quota interrupted verification: %v, context: %v", err, ctx.Err())
+	}
+	if d := loadDraft(p.ID, target, fingerprint); d == nil || d.Match != 99.75 {
+		t.Fatal("the independently verified improvement was not saved at the reserve")
 	}
 }

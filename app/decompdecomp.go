@@ -470,7 +470,8 @@ func ddAttempt(ctx, aiCtx context.Context, p Project, s ddState, t ddTarget, slo
 		return runAI(aiCtx, work, ddPrompt(p, name, check)+note, check, model, c.Provider, onLine)
 	}
 	res := session("high", "")
-	interrupted := aiCtx.Err() != nil
+	// A successful exit can race a quota stop. Keep its candidate for verification.
+	interrupted := aiCtx.Err() != nil && res.Err != nil
 	defer func() { stopServing(); <-served }()
 	noteUsage(c, piece, res)
 	if b, err := readSmall(filepath.Join(work, "title.txt")); err == nil {

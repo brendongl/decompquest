@@ -279,6 +279,7 @@ def main():
                             const bounds = [0, 1, 1.5, 16, 17].map(n => { input.value = n; return input.validity.valid; });
                             root.innerHTML = dashboard();
                             const cards = root.querySelectorAll(innerWidth > 760 ? '.d .loglines' : '.m .loglines');
+                            const functions = Array.from(cards, log => log.closest('.card').querySelector('.mono').textContent);
                             const paired = Array.from(cards).every(log => {
                                 const card = log.closest('.card'), id = log.textContent.slice(6);
                                 return !log.children.length && card.querySelector('.mono').textContent === 'fn_'+id
@@ -291,9 +292,10 @@ def main():
                             S.live.workers = workers.slice(0, 1);
                             const single = liveInfo().title;
                             S = saved;
-                            return {hidden, bounds, paired, count:cards.length, single, escaped};
+                            return {hidden, bounds, paired, count:cards.length, functions:functions.sort(), single, escaped};
                         }""")
                         assert result == dict(hidden=True, bounds=[False, True, False, True, False],
+                                              functions=sorted(f"fn_{i}" for i in range(16)),
                                               paired=True, count=16, single="Piece 0", escaped=True), result
                         assert not errors, errors
                         page.close()

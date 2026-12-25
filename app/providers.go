@@ -123,7 +123,7 @@ func runClaude(ctx context.Context, dir, prompt, check, model string, onLine fun
 		args = append(args, "--model", model)
 	}
 	cmd := limitedCmd(ctx, dir, nil, claudeBin(), args...)
-	streamJSON(cmd, &r, onLine, func(m map[string]any) {
+	streamJSON(cmd, "claude", &r, onLine, func(m map[string]any) {
 		switch m["type"] {
 		case "rate_limit_event":
 			info, _ := m["rate_limit_info"].(map[string]any)
@@ -239,7 +239,7 @@ func streamCodex(ctx context.Context, dir string, args []string, onLine func(str
 	r := RunResult{WeeklyPct: -1}
 	started := time.Now()
 	cmd := limitedCmd(ctx, dir, nil, codexBin(), args...)
-	streamJSON(cmd, &r, onLine, func(m map[string]any) {
+	streamJSON(cmd, "codex", &r, onLine, func(m map[string]any) {
 		findRateLimits(m, &r)
 		if t, _ := m["type"].(string); t == "item.completed" {
 			if it, ok := m["item"].(map[string]any); ok && it["type"] == "agent_message" {
@@ -382,7 +382,7 @@ func runOpencode(ctx context.Context, dir, prompt, check string, onLine func(str
 	b, _ := json.Marshal(conf)
 	env = append(env, "OPENCODE_CONFIG_CONTENT="+string(b))
 	cmd := limitedCmd(ctx, dir, env, opencodeBin(), "run", "--format", "json", "--model", model, "--dir", dir, prompt)
-	streamJSON(cmd, &r, onLine, func(m map[string]any) {
+	streamJSON(cmd, "api", &r, onLine, func(m map[string]any) {
 		addCost(m, &r)
 		if t, _ := m["type"].(string); t == "text" {
 			if p, ok := m["part"].(map[string]any); ok {
@@ -411,7 +411,7 @@ func addCost(v any, r *RunResult) {
 // ---------------- shared ----------------
 
 // streamJSON runs cmd, feeds each stdout JSON line to handle, and records errors.
-func streamJSON(cmd *exec.Cmd, r *RunResult, onLine func(string), handle func(map[string]any)) {
+func streamJSON(cmd *exec.Cmd, provider string, r *RunResult, onLine func(string), handle func(map[string]any)) {
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		r.Err = err
@@ -432,7 +432,11 @@ func streamJSON(cmd *exec.Cmd, r *RunResult, onLine func(string), handle func(ma
 		ln := sc.Text()
 		var m map[string]any
 		if json.Unmarshal([]byte(ln), &m) == nil {
+			before := *r
 			handle(m)
+			if r.WeeklyPct != before.WeeklyPct || r.ResetAt != before.ResetAt || r.LimitHit != before.LimitHit {
+				withState(func() { noteQuotaLocked(provider, *r) })
+			}
 			if onLine != nil {
 				onLine(ln)
 			}
