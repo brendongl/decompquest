@@ -50,36 +50,28 @@ func TestEditedFileKeepsProjectLineEndings(t *testing.T) {
 	}
 }
 
-func TestSeededSourceReusesBuildAndKeepsTimes(t *testing.T) {
+// The AI's folder no longer gets a copy of the build: checks run in the app's own copy, whose tools stay put.
+func TestResetClearsOldBuildFromTheAIFolderOnly(t *testing.T) {
 	isolateShift(t)
-	built := filepath.Join(verifyDir("seed"), "build", "tools", "tool")
-	if err := os.MkdirAll(filepath.Dir(built), 0o755); err != nil {
+	built, old := filepath.Join(verifyDir("seed"), "build", "tools", "tool"), filepath.Join(srcDir("seed"), "build", "tools", "tool")
+	for _, p := range []string{built, old} {
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("tool"), 0o555); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before, _ := os.Stat(built)
+	if err := resetSrc("seed"); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(built, []byte("tool"), 0o755); err != nil {
-		t.Fatal(err)
+	if fileExists(filepath.Join(srcDir("seed"), "build")) {
+		t.Fatal("an old build is still in the AI's folder")
 	}
-	if err := seedSrc("seed"); err != nil {
-		t.Fatal(err)
-	}
-	copied := filepath.Join(srcDir("seed"), "build", "tools", "tool")
-	a, _ := os.Stat(built)
-	b, err := os.Stat(copied)
-	if err != nil || !a.ModTime().Equal(b.ModTime()) {
-		t.Fatalf("time not kept, so the tool would be downloaded again: %v", err)
-	}
-	// A private copy: the AI changing its tools must not change ours.
-	if err := os.WriteFile(copied, []byte("evil"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if got, _ := os.ReadFile(built); string(got) != "tool" {
-		t.Fatal("the AI's copy shares files with the checking copy")
-	}
-	if err := seedSrc("seed"); err != nil {
-		t.Fatal(err)
-	}
-	if got, _ := os.ReadFile(copied); string(got) != "evil" {
-		t.Fatal("an existing copy was replaced")
+	after, err := os.Stat(built)
+	if err != nil || !after.ModTime().Equal(before.ModTime()) {
+		t.Fatalf("the app's own tools were touched, so they would be downloaded again: %v", err)
 	}
 }
 

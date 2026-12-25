@@ -29,8 +29,8 @@ Options for testing: any command-line option skips the install (`--portable` doe
 | Terminal windows flashing up | Child programs start without a window |
 | Pausing must stop everything | Each program runs in a job object with the user's CPU and memory limits; ending the job ends the whole tree |
 | npm installs the AI tools as `.cmd` scripts, which garble long instructions | Only real `.exe` tools are used; otherwise the app installs the official one |
-| Codex has no sandbox on Windows unless one is chosen | The app selects the one that needs no administrator |
-| Claude has no Bash tool on a PC without Git | The PowerShell tool is allowed for the one check command |
+| No AI tool can be stopped from reading other files on Windows without administrator setup | The AI gets no commands and no file tools of its own, only six small ones the app serves (see [console-adapters.md](console-adapters.md#what-an-ai-session-can-reach)) |
+| Codex has no sandbox on Windows unless one is chosen | The app selects the one that needs no administrator, set to read-only, as a second barrier |
 | The AI writes Windows line endings | They are changed back to the project's own before checking |
 
 **Smart App Control** (Windows 11, on by default on some new PCs) only runs programs that are signed or widely known.

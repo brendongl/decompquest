@@ -89,8 +89,8 @@ func TestPS2FullCheckRemovesImageAndStamp(t *testing.T) {
 
 func TestAdapterPromptMatchesEnforcedPolicy(t *testing.T) {
 	for _, repo := range []string{"Teraunce/Gex64Decomp", "Harskov/stretch-panic-usa"} {
-		prompt := buildPrompt(Project{Repo: repo}, FnInfo{}, "check.py")
-		for _, want := range []string{"Only edit the C/C++ source files under src/", "byte-check the whole game", "under asm/"} {
+		prompt := buildPrompt(Project{Repo: repo}, FnInfo{}, true)
+		for _, want := range []string{"Only edit the C/C++ source files under src/", "byte-check the whole game", confineTarget, "reference-only"} {
 			if !strings.Contains(prompt, want) {
 				t.Errorf("%s missing %q", repo, want)
 			}
