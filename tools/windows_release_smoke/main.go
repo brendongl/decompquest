@@ -1,7 +1,7 @@
 //go:build windows
 
-// windows_release_smoke builds two throwaway releases with the real packager, signs them with a throwaway
-// Windows certificate and a throwaway update key, then installs the first and updates it to the second.
+// windows_release_smoke builds two throwaway releases with the real packager, installs the first from a file
+// marked as downloaded, and updates it to the second: once unsigned, once with a throwaway Windows signature.
 // It changes the current user's profile and certificate store: run it only on a throwaway machine.
 package main
 
@@ -101,55 +101,87 @@ func main() {
 	check(err)
 	key := base64.StdEncoding.EncodeToString(public)
 
-	// A certificate only this machine trusts, made now and thrown away with the machine.
-	thumbprint := run("powershell", "-NoProfile", "-Command", "$c = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=DecompQuest CI test, not a release' -CertStoreLocation Cert:\\CurrentUser\\My; $c.Thumbprint")
-	var signed [2]string
-	for i := range signed {
+	var releases [2]string
+	for i := range releases {
 		out := filepath.Join(root, fmt.Sprintf("release-%d", i+1))
 		run("python", "tools/package_release.py", "--version", fmt.Sprintf("v0.0.%d-ci", i+1), "--sequence", fmt.Sprint(i+1), "--public-key", key, "--out", out)
-		built := filepath.Join(out, windowsAsset)
+		releases[i] = filepath.Join(out, windowsAsset)
+	}
+	fmt.Println("--- unsigned release, as downloaded with Edge")
+	lifecycle(root, releases, private)
+
+	// The same with a Windows signature, from a certificate made now and thrown away with the machine.
+	thumbprint := run("powershell", "-NoProfile", "-Command", "$c = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=DecompQuest CI test, not a release' -CertStoreLocation Cert:\\CurrentUser\\My; $c.Thumbprint")
+	for i, built := range releases {
 		copied := filepath.Join(root, fmt.Sprintf("to-sign-%d.exe", i+1))
 		check(os.WriteFile(copied, must(os.ReadFile(built)), 0o755))
-		// UnknownError is what Windows reports for a certificate it does not trust; the signature is still written.
-		status := run("powershell", "-NoProfile", "-Command", fmt.Sprintf("$c = Get-Item Cert:\\CurrentUser\\My\\%s; Set-AuthenticodeSignature -FilePath '%s' -Certificate $c -HashAlgorithm SHA256 | Out-Null; (Get-AuthenticodeSignature '%s').SignerCertificate.Thumbprint", thumbprint, copied, copied))
-		need(status == thumbprint, fmt.Sprintf("release %d carries a Windows signature", i+1), status)
-		run("python", "tools/package_release.py", "--out", out, "--accept-signed-windows", copied)
+		signer := run("powershell", "-NoProfile", "-Command", fmt.Sprintf("$c = Get-Item Cert:\\CurrentUser\\My\\%s; Set-AuthenticodeSignature -FilePath '%s' -Certificate $c -HashAlgorithm SHA256 | Out-Null; (Get-AuthenticodeSignature '%s').SignerCertificate.Thumbprint", thumbprint, copied, copied))
+		need(signer == thumbprint, fmt.Sprintf("release %d carries a Windows signature", i+1), signer)
+		run("python", "tools/package_release.py", "--out", filepath.Dir(built), "--accept-signed-windows", copied)
 		meta, err := releasemeta.Read(built)
 		need(err == nil && meta.Sequence == uint64(i+1), fmt.Sprintf("release %d is still a valid DecompQuest release after signing", i+1), err)
-		signed[i] = built
 	}
+	fmt.Println("--- the same release with a Windows signature")
+	lifecycle(root, releases, private)
+	_ = exec.Command("powershell", "-NoProfile", "-Command", "Remove-Item Cert:\\CurrentUser\\My\\"+thumbprint).Run()
+	_ = os.RemoveAll(root)
+}
 
+// marked reports whether Windows would treat the file as coming from the internet, and so warn about it.
+func marked(path string) bool { return exists(path + ":Zone.Identifier") }
+
+// open does what double-clicking does. approved stands for the user having pressed "Run anyway".
+func open(path string, approved bool) {
+	c := exec.Command("cmd", "/d", "/c", "start", "", path)
+	c.Dir = filepath.Dir(path)
+	if approved {
+		c.Env = append(os.Environ(), "SEE_MASK_NOZONECHECKS=1")
+	}
+	check(c.Run())
+}
+
+func lifecycle(root string, releases [2]string, private ed25519.PrivateKey) {
 	download := filepath.Join(root, "DecompQuest-download.exe")
-	check(os.WriteFile(download, must(os.ReadFile(signed[0])), 0o755))
-	check(start(download).Wait())
-	need(waitVersion("0.0.1-ci"), "the signed release starts and installs itself", runningVersion())
+	check(os.WriteFile(download, must(os.ReadFile(releases[0])), 0o755))
+	check(os.WriteFile(download+":Zone.Identifier", []byte("[ZoneTransfer]\r\nZoneId=3\r\nHostUrl=https://github.com/\r\n"), 0o644))
+	need(marked(download), "the download carries the mark a browser gives it")
+	open(download, true)
+	need(waitVersion("0.0.1-ci"), "after 'Run anyway' the app installs itself and starts", runningVersion())
 	dir := filepath.Join(os.Getenv("LOCALAPPDATA"), "Programs", "DecompQuest")
 	installed := filepath.Join(dir, "DecompQuest.exe")
+	need(!marked(installed), "the installed copy has no such mark")
+	quit()
+	need(waitVersion(""), "the app closes")
+	open(installed, false)
+	need(waitVersion("0.0.1-ci"), "the installed copy opens from Windows with no approval step", runningVersion())
 
-	update(dir, installed, signed[1], "v0.0.2-ci", 2, private, false)
+	update(dir, installed, releases[1], "v0.0.2-ci", 2, private, false)
 	need(waitVersion("0.0.2-ci"), "the installed app is updated in place and restarted", runningVersion())
-	need(bytes.Equal(must(os.ReadFile(installed)), must(os.ReadFile(signed[1]))), "the installed file is exactly the signed update")
+	need(bytes.Equal(must(os.ReadFile(installed)), must(os.ReadFile(releases[1]))), "the installed file is exactly the new release")
+	need(!marked(installed), "the updated copy has no mark either")
 	need(!exists(installed+".previous") && !exists(installed+".update-journal.json"), "no update leftovers block the next one")
 	entry := run("powershell", "-NoProfile", "-Command", `(Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\DecompQuest').DisplayVersion`)
 	need(entry == "0.0.2-ci", "Installed apps shows the new version", entry)
+	quit()
+	need(waitVersion(""), "the updated app closes")
+	open(installed, false)
+	need(waitVersion("0.0.2-ci"), "the updated copy opens from Windows with no approval step", runningVersion())
 
-	check(start(download).Wait())
-	time.Sleep(2 * time.Second)
-	need(runningVersion() == "0.0.2-ci" && bytes.Equal(must(os.ReadFile(installed)), must(os.ReadFile(signed[1]))), "opening the old download again does not undo the update")
+	open(download, true)
+	time.Sleep(4 * time.Second)
+	need(runningVersion() == "0.0.2-ci" && bytes.Equal(must(os.ReadFile(installed)), must(os.ReadFile(releases[1]))), "opening the old download again does not undo the update")
 
 	broken := filepath.Join(root, "broken.exe")
 	check(os.WriteFile(broken, []byte("not a program"), 0o755))
 	update(dir, installed, broken, "v0.0.3-ci", 3, private, true)
 	need(waitVersion("0.0.2-ci"), "an update that cannot start is undone and the app comes back", runningVersion())
-	need(bytes.Equal(must(os.ReadFile(installed)), must(os.ReadFile(signed[1]))), "the previous version is restored byte for byte")
+	need(bytes.Equal(must(os.ReadFile(installed)), must(os.ReadFile(releases[1]))), "the previous version is restored byte for byte")
 
 	run(installed, "--uninstall", "--quiet")
 	for i := 0; i < 120 && exists(dir); i++ {
 		time.Sleep(500 * time.Millisecond)
 	}
 	need(!exists(dir), "uninstall removes the app, update leftovers included")
-	_ = exec.Command("powershell", "-NoProfile", "-Command", "Remove-Item Cert:\\CurrentUser\\My\\"+thumbprint).Run()
-	_ = os.RemoveAll(root)
 }
 
 func exists(p string) bool { _, err := os.Lstat(p); return err == nil }

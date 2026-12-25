@@ -45,7 +45,10 @@ nested one may not.
 
 `.github/workflows/windows.yml` runs on GitHub's hosted Windows machines, without secrets. `tools/windows_e2e.py`
 uses the real app like a new user, with an original 800-byte test game (`tools/windows_fixture/`). The AI is a
-stand-in with prepared answers, some wrong on purpose; the build, the check and the verdict are the app's own.
+stand-in with prepared answers, some wrong on purpose; the build, the check and the verdict are the app's own. The
+real Claude Code and Codex are also installed by the app and started with its options, against a server that is not
+an AI, to check they offer nothing but the app's six tools. A second job installs an unsigned release from a file
+marked as downloaded, updates it, and undoes a broken update; then it repeats that with a throwaway signature.
 
 The compilers are the ones the project template downloads for every contributor. They are old commercial tools that
 the decompilation community hosts; there is no licence text with them that grants CI use, so we do not store, cache
@@ -55,13 +58,15 @@ the same bytes.
 ### What it cannot show
 
 - Hosted machines run Windows Server 2025, not Windows 11, and already have many system certificates.
-- SmartScreen does not run for programs started by a script, so the first-open warning is not covered.
+- The "Run anyway" click is skipped with a Windows switch that means the same; the test then checks everything after
+  it. A photo of the real warning is attempted, and only counts as evidence if one appears.
 - Signing in to Claude or ChatGPT, and real AI sessions, need an account.
 - No real game disc is used.
 
 ### By hand, on a real Windows 11 PC, before launch
 
-1. Download the release in Edge. Write down every message shown when opening it.
+1. Download the release in Edge. Write down every message shown when opening it, and that
+   "More info", "Run anyway" starts the app (see [windows-signing.md](windows-signing.md)).
 2. Double-click. The app opens; no administrator prompt; it is in the Start menu.
 3. Sign in to Claude, then ChatGPT. Close and reopen: still signed in.
 4. Use "Choose…" for the work folder: the window appears in front.

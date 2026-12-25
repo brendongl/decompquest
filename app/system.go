@@ -13,10 +13,6 @@ import (
 
 var logger *log.Logger
 
-// storeBuild ("true" at build time) is the variant packaged for the Microsoft Store: Windows installs,
-// updates and removes it, so the app must do none of those itself.
-var storeBuild = "false"
-
 func logf(format string, a ...any) {
 	if logger != nil {
 		logger.Printf(format, a...)
