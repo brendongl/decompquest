@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 )
 
@@ -80,28 +79,20 @@ func ddPool(ctx context.Context, p Project, s ddState, claimed map[string]bool) 
 		free <- i
 	}
 	var (
-		wg       sync.WaitGroup
-		mu       sync.Mutex
-		busy     = map[string]bool{}
-		failures int
-		lastErr  error
-		sending  atomic.Bool
-		started  = time.Now()
+		wg         sync.WaitGroup
+		mu         sync.Mutex
+		busy       = map[string]bool{}
+		failures   int
+		lastErr    error
+		lastHandIn time.Time
+		started    = time.Now()
 	)
 	defer wg.Wait()
 	for ctx.Err() == nil && canWork() == "" && time.Since(started) < ddResync {
 		// Send finished batches while the others keep working.
-		if sending.CompareAndSwap(false, true) {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				maybeHandIn(p)
-				select {
-				case <-ctx.Done():
-				case <-time.After(30 * time.Second):
-				}
-				sending.Store(false)
-			}()
+		if time.Since(lastHandIn) >= 30*time.Second {
+			scheduleHandIns([]Project{p})
+			lastHandIn = time.Now()
 		}
 		var slot int
 		select {

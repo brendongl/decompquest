@@ -17,6 +17,7 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/sparecycles/sparecycles/internal/ghpr"
@@ -95,18 +96,26 @@ func ddTools(ctx context.Context, p Project) error {
 	if err := ensureBuildTools(); err != nil {
 		return err
 	}
+	return ensureDDVerifier(ctx, p, installDDVerifier)
+}
+
+var ddToolsMu sync.Mutex
+
+// Workers, imports and submissions share a single environment and each project's helper.
+func ensureDDVerifier(ctx context.Context, p Project, install func(context.Context) error) error {
+	ddToolsMu.Lock()
+	defer ddToolsMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	stamp := filepath.Join(ddRoot(), "revision")
 	if got, err := os.ReadFile(stamp); err != nil || string(got) != ddRevision || !fileExists(ddPython()) {
-		uv := filepath.Join(toolsDir(), "bin", exe("uv"))
-		venv := filepath.Join(ddRoot(), "venv")
-		for _, args := range [][]string{
-			{uv, "venv", "--clear", "--python", venvBin("python"), venv},
-			{uv, "pip", "install", "--python", ddPython(), "decompnet @ git+https://github.com/n-delic/decompdecomp.git@" + ddRevision},
-		} {
-			out, err := runCaptured(limitedCmd(ctx, "", ddEnv(), args[0], args[1:]...))
-			if err != nil {
-				return fmt.Errorf("could not install decompdecomp: %w\n%s", err, tail(out, 800))
-			}
+		// A failed rebuild may leave a Python executable without the verifier.
+		if err := os.Remove(stamp); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		if err := install(ctx); err != nil {
+			return err
 		}
 		if err := os.WriteFile(stamp, []byte(ddRevision), 0600); err != nil {
 			return err
@@ -120,6 +129,21 @@ func ddTools(ctx context.Context, p Project) error {
 		return nil
 	}
 	return writeFileAtomic(ddHelperPath(p.ID), ddHelper)
+}
+
+func installDDVerifier(ctx context.Context) error {
+	uv := filepath.Join(toolsDir(), "bin", exe("uv"))
+	venv := filepath.Join(ddRoot(), "venv")
+	for _, args := range [][]string{
+		{uv, "venv", "--clear", "--python", venvBin("python"), venv},
+		{uv, "pip", "install", "--python", ddPython(), "decompnet @ git+https://github.com/n-delic/decompdecomp.git@" + ddRevision},
+	} {
+		out, err := runCaptured(limitedCmd(ctx, "", ddEnv(), args[0], args[1:]...))
+		if err != nil {
+			return fmt.Errorf("could not install decompdecomp: %w\n%s", err, tail(out, 800))
+		}
+	}
+	return nil
 }
 
 // ddRun runs one helper command and decodes its result line.

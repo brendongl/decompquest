@@ -1,13 +1,61 @@
 package main
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"sync"
+	"sync/atomic"
 	"testing"
 )
+
+func TestConcurrentDDVerifierUpgrade(t *testing.T) {
+	isolateShift(t)
+	p := Project{ID: "game", Template: ddTemplate}
+	stamp := filepath.Join(ddRoot(), "revision")
+	for path, data := range map[string]string{stamp: "old", ddPython(): "", ddHelperPath(p.ID): "old helper"} {
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const callers = 8
+	var started sync.WaitGroup
+	started.Add(callers)
+	var installs atomic.Int32
+	install := func(context.Context) error {
+		installs.Add(1)
+		started.Wait() // keep the old environment stale until all callers launch
+		return nil
+	}
+	results := make(chan error, callers)
+	for i := 0; i < callers; i++ {
+		go func() {
+			started.Done()
+			results <- ensureDDVerifier(context.Background(), p, install)
+		}()
+	}
+	for i := 0; i < callers; i++ {
+		if err := <-results; err != nil {
+			t.Error(err)
+		}
+	}
+	if n := installs.Load(); n != 1 {
+		t.Fatalf("installed the shared environment %d times", n)
+	}
+	if got, err := os.ReadFile(stamp); err != nil || string(got) != ddRevision {
+		t.Fatalf("verifier revision = %q, %v", got, err)
+	}
+	if got, err := os.ReadFile(ddHelperPath(p.ID)); err != nil || !bytes.Equal(got, ddHelper) {
+		t.Fatalf("shared helper missing or stale after upgrade: %v", err)
+	}
+}
 
 func TestDecompdecompCatalogueEntryNeedsReviewedRepository(t *testing.T) {
 	p, ok := ddApply(Project{Repo: "ensapra/champions-of-norrath", AIPolicy: "welcomes", Template: "anything", SHA1: "other"})

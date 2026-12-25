@@ -264,13 +264,16 @@ func stopReason() string {
 }
 
 func tick() {
-	for _, p := range allProjects() {
+	tickWithWorker(func(ctx context.Context, p Project) error {
 		if isDD(p) {
-			go maybeHandIn(p) // uploading a large pull request must not keep the workers from starting
-		} else {
-			maybeHandIn(p)
+			return ddWorkOnce(ctx, p)
 		}
-	}
+		return workOnce(ctx, p)
+	})
+}
+
+func tickWithWorker(work func(context.Context, Project) error) {
+	scheduleHandIns(allProjects())
 	// spend window resets weekly
 	withState(func() {
 		if time.Since(st.SpendSince) > 7*24*time.Hour {
@@ -327,10 +330,6 @@ func tick() {
 		return
 	}
 	defer endUpdateActivity()
-	work := workOnce
-	if isDD(p) {
-		work = ddWorkOnce
-	}
 	if err := work(ctx, p); err != nil {
 		liveLog("Problem: " + err.Error())
 		logf("work error: %v", err)

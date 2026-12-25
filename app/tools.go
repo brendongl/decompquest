@@ -309,7 +309,11 @@ func archTriple() (arch, osTriple string) {
 
 // ---------- the build tools every project needs: python + ninja (via uv) ----------
 
+var buildToolsMu sync.Mutex
+
 func ensureBuildTools() error {
+	buildToolsMu.Lock()
+	defer buildToolsMu.Unlock()
 	key := "buildtools"
 	if fileExists(venvBin("python")) && fileExists(venvBin("ninja")) {
 		setInstall(key, "Ready", nil, true)

@@ -27,14 +27,27 @@ var (
 	disableHandInLog sync.Once
 )
 
+// Keep at most one scan in flight across scheduler ticks and worker pools.
+// Ready pieces persist, so a busy scan can be retried on the next tick.
+func scheduleHandIns(ps []Project) {
+	if !handMu.TryLock() {
+		return
+	}
+	go func() {
+		defer handMu.Unlock()
+		for _, p := range ps {
+			maybeHandIn(p)
+		}
+	}()
+}
+
 // maybeHandIn sends ready pieces as ONE pull request per project (stacking onto the open PR).
+// The caller holds handMu.
 func maybeHandIn(p Project) {
 	if disableHandIn {
 		disableHandInLog.Do(func() { logf("hand-in disabled: verified work will stay local") })
 		return
 	}
-	handMu.Lock()
-	defer handMu.Unlock()
 	stMu.Lock()
 	var ready []*Piece
 	oldest := time.Now()
@@ -92,18 +105,7 @@ func handIn(p Project, ready []*Piece) error {
 	}
 	var m map[string]string
 	_ = json.Unmarshal(b, &m)
-	files := map[string]*string{}
-	walkTracked(acceptedDir(p.ID), func(rel, abs string) {
-		if rel == ".deleted.json" || strings.HasSuffix(rel, ".tmp") {
-			return
-		}
-		data, _ := os.ReadFile(abs)
-		s := string(data)
-		files[rel] = &s
-	})
-	for rel := range readDeleted(p.ID) {
-		files[rel] = nil // deletion
-	}
+	files := acceptedSnapshot(p.ID)
 	if len(files) == 0 {
 		return fmt.Errorf("nothing to hand in")
 	}
@@ -143,6 +145,25 @@ gate/CI as usual. Happy to have this closed if it doesn't fit the project.`, len
 	}
 	markSent(ready, res.PRURL)
 	return nil
+}
+
+// Copy the whole overlay consistently, then let workers save during the upload.
+func acceptedSnapshot(id string) map[string]*string {
+	acceptedMu.Lock()
+	defer acceptedMu.Unlock()
+	files := map[string]*string{}
+	walkTracked(acceptedDir(id), func(rel, abs string) {
+		if rel == ".deleted.json" || strings.HasSuffix(rel, ".tmp") {
+			return
+		}
+		data, _ := os.ReadFile(abs)
+		s := string(data)
+		files[rel] = &s
+	})
+	for rel := range readDeleted(id) {
+		files[rel] = nil // deletion
+	}
+	return files
 }
 
 func markSent(pieces []*Piece, url string) {
@@ -338,18 +359,19 @@ func deviceState() DeviceFlow {
 // resetAfterPR: once nothing of ours is waiting (no ready or sent pieces), clear the accepted overlay and
 // re-download, so the next pull request starts from the project's latest code and doesn't resend old work.
 func resetAfterPR(id string) {
-	stMu.Lock()
-	for _, pc := range st.Pieces {
-		if pc.Project == id && (pc.Status == "ready" || pc.Status == "sent" || pc.Status == "working") {
-			stMu.Unlock()
-			return
-		}
-	}
-	stMu.Unlock()
 	handMu.Lock()
 	defer handMu.Unlock()
 	acceptedMu.Lock()
 	defer acceptedMu.Unlock()
+	// Workers can start and finish while we wait for an upload. Keep state
+	// locked from the eligibility check through removal so none can start here.
+	stMu.Lock()
+	defer stMu.Unlock()
+	for _, pc := range st.Pieces {
+		if pc.Project == id && (pc.Status == "ready" || pc.Status == "sent" || pc.Status == "working") {
+			return
+		}
+	}
 	_ = os.RemoveAll(acceptedDir(id))
 	_ = os.Remove(manifestPath(id)) // workOnce downloads the latest code next time
 }
