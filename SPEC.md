@@ -47,7 +47,7 @@ because their tools run on Windows with no extra layer (35 projects in the catal
    by state, the user's own pieces marked, updating live; one click saves a picture ("I rebuilt 12 pieces
    of <game>") with no personal details, ready to post.
 9. **Built by AI, in public.** Done when all four are true:
-   - The maintainer works under its own bot account, so GitHub shows who did what. (Today all 28 merged
+   - The maintainer works under its own bot account, so GitHub shows who did what. (Today all 25 merged
      changes show the owner's account.)
    - A "How this is built" page on the website is regenerated from GitHub automatically: changes written,
      reviewed and merged by agents, changes a person had to approve, typical time from report to fix, and
