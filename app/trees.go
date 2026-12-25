@@ -605,8 +605,8 @@ func workOnce(ctx context.Context, p Project) error {
 	stMu.Unlock()
 	claimed := claimedSources(p)
 	var target *FnInfo
-	for _, t := range pickTargets(base, verifyDir(p.ID), skip, 40) {
-		if claimed[filepath.Base(t.Source)] {
+	for _, t := range pickTargets(base, verifyDir(p.ID), skip, 4000) {
+		if claimed[filepath.Base(t.Source)] || claimed[t.Source] {
 			continue
 		}
 		t := t

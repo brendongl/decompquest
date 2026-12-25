@@ -44,7 +44,7 @@ type Config struct {
 	Projects []ProjectChoice `json:"projects"`
 
 	// Hand-in
-	HandIn      string `json:"handIn"` // "github" | "bot"
+	HandIn      string `json:"handIn"` // "" = not chosen yet | "github"; sending also needs a yes per game (handin_choice.go)
 	Nickname    string `json:"nickname"`
 	GitHubToken string `json:"githubToken,omitempty"`
 	GitHubUser  string `json:"githubUser,omitempty"`
@@ -89,7 +89,6 @@ func defaultConfig() Config {
 		RAMPct:      25,
 		DiskGB:      disk,
 		ShiftHours:  0,
-		HandIn:      "bot",
 		Nickname:    "NightOwl_" + randCode(4),
 		StatsOptIn:  false,
 		InstallID:   randCode(16),
