@@ -108,12 +108,20 @@ func (c *Client) Submit(s Submission) (Result, error) {
 	if branchExists {
 		parent = ref.Object.SHA
 	}
+	parents := []string{parent}
+	// A refresh describes the full verified batch. Keep branch history, but rebuild
+	// its tree from the pinned upstream so omitted files cannot survive an update.
+	treeBase := parent
+	if s.Refresh && parent != s.BaseCommit {
+		treeBase = s.BaseCommit
+		parents = append(parents, s.BaseCommit)
+	}
 	var pc struct {
 		Tree struct {
 			SHA string `json:"sha"`
 		} `json:"tree"`
 	}
-	if err := c.do("GET", "repos/"+fork.FullName+"/git/commits/"+parent, nil, &pc); err != nil {
+	if err := c.do("GET", "repos/"+fork.FullName+"/git/commits/"+treeBase, nil, &pc); err != nil {
 		return Result{}, fmt.Errorf("base commit not in fork yet: %w", err)
 	}
 	var tree []map[string]any
@@ -121,7 +129,7 @@ func (c *Client) Submit(s Submission) (Result, error) {
 		if content == nil {
 			// An earlier batch on this branch may have removed it already, and GitHub rejects the
 			// whole tree ("BadObjectState") when asked to delete a file that is not there.
-			err := c.do("GET", "repos/"+fork.FullName+"/contents/"+(&url.URL{Path: path}).EscapedPath()+"?ref="+parent, nil, nil)
+			err := c.do("GET", "repos/"+fork.FullName+"/contents/"+(&url.URL{Path: path}).EscapedPath()+"?ref="+treeBase, nil, nil)
 			if err != nil && strings.Contains(err.Error(), " 404 ") {
 				continue
 			}
@@ -150,7 +158,7 @@ func (c *Client) Submit(s Submission) (Result, error) {
 		SHA string `json:"sha"`
 	}
 	if err := c.do("POST", "repos/"+fork.FullName+"/git/commits", map[string]any{
-		"message": s.Message, "tree": nt.SHA, "parents": []string{parent}}, &commit); err != nil {
+		"message": s.Message, "tree": nt.SHA, "parents": parents}, &commit); err != nil {
 		return Result{}, err
 	}
 	if branchExists {
@@ -166,7 +174,9 @@ func (c *Client) Submit(s Submission) (Result, error) {
 		HTMLURL string `json:"html_url"`
 		Number  int    `json:"number"`
 	}
-	_ = c.do("GET", "repos/"+s.Upstream+"/pulls?state=open&head="+owner+":"+s.Branch, nil, &open)
+	if err := c.do("GET", "repos/"+s.Upstream+"/pulls?state=open&head="+owner+":"+s.Branch, nil, &open); err != nil {
+		return Result{}, err
+	}
 	if len(open) > 0 {
 		if s.Refresh {
 			if err := c.do("PATCH", fmt.Sprintf("repos/%s/pulls/%d", s.Upstream, open[0].Number),

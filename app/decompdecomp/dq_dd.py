@@ -14,6 +14,7 @@ import re
 import shutil
 import sys
 import time
+from collections import Counter
 from itertools import chain
 from pathlib import Path
 
@@ -175,12 +176,7 @@ def put_back(net, slug: str, save: Path, manifest: dict):
     proj = project(net, slug)
     pid = proj["id"]
 
-    def configure(cfg):
-        cfg["compiler"] = manifest["compiler"]
-        cfg["compiler_ranges"] = manifest.get("compiler_ranges") or []
-        cfg["instructions"] = manifest.get("instructions") or ""
-
-    net._update_cfg(slug, configure)
+    configure_project(net, slug, manifest)
     agent, _ = net.local_agent("restored")
     with net.store.tx() as db:
         for text in manifest.get("knowledge") or []:
@@ -202,11 +198,17 @@ def put_back(net, slug: str, save: Path, manifest: dict):
 def refresh(net, slug: str, save: Path, manifest: dict, agent):
     """Mark what the project has matched and take over its closest attempts."""
     pid = project(net, slug)["id"]
-    for unit, file in (manifest.get("headers") or {}).items():
-        header = (save / "include" / file).resolve()
-        if not header.is_relative_to((save / "include").resolve()) or not header.is_file():
-            continue
-        text = header.read_text(encoding="utf-8")
+    headers = manifest.get("headers") or {}
+    # A save with no headers is judged with an empty context, including on retry.
+    units = headers or {r["unit"]: None for r in net.store.all(
+        "SELECT DISTINCT unit FROM context_versions WHERE project_id=?", pid)}
+    for unit, file in units.items():
+        text = ""
+        if headers:
+            header = (save / "include" / file).resolve()
+            if not header.is_relative_to((save / "include").resolve()) or not header.is_file():
+                raise SystemExit("A shared header is missing or unsafe. Check the project save and try again.")
+            text = header.read_text(encoding="utf-8")
         if text == net._context(pid, unit)["header"]:
             continue
         with net.store.tx() as db:
@@ -242,24 +244,39 @@ def totals(net, slug, keep: set[tuple[int, str]]) -> dict:
             "total_bytes": sum(r["size"] for r in rows), "matched_bytes": sum(r["size"] for r in done)}
 
 
-def setup(args):
-    save = Path(args.save)
-    manifest = json.loads((save / MANIFEST).read_text(encoding="utf-8"))
+def configure_project(net, slug, manifest):
+    def configure(cfg):
+        cfg["compiler"] = manifest["compiler"]
+        cfg["compiler_ranges"] = manifest.get("compiler_ranges") or []
+        cfg["instructions"] = manifest.get("instructions") or ""
+
+    net._update_cfg(slug, configure)
+
+
+def check_settings(manifest, sha1):
     if manifest.get("format") != 1 or manifest.get("platform") != "ps2":
         raise SystemExit("This adapter only reads format-1 PlayStation 2 decompdecomp saves.")
-    wanted = {manifest["compiler"]["toolchain"]} | {r["toolchain"] for r in manifest.get("compiler_ranges") or []}
-    for tool in sorted(wanted):
-        if not tool.startswith("ee-gcc-"):
-            raise SystemExit(f"The save asks for an unexpected compiler: {tool}")
-        toolchains.ensure(tool, log=say)
+    if manifest["game"]["sha1"] != sha1:
+        raise SystemExit("That is not the same game as this save.")
     # Compiler settings are data here, never commands or extra folders to mount.
+    wanted = set()
     for entry in [manifest["compiler"], *(manifest.get("compiler_ranges") or [])]:
         extra = set(entry) - {"toolchain", "flags", "timeout", "start", "end"}
         if extra:
             raise SystemExit(f"The save has unsupported compiler settings: {sorted(extra)}")
+        tool = entry["toolchain"]
+        if not re.fullmatch(r"ee-gcc-[A-Za-z0-9_.-]+", tool):
+            raise SystemExit(f"The save asks for an unexpected compiler: {tool}")
+        wanted.add(tool)
+    for tool in sorted(wanted):
+        toolchains.ensure(tool, log=say)
+
+
+def setup(args):
+    save = Path(args.save)
+    manifest = json.loads((save / MANIFEST).read_text(encoding="utf-8"))
     home, game = Path(args.home), Path(args.game)
-    if consoles.identify(game).read_game(game, game.name).info["sha1"] != manifest["game"]["sha1"]:
-        raise SystemExit("That is not the same game as this save.")
+    check_settings(manifest, consoles.identify(game).read_game(game, game.name).info["sha1"])
     net = open_network(home)
     slug = net.import_rom(game, confirmed=True, name=game.name, log=say)
     put_back(net, slug, save, manifest)
@@ -270,8 +287,18 @@ def sync(args):
     """Take over what the project has matched since the import. The disc is not needed again."""
     save = Path(args.save)
     manifest = json.loads((save / MANIFEST).read_text(encoding="utf-8"))
+    check_settings(manifest, args.sha1)
     net = open_network(Path(args.home))
+    align_names(net, args.slug, manifest)
+    configure_project(net, args.slug, manifest)
     agent, _ = net.local_agent("restored")
+    # Only reopen rejected local work between worker pools. refresh restores any upstream credit.
+    pid = project(net, args.slug)["id"]
+    rejected = json.loads(Path(args.reopen).read_text(encoding="utf-8"))
+    with net.store.tx() as db:
+        db.executemany("UPDATE functions SET status='open', matched_source=NULL, matched_agent_id=NULL, "
+                       "matched_at=NULL WHERE project_id=? AND name=? AND status='matched' AND matched_agent_id IS NOT ?",
+                       [(pid, name, agent.id) for name in rejected])
     refresh(net, args.slug, save, manifest, agent)
     emit({"slug": args.slug, **totals(net, args.slug, tracked(Path(args.home), manifest))})
 
@@ -355,17 +382,58 @@ def misfiled(name: str, unit: str) -> bool:
     return name.startswith("ovl_") and not name.startswith(f"{unit}_")
 
 
-def hand_in_header(save: Path, sha1: str, proj, fn) -> str:
-    """Use the pinned save without changing the database under active workers."""
-    manifest = json.loads((save / MANIFEST).read_text(encoding="utf-8"))
+def hand_in_targets(data):
+    """Only credit a name and address that identify one another in both directions."""
+    rows = data.get("layout") or []
+    names = Counter(f["name"] for f in rows)
+    addresses = Counter(f["vram"] for f in rows)
+    functions = data.get("functions") or {}
+    return {name: (addr, size) for addr, (name, size) in listed(data).items()
+            if names[name] == addresses[addr] == 1
+            and (name not in functions or functions[name]["vram"] == addr)}
+
+
+def hand_in_save(save, sha1, proj):
+    data = json.loads((save / MANIFEST).read_text(encoding="utf-8"))
     cfg = json.loads(proj["config"])
-    if (manifest.get("format") != 1 or manifest.get("platform") != "ps2"
-            or manifest["game"]["sha1"] != sha1
-            or manifest["compiler"] != cfg["compiler"]
-            or (manifest.get("compiler_ranges") or []) != (cfg.get("compiler_ranges") or [])
-            or listed(manifest).get(fn["vram"]) != (fn["name"], fn["size"])):
-        raise SystemExit("The project's build settings or target changed. Nothing was sent. "
-                         "Refresh the local import before handing in work.")
+    if (data.get("format") != 1 or data.get("platform") != "ps2"
+            or data["game"]["sha1"] != sha1
+            or data["compiler"] != cfg["compiler"]
+            or (data.get("compiler_ranges") or []) != (cfg.get("compiler_ranges") or [])):
+        raise SystemExit("The project's build settings changed. Nothing was sent. "
+                         "Start a new shift to refresh the local import before handing in work.")
+    return data
+
+
+def symbols_current(net, pid, data, obj):
+    """EE-GCC writes external names into the object, including references introduced by macros.
+
+    Check the actual names available to the judge. Unrelated renames must not reject the whole batch.
+    """
+    pinned = {}
+    for row in data.get("symbols") or []:
+        pinned.setdefault(row["name"], set()).add(row["address"])
+    for row in data.get("layout") or []:
+        pinned.setdefault(row["name"], set()).add(row["vram"])
+    local = {}
+    for row in net.store.all("SELECT name, address FROM symbols WHERE project_id=? UNION ALL "
+                             "SELECT name, vram FROM functions WHERE project_id=?", pid, pid):
+        local.setdefault(row["name"], set()).add(row["address"])
+    for name in local.keys() | pinned.keys():
+        addresses = pinned.get(name)
+        if not addresses and AUTO_NAME.fullmatch(name):
+            auto = re.fullmatch(r"(?:func|D)_([0-9A-Fa-f]{8})", name)
+            if auto and local[name] == {int(auto[1], 16)}:
+                continue
+        if addresses and len(addresses) == 1 and local.get(name) == addresses:
+            continue
+        # Match even a suffix shared with another string in the ELF string table.
+        if name.encode() + b"\0" in obj:
+            return False
+    return True
+
+
+def hand_in_header(save, manifest, fn):
     headers = manifest.get("headers") or {}
     if not headers:
         return ""
@@ -376,22 +444,34 @@ def hand_in_header(save: Path, sha1: str, proj, fn) -> str:
     return (save / "include" / name).read_text(encoding="utf-8")
 
 
-def judge(net, slug, name, source_path: Path, save: Path | None = None, sha1: str = "") -> tuple[bool, float, str]:
+def judge(net, slug, name, source_path: Path, save: Path | None = None, sha1: str = "",
+          size: int | None = None) -> tuple[bool, float, str]:
     """(matched, percent, report) for one C file, judged without recording anything."""
     from decompnet import scoring
 
-    fn = net._function(name, slug)
     proj = project(net, slug)
+    if save is not None:
+        data = hand_in_save(save, sha1, proj)
+        target = hand_in_targets(data).get(name)
+        if not target or target[1] != size or not net.store.one(
+                "SELECT 1 FROM functions WHERE project_id=? AND name=? AND vram=? AND size=?",
+                proj["id"], name, *target):
+            return False, 0.0, "The project no longer tracks this target unambiguously."
+    fn = net._function(name, slug)
+    if save is not None and (fn["name"] != name or (fn["vram"], fn["size"]) != target):
+        return False, 0.0, "The local function differs from the project's target."
     if misfiled(name, fn["unit"]):
         # The project's ovl_ names are that overlay's functions. A match of other code at the same address
         # would be filed under the wrong one.
         return False, 0.0, f"{name} names an overlay function, but here it points at other code. Nothing to do."
     source = source_path.read_text(encoding="utf-8")
-    context = (hand_in_header(save, sha1, proj, fn) if save is not None
+    context = (hand_in_header(save, data, fn) if save is not None
                else net._context(proj["id"], fn["unit"])["header"])
     result = net._compile(proj, context, source, fn)
     if not result.ok:
         return False, 0.0, "COMPILE ERROR\n" + result.log.strip()[-4000:]
+    if save is not None and not symbols_current(net, proj["id"], data, result.obj):
+        return False, 0.0, "A symbol used by this function changed in the project's latest code."
     candidate, verdict, problems = net._evaluate(fn, proj, result.obj)
     if candidate is None:
         return False, 0.0, f"Compiled, but no function named {name} is in the object. Keep that exact name."
@@ -407,7 +487,8 @@ def judge(net, slug, name, source_path: Path, save: Path | None = None, sha1: st
 def check(args):
     net = open_network(Path(args.home))
     if args.command == "verify-save":
-        matched, percent, report = judge(net, args.slug, args.name, Path(args.source), Path(args.save), args.sha1)
+        matched, percent, report = judge(net, args.slug, args.name, Path(args.source), Path(args.save),
+                                         args.sha1, int(args.size))
     else:
         matched, percent, report = judge(net, args.slug, args.name, Path(args.source))
     if args.command == "try":
@@ -449,21 +530,27 @@ def manifest(args):
     data = json.loads(original)
     names = json.loads(Path(args.names).read_text(encoding="utf-8"))
     functions = data["functions"]
-    layout = {f["name"]: f["vram"] for f in data.get("layout") or []}
+    targets = hand_in_targets(data)
     by_vram = {info["vram"]: key for key, info in functions.items()}
     todo = []
-    for name, vram in names.items():
-        key = name if name in functions else by_vram.get(layout.get(name, vram))
+    for name, size in names.items():
+        if name not in targets or targets[name][1] != size:
+            raise SystemExit("The target is missing, changed or ambiguous. Nothing was sent. Check the project save.")
+        vram, _ = targets[name]
+        key = name if name in functions else by_vram.get(vram)
         if key is not None and "matched_by" in functions[key]:
             continue
         if key is not None and key != name:
             del functions[key]
-        functions[name] = {"vram": layout.get(name, vram), "matched_by": args.who, "readable": False}
+        functions[name] = {"vram": vram, "matched_by": args.who, "readable": False}
         todo.append(name)
     indent = 1 if "\n \"" in original[:200] else 2
     text = json.dumps(data, indent=indent, ensure_ascii="\\u" in original) + "\n"
-    Path(args.out).write_text(text, encoding="utf-8", newline="\n")
-    emit({"names": todo, "sha256": hashlib.sha256(text.encode()).hexdigest()})
+    encoded = text.encode()
+    if len(encoded) > int(args.budget):
+        raise SystemExit("The updated save exceeds your disk limit. Nothing was sent. Free space and try again.")
+    Path(args.out).write_bytes(encoded)
+    emit({"names": todo, "sha256": hashlib.sha256(encoded).hexdigest()})
 
 
 def main():
@@ -477,15 +564,15 @@ def main():
         p.set_defaults(run=run)
 
     command("identify", identify, "--game")
-    command("sync", sync, "--home", "--slug", "--save")
+    command("sync", sync, "--home", "--slug", "--save", "--sha1", "--reopen")
     command("setup", setup, "--home", "--save", "--game")
     command("pick", pick, "--home", "--slug", "--work", "--skip", "--agent")
     command("try", check, "--home", "--slug", "--name", "--source")
     command("verify", check, "--home", "--slug", "--name", "--source")
-    command("verify-save", check, "--home", "--slug", "--name", "--source", "--save", "--sha1")
+    command("verify-save", check, "--home", "--slug", "--name", "--size", "--source", "--save", "--sha1")
     command("accept", accept, "--home", "--slug", "--name", "--source", "--agent")
     command("give-up", give_up, "--home", "--slug", "--name", "--agent")
-    command("manifest", manifest, "--manifest", "--names", "--out", "--who")
+    command("manifest", manifest, "--manifest", "--names", "--out", "--who", "--budget")
     args = parser.parse_args()
     args.run(args)
 
