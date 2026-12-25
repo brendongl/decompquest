@@ -366,9 +366,14 @@ function workCards(workers, limit) {
   return current.concat(history.slice(0, limit)).map(p => taskCard(p, active.get(p.id))).join('');
 }
 
+function poolActivity() {
+  const lines = S.live.poolLog;
+  return S.canControl && lines?.length ? `<div class="card"><small>Shift messages</small><div class="loglines">${esc(lines.slice(-15).join('\n'))}</div></div>` : '';
+}
+
 function liveInfo() {
   const L = S.live, sh = S.shift;
-  const parallel = L.workers?.length > 1 || (S.config.workers > 1 && S.config.provider !== 'api');
+  const parallel = L.workers?.length > 1 || L.poolSize > 1;
   const workers = sh.active && parallel ? L.workers || [] : [];
   const cur = workers.length < 2 && ['working', 'verifying'].includes(L.mode) ? S.pieces.find(p => p.id === L.pieceId) : null;
   const proj = S.projects.find(p => p.id === L.project);
@@ -454,7 +459,7 @@ function dashboard() {
   <div class="cols">
     <div><h2 style="margin-bottom:14px">My games</h2><div class="list">${mine.map(gameCard).join('')}
       ${S.canConfigure ? `<button class="card" style="border-style:dashed;text-align:center;color:var(--mute);font-size:16px" data-act="addgame">＋ Add another game</button>` : ''}</div></div>
-    <div><h2 style="margin-bottom:14px">What my AI worked on</h2><div class="list">${workCards(I.workers, 12) || `<div class="card"><small>Nothing yet. Your AI's work shows up here, piece by piece.</small></div>`}</div></div>
+    <div><h2 style="margin-bottom:14px">What my AI worked on</h2><div class="list">${poolActivity()}${workCards(I.workers, 12) || `<div class="card"><small>Nothing yet. Your AI's work shows up here, piece by piece.</small></div>`}</div></div>
   </div></div>`;
   return d + phone(I, U, myTop, top, shiftBtn);
 }
@@ -481,9 +486,10 @@ function phone(I, U, myTop, top, shiftBtn) {
     <div class="card"><div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:8px"><span>${c.provider === 'api' ? 'Money cap used' : 'Account weekly usage · last reported'}</span><b class="mono">${c.provider !== 'api' && S.usage.weeklyPct < 0 ? 'Unknown' : U.used.toFixed(0) + '%'}</b></div><div class="bar"><b style="width:${U.used}%"></b></div>
       ${U.rows.map(([label, value]) => `<div class="kv"><span>${esc(label)}</span><b>${value}</b></div>`).join('')}
       ${S.shift.timeLeft ? `<div style="display:flex;justify-content:space-between;font-size:13px;margin-top:10px"><span>Shift time left</span><b class="mono">${esc(S.shift.timeLeft)}</b></div>` : ''}</div>
+    ${poolActivity()}
     ${I.dot === 'wait' ? machineCard() : `<h2 style="font-size:16px;margin-top:4px">What my AI worked on</h2>${workCards(I.workers, 4) || '<div class="card"><small>Nothing yet.</small></div>'}`}`;
   else if (tab === 'games') body = `<h2 style="font-size:16px">My games</h2>${S.projects.filter(p => p.selected).map(gameCard).join('')}`;
-  else if (tab === 'work') body = `<h2 style="font-size:16px">Everything my AI worked on</h2>${workCards(I.workers) || '<div class="card"><small>Nothing yet.</small></div>'}
+  else if (tab === 'work') body = `<h2 style="font-size:16px">Everything my AI worked on</h2>${poolActivity()}${workCards(I.workers) || '<div class="card"><small>Nothing yet.</small></div>'}
     ${!I.workers.length && S.live.log && S.live.log.length ? `<div class="card"><small>Live activity</small><div class="loglines">${esc(S.live.log.slice(-15).join('\n'))}</div></div>` : ''}`;
   else body = `<div class="card"><small>Community helpers</small><div class="mono" style="font-size:30px;font-weight:700">${num(cm.helpers).toLocaleString()}</div><small>moved ${num(cm.games)} games ${pct(num(cm.gainPct), 1)} together</small></div>
     <div class="card"><small>Pieces finished by everyone</small><div class="mono" style="font-size:30px;font-weight:700;color:var(--acc2)">${num(cm.pieces).toLocaleString()}</div></div>

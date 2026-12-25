@@ -27,7 +27,7 @@ func recordEmptySession(empty bool) bool {
 		} else {
 			st.EmptySessions = 0
 		}
-		stop = st.EmptySessions >= 3*ddWorkers()
+		stop = st.EmptySessions >= 3*max(1, live.PoolSize)
 	})
 	return stop
 }

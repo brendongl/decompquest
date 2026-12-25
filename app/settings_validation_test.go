@@ -1,11 +1,49 @@
 package main
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 )
+
+func TestProviderChangeWaitsForPoolShutdown(t *testing.T) {
+	isolateShift(t)
+	cfg.Provider, cfg.ShiftActive, cfg.Workers = "codex", true, 4
+	post := func(body string) int {
+		r := httptest.NewRequest(http.MethodPost, "http://127.0.0.1/api/config", strings.NewReader(body))
+		r.Header.Set("X-SC", "1")
+		w := httptest.NewRecorder()
+		newMux().ServeHTTP(w, r)
+		return w.Code
+	}
+	switchProvider := `{"provider":"api","workers":16}`
+	if post(switchProvider) != 409 || getConfig().Provider != "codex" {
+		t.Fatal("the provider changed during shift setup")
+	}
+	func() {
+		aiCtx, workers := beginDDPool(context.Background())
+		defer endDDPool()
+		if workers != 4 || post(switchProvider) != 409 || getConfig().Provider != "codex" || getConfig().Workers != 4 {
+			t.Fatal("a running pool allowed a paid provider or applied a partial settings change")
+		}
+		if post(`{"provider":"codex","workers":2}`) != 200 || getConfig().Workers != 2 || live.PoolSize != 4 {
+			t.Fatal("saving preferences for the next pool changed the running pool")
+		}
+		noteUsage(getConfig(), &Piece{}, RunResult{WeeklyPct: 70})
+		if aiCtx.Err() != nil || post(`{"reservePct":30}`) != 200 || aiCtx.Err() == nil {
+			t.Fatal("raising the reserve to current usage did not stop the running sessions")
+		}
+		stopShift("Paused")
+		if post(switchProvider) != 409 || getConfig().Provider != "codex" {
+			t.Fatal("provider changed while paused workers were still shutting down")
+		}
+	}()
+	if post(switchProvider) != 200 || getConfig().Provider != "api" || ddWorkers() != 1 {
+		t.Fatal("switching after shutdown must start paid work with one worker")
+	}
+}
 
 func TestSettingsRejectDisabledCapsAndMalformedTypes(t *testing.T) {
 	isolateShift(t)

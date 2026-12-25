@@ -412,7 +412,7 @@ func ddSource(work string) ([]byte, error) {
 	return readOrdinary(filepath.Join(work, "attempt.c"), 200<<10)
 }
 
-func ddAttempt(ctx context.Context, p Project, s ddState, t ddTarget, slot int) (err error) {
+func ddAttempt(ctx, aiCtx context.Context, p Project, s ddState, t ddTarget, slot int) (err error) {
 	name, size, segment, work := t.Name, t.Size, t.Unit, ddWorkDir(p.ID, slot)
 	key := p.ID + "|" + name + "|" + name
 	piece := &Piece{ID: randCode(8), Project: p.ID, Unit: name, Source: "src/" + name + ".c", Function: name, Pretty: name,
@@ -459,17 +459,18 @@ func ddAttempt(ctx context.Context, p Project, s ddState, t ddTarget, slot int) 
 	stMu.Unlock()
 	model, why := chooseModel(c, size, piece.Attempts, used)
 	withState(func() { piece.Model, piece.ModelReason = model, why })
-	serve, stopServing := context.WithCancel(ctx)
+	serve, stopServing := context.WithCancel(aiCtx)
 	served := make(chan struct{})
 	go func() { defer close(served); ddServeChecks(serve, p, s.Slug, name, slot) }()
 	onLine := func(ln string) { worker.log(summarizeEvent(ln)) }
 	session := func(effort, note string) RunResult {
 		if c.Provider == "codex" {
-			return runCodexConfined(ctx, work, ddPrompt(p, name, check)+note, model, effort, scDir(p.ID), onLine)
+			return runCodexConfined(aiCtx, work, ddPrompt(p, name, check)+note, model, effort, scDir(p.ID), onLine)
 		}
-		return runAI(ctx, work, ddPrompt(p, name, check)+note, check, model, c.Provider, onLine)
+		return runAI(aiCtx, work, ddPrompt(p, name, check)+note, check, model, c.Provider, onLine)
 	}
 	res := session("high", "")
+	interrupted := aiCtx.Err() != nil
 	defer func() { stopServing(); <-served }()
 	noteUsage(c, piece, res)
 	if b, err := readSmall(filepath.Join(work, "title.txt")); err == nil {
@@ -478,7 +479,7 @@ func ddAttempt(ctx context.Context, p Project, s ddState, t ddTarget, slot int) 
 			withState(func() { piece.Emoji, piece.Title = parts[0], parts[1] })
 		}
 	}
-	if ctx.Err() != nil || res.LimitHit {
+	if ctx.Err() != nil || interrupted || res.LimitHit {
 		note := "Paused before it finished"
 		if res.LimitHit {
 			note = "Ran out of AI usage mid-way; will retry"
@@ -526,7 +527,7 @@ func ddAttempt(ctx context.Context, p Project, s ddState, t ddTarget, slot int) 
 		return err
 	}
 	// Close but not there: one more session with more thought, keeping whichever file scores higher.
-	if c.Provider == "codex" && !v.Matched && v.Percent >= ddNearMiss && ctx.Err() == nil && canWork() == "" {
+	if c.Provider == "codex" && !v.Matched && v.Percent >= ddNearMiss && aiCtx.Err() == nil && canWork() == "" {
 		worker.setStatus("working", "AI is taking a second, harder look at: "+piece.Title)
 		second := session("xhigh", fmt.Sprintf("\nAn earlier worker got this to %s; attempt.c holds that file. Keep a copy, work out why the remaining instructions differ, and improve on it.\n", pctText(v.Percent)))
 		noteUsage(c, piece, second)

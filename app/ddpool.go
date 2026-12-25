@@ -71,9 +71,32 @@ func ddServeChecks(ctx context.Context, p Project, slug, name string, slot int) 
 	}
 }
 
+// Publish the effective size under the same gate as provider changes. Keep it
+// until all attempts have returned, even if Pause has already ended the shift.
+func beginDDPool(ctx context.Context) (context.Context, int) {
+	updateMu.Lock()
+	defer updateMu.Unlock()
+	workers := ddWorkers()
+	aiCtx, cancel := context.WithCancel(ctx)
+	stMu.Lock()
+	live.PoolSize, ddCancel = workers, cancel
+	stMu.Unlock()
+	return aiCtx, workers
+}
+
+func endDDPool() {
+	stMu.Lock()
+	defer stMu.Unlock()
+	if ddCancel != nil {
+		ddCancel()
+	}
+	live.PoolSize, ddCancel = 0, nil
+}
+
 // ddPool keeps the workers busy until usage, the shift or a limit stops them.
 func ddPool(ctx context.Context, p Project, s ddState, claimed map[string]bool) error {
-	workers := ddWorkers()
+	aiCtx, workers := beginDDPool(ctx)
+	defer endDDPool()
 	setLive("waiting", "Looking for an open piece for "+p.Game)
 	capWorkSlice()
 	free := make(chan int, workers)
@@ -90,7 +113,7 @@ func ddPool(ctx context.Context, p Project, s ddState, claimed map[string]bool) 
 		started  = time.Now()
 	)
 	defer wg.Wait()
-	for ctx.Err() == nil && canWork() == "" && time.Since(started) < ddResync {
+	for aiCtx.Err() == nil && canWork() == "" && time.Since(started) < ddResync {
 		// Send finished batches while the others keep working.
 		if sending.CompareAndSwap(false, true) {
 			wg.Add(1)
@@ -98,7 +121,7 @@ func ddPool(ctx context.Context, p Project, s ddState, claimed map[string]bool) 
 				defer wg.Done()
 				maybeHandIn(p)
 				select {
-				case <-ctx.Done():
+				case <-aiCtx.Done():
 				case <-time.After(30 * time.Second):
 				}
 				sending.Store(false)
@@ -107,12 +130,12 @@ func ddPool(ctx context.Context, p Project, s ddState, claimed map[string]bool) 
 		var slot int
 		select {
 		case slot = <-free:
-		case <-ctx.Done():
+		case <-aiCtx.Done():
 			return nil
 		case <-time.After(15 * time.Second):
 			continue
 		}
-		if canWork() != "" || ctx.Err() != nil {
+		if canWork() != "" || aiCtx.Err() != nil {
 			break
 		}
 		mu.Lock()
@@ -128,7 +151,10 @@ func ddPool(ctx context.Context, p Project, s ddState, claimed map[string]bool) 
 		if broken {
 			return why
 		}
-		t, err := ddPick(ctx, p, s, slot, skip)
+		t, err := ddPick(aiCtx, p, s, slot, skip)
+		if aiCtx.Err() != nil || canWork() != "" {
+			return nil
+		}
 		if err != nil {
 			return err
 		}
@@ -136,7 +162,7 @@ func ddPool(ctx context.Context, p Project, s ddState, claimed map[string]bool) 
 			free <- slot
 			setLive("waiting", "No open pieces right now for "+p.Game)
 			select {
-			case <-ctx.Done():
+			case <-aiCtx.Done():
 			case <-time.After(10 * time.Minute):
 			}
 			return nil
@@ -147,7 +173,7 @@ func ddPool(ctx context.Context, p Project, s ddState, claimed map[string]bool) 
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			err := ddAttempt(ctx, p, s, t, slot)
+			err := ddAttempt(ctx, aiCtx, p, s, t, slot)
 			mu.Lock()
 			delete(busy, t.Name)
 			if err != nil && ctx.Err() == nil {

@@ -52,6 +52,7 @@ func registerQuotaRoutes(post func(string, bool, func(http.ResponseWriter, *http
 						st.ResetAt = time.Unix(window.ResetsAt, 0)
 					}
 				}
+				checkPoolUsageLocked()
 			})
 		}
 		writeJSON(w, q)

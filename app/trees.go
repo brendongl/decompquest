@@ -750,12 +750,14 @@ func attempt(ctx context.Context, p Project, base *Report, t FnInfo) error {
 // noteUsage records the provider's quota and spend after one AI session.
 func noteUsage(c Config, piece *Piece, res RunResult) {
 	withState(func() {
-		if res.WeeklyPct >= 0 {
+		// A canceled peer may return an older reading from before the reserve was hit.
+		stale := live.PoolSize > 1 && ddCancel == nil && st.UsageProvider == c.Provider && res.WeeklyPct < st.WeeklyPct
+		if res.WeeklyPct >= 0 && !stale {
 			st.WeeklyPct = res.WeeklyPct
 			st.UsageAt, st.UsageProvider = time.Now(), c.Provider
 			st.ResetAt = res.ResetAt
 		}
-		if !res.ResetAt.IsZero() {
+		if !res.ResetAt.IsZero() && !stale {
 			st.ResetAt = res.ResetAt
 		}
 		if res.LimitHit {
@@ -768,6 +770,7 @@ func noteUsage(c Config, piece *Piece, res RunResult) {
 		}
 		st.SpendWeek += res.CostUSD
 		piece.CostUSD += res.CostUSD
+		checkPoolUsageLocked()
 	})
 }
 

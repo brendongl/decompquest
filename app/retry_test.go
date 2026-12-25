@@ -1,12 +1,36 @@
 package main
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 )
+
+func TestEmptySessionGuardFollowsRunningPool(t *testing.T) {
+	isolateShift(t)
+	cfg.Provider, cfg.Workers = "codex", 2
+	func() {
+		_, size := beginDDPool(context.Background())
+		defer endDDPool()
+		if size != 2 {
+			t.Fatal("expected a two-worker pool")
+		}
+		cfg.Workers = 16
+		for i := 1; i <= 6; i++ {
+			if recordEmptySession(true) != (i == 6) {
+				t.Fatalf("saving a new worker count changed the running pool's guard at session %d", i)
+			}
+		}
+	}()
+	// The next project uses the ordinary DTK loop, with no decompdecomp pool.
+	startShift(1)
+	if recordEmptySession(true) || recordEmptySession(true) || !recordEmptySession(true) {
+		t.Fatal("the saved 16-worker preference changed the single-worker guard")
+	}
+}
 
 func TestManualRetryQueuesWithoutStartingOrChangingLimits(t *testing.T) {
 	isolateShift(t)

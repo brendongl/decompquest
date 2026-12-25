@@ -84,6 +84,8 @@ type Live struct {
 	DiskUsed      int64         `json:"diskUsed"`
 	DiskFree      int           `json:"diskFree"`
 	Log           []string      `json:"log"`
+	PoolLog       []string      `json:"poolLog,omitempty"`
+	PoolSize      int           `json:"poolSize,omitempty"`
 	Workers       []*LiveWorker `json:"workers,omitempty"`
 }
 
@@ -93,6 +95,7 @@ var (
 	live      Live
 	shCtx     context.Context
 	shCancel  context.CancelFunc
+	ddCancel  context.CancelFunc
 	shiftWake = make(chan struct{}, 1)
 )
 
@@ -147,6 +150,14 @@ func setLive(mode, reason string) {
 func liveLog(s string) {
 	stMu.Lock()
 	defer stMu.Unlock()
+	liveLogLocked(s)
+}
+
+func liveLogLocked(s string) {
+	if live.PoolSize > 1 || len(live.Workers) > 1 {
+		live.PoolLog = appendLog(live.PoolLog, s)
+		return
+	}
 	if len(live.Workers) == 1 {
 		w := live.Workers[0]
 		w.Log = appendLog(w.Log, s)
@@ -195,6 +206,7 @@ func liveSnapshotLocked(includeLogs bool) Live {
 		}
 		return slices.Clone(lines)
 	}
+	lv.PoolLog = copyLog(live.PoolLog)
 	if len(live.Workers) == 0 {
 		lv.Log = copyLog(live.Log)
 		return lv
@@ -226,6 +238,7 @@ func startShift(hours float64) {
 	withConfig(func(c *Config) { c.ShiftActive = true; c.ShiftHours = hours })
 	withState(func() {
 		st.EmptySessions = 0
+		live.PoolLog = nil
 		st.ShiftStart = time.Now()
 		st.ShiftEnd = time.Time{}
 		if hours > 0 {
@@ -263,6 +276,31 @@ func scheduler() {
 	}
 }
 
+// Scheduling and running sessions must honor the same provider and reset window.
+func usageReasonLocked(c Config) string {
+	if (st.LimitProvider == "" || st.LimitProvider == c.Provider) && time.Now().Before(st.LimitUntil) {
+		return "Out of AI usage until " + st.LimitUntil.Format("Mon 15:04")
+	}
+	if c.Provider != "api" && (st.UsageProvider == "" || st.UsageProvider == c.Provider) &&
+		st.WeeklyPct >= 0 && st.WeeklyPct >= float64(100-c.ReservePct) && (st.ResetAt.IsZero() || time.Now().Before(st.ResetAt)) {
+		return fmt.Sprintf("Keeping your last %d%% for you until the weekly reset", c.ReservePct)
+	}
+	return ""
+}
+
+// Stop dispatch and outstanding AI sessions immediately, without discarding
+// the completed session's candidate before local verification.
+func checkPoolUsageLocked() {
+	if ddCancel == nil {
+		return
+	}
+	if reason := usageReasonLocked(getConfig()); reason != "" {
+		liveLogLocked("Stopping: " + reason)
+		ddCancel()
+		ddCancel = nil
+	}
+}
+
 // canWork decides whether the AI may run right now. Returns "" when OK, else a plain reason.
 func canWork() string {
 	c := getConfig()
@@ -276,23 +314,14 @@ func canWork() string {
 		return "Set a positive weekly spending cap in Settings before starting API work"
 	}
 	stMu.Lock()
-	end, limit, wk, reset, spend := st.ShiftEnd, st.LimitUntil, st.WeeklyPct, st.ResetAt, st.SpendWeek
-	if st.UsageProvider != "" && st.UsageProvider != c.Provider {
-		wk = -1
-	}
-	if st.LimitProvider != "" && st.LimitProvider != c.Provider {
-		limit = time.Time{}
-	}
+	end, spend, usage := st.ShiftEnd, st.SpendWeek, usageReasonLocked(c)
 	stMu.Unlock()
 	if !end.IsZero() && time.Now().After(end) {
 		go stopShift("Shift timer finished")
 		return "Shift timer finished"
 	}
-	if time.Now().Before(limit) {
-		return "Out of AI usage until " + limit.Format("Mon 15:04")
-	}
-	if c.Provider != "api" && wk >= 0 && wk >= float64(100-c.ReservePct) && (reset.IsZero() || time.Now().Before(reset)) {
-		return fmt.Sprintf("Keeping your last %d%% for you until the weekly reset", c.ReservePct)
+	if usage != "" {
+		return usage
 	}
 	if c.Provider == "api" && c.MoneyCap > 0 && spend >= c.MoneyCap {
 		return fmt.Sprintf("Spent this week's $%.2f cap", c.MoneyCap)
@@ -317,11 +346,14 @@ func stopReason() string {
 		return "Set a positive weekly spending cap in Settings before continuing API work"
 	}
 	stMu.Lock()
-	end, spend := st.ShiftEnd, st.SpendWeek
+	end, spend, usage := st.ShiftEnd, st.SpendWeek, usageReasonLocked(c)
 	stMu.Unlock()
 	if !end.IsZero() && time.Now().After(end) {
 		go stopShift("Shift timer finished")
 		return "Shift timer finished"
+	}
+	if usage != "" {
+		return usage
 	}
 	if c.Provider == "api" && c.MoneyCap > 0 && spend >= c.MoneyCap {
 		return "Money cap reached"
