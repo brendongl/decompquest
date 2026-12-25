@@ -150,7 +150,21 @@ class Checker:
             for value in (node.left, *node.comparators):
                 go(value)
             return False
+        if isinstance(node, (ast.ListComp, ast.GeneratorExp)):  # [flag for flag in cflags if flag != "-g"]
+            inner = local
+            for loop in node.generators:
+                if loop.is_async or not isinstance(loop.target, ast.Name) or loop.target.id in FIXED:
+                    raise No("a setting is computed")
+                self.pure(loop.iter, inner)
+                inner = inner | {loop.target.id}
+                for test in loop.ifs:
+                    self.pure(test, inner)
+            self.pure(node.elt, inner)
+            return isinstance(node, ast.ListComp)
         if isinstance(node, ast.Call):
+            if isinstance(node.func, ast.Name) and node.func.id == "list" and len(node.args) == 1 and not node.keywords:
+                go(node.args[0])
+                return True
             if not isinstance(node.func, ast.Name) or node.func.id not in self.calls or node.func.id in local:
                 raise No("a setting calls a function")
             for value in (*node.args, *(keyword.value for keyword in node.keywords)):
