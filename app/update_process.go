@@ -37,9 +37,6 @@ func currentUpdateSequence() uint64 { n, _ := strconv.ParseUint(updateSequence, 
 // downloadUpdateEnvelope retains the exact signed envelope for independent
 // verification by the helper; never trust a candidate path sent by a browser.
 func downloadUpdateEnvelope(ctx context.Context) ([]byte, updateManifest, error) {
-	if storeBuild == "true" {
-		return nil, updateManifest{}, errors.New("The Microsoft Store keeps this copy up to date.")
-	}
 	key, err := base64.StdEncoding.DecodeString(updatePublicKey)
 	if err != nil || len(key) != ed25519.PublicKeySize {
 		return nil, updateManifest{}, errors.New("Automatic updates are not configured in this build. Your app and work are unchanged.")

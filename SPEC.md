@@ -65,6 +65,12 @@ because their tools run on Windows with no extra layer (35 projects in the catal
     non-technical testers have each gone from download to first verified piece unaided, with every place
     they got stuck fixed or filed. No post goes out before this item passes.
 
+12. **Add your own project.** Done when: a decomp team can submit its repository on the website, most answers are read
+    from the repository, the rest are asked in plain words, and a small file they commit to their own repository proves
+    they agree and holds their limits. Projects that pass every automatic check are added to the list by themselves.
+    A project whose build scripts are not a known template shows as "Being checked" and runs on nobody's PC until it is
+    cleared, because those scripts run on every contributor's computer.
+
 ### Must never
 - Send work to a project that has not agreed to receive it, or past its ceiling or pause.
 - Link to, search for or download game files. Game files never leave the user's PC (unchanged).

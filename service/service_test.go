@@ -107,12 +107,20 @@ func (f *fakeGitHub) labels(n int) string {
 
 type clock struct{ t time.Time }
 
+// closeFiles lets go of a service's files, as the end of its process would.
+func closeFiles(s *service) {
+	for _, f := range []*os.File{s.problems.file, s.tickets.file, s.counts.file} {
+		_ = f.Close()
+	}
+}
+
 func testService(t *testing.T, gh *fakeGitHub) (*service, *clock) {
 	t.Helper()
 	s, err := newService(t.TempDir(), config{repo: "owner/project", issuesPerDay: 12}, map[string]bool{"tww": true, "tp": true}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { closeFiles(s) })
 	c := &clock{time.Now()}
 	s.now = func() time.Time { return c.t }
 	if gh != nil {
@@ -376,10 +384,12 @@ func TestFilingSurvivesFailuresWithoutDuplicates(t *testing.T) {
 	dir := filepath.Dir(s.problems.path)
 	raw, _ := os.ReadFile(s.problems.path)
 	_ = os.WriteFile(s.problems.path, append(raw, []byte(`{"k":"half`)...), 0o600) // the machine lost power while writing
+	closeFiles(s)
 	next, err := newService(dir, s.cfg, s.projects, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { closeFiles(next) })
 	next.tracker = s.tracker
 	next.fileWaiting()
 	next.fileWaiting()

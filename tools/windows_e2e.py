@@ -143,7 +143,7 @@ class ConsoleWatch(threading.Thread):
         while not self.stop:
             for handle, title in self.visible().items():
                 if handle not in self.before:
-                    self.seen.setdefault(handle, title)
+                    self.seen.setdefault(handle, f"{title} (after: {results[-1] if results else 'start'})")
             time.sleep(0.05)
 
 
@@ -249,22 +249,55 @@ def install_ai_tools(app, data, env):
 
 
 def codex_sandbox(codex, data, env):
-    """The app asks Codex for its no-administrator sandbox. Check commands really run and write inside it."""
+    """The app starts Codex read-only, in the sandbox that needs no administrator. Check it really holds."""
+    python = data / "tools" / "venv" / "Scripts" / "python.exe"
     with tempfile.TemporaryDirectory(dir=Path.home()) as folder:
-        python = data / "tools" / "venv" / "Scripts" / "python.exe"
-        command = [str(codex), "-c", 'windows.sandbox="unelevated"', "-c", 'sandbox_mode="workspace-write"', "sandbox", "--",
-                   str(python), "-c", "open('made-inside.txt','w').write('ok'); print('SANDBOX_OK')"]
-        out = subprocess.run(command, cwd=folder, env=env, capture_output=True, text=True, timeout=180)
-        ok = "SANDBOX_OK" in out.stdout and (Path(folder) / "made-inside.txt").exists()
-        print("codex sandbox:", out.returncode, out.stdout[-500:], out.stderr[-1500:])
-        if ok:
-            passed("codex: a command can run and write in the work folder inside the no-administrator sandbox")
-        else:
-            print("::warning::codex sandbox check did not pass; see the log above")
-        return ok
+        command = [str(codex), "-c", 'windows.sandbox="unelevated"', "sandbox", "--permission-profile", ":read-only", "--",
+                   str(python), "-c", "print('STARTED', flush=True); open('made.txt','w').write('x'); print('WROTE')"]
+        out = subprocess.run(command, cwd=folder, env=env, capture_output=True, text=True, timeout=180,
+                             creationflags=subprocess.CREATE_NO_WINDOW)  # how the app starts it
+        need("STARTED" in out.stdout and "WROTE" not in out.stdout and not (Path(folder) / "made.txt").exists(),
+             "codex: the no-administrator sandbox runs and cannot write", f"{out.returncode} {out.stdout} {out.stderr[-1500:]}")
+
+
+def installed_ai_tools_are_confined(codex):
+    """Start the real Claude Code and Codex with the app's options against a stand-in server: no account, no AI."""
+    env = dict(os.environ, DQ_INSTALLED_AI="1")
+    env["PATH"] = os.pathsep.join([str(Path.home() / ".local" / "bin"), str(codex.parent), env["PATH"]])
+    out = subprocess.run(["go", "test", "-count=1", "-v", "-run", "TestInstalledAITools", "./app"], cwd=ROOT, env=env,
+                         capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=900)
+    print(out.stdout[-12000:], out.stderr[-3000:])
+    need(out.returncode == 0 and "--- SKIP" not in out.stdout,
+         "the installed Claude and Codex accept the start-up options, offer only the app's six tools and refuse a hostile AI")
+
+
+def demo_finishes(app):
+    """The one-minute demo: compile every recorded answer in the app and count the pieces that end up right."""
+    pieces = app.get("api/demo")["pieces"]
+    done = [p["id"] for p in pieces
+            if any(app.post("api/demo/check", {"piece": p["id"], "code": t["code"]})["ok"] for t in p["tries"])]
+    need(len(pieces) == len(done) == 14, "the demo finishes with 14 of 14 pieces", str(done))
+
+
+def scan_finds_the_game(app, folder):
+    """Setup's folder scan, on a folder with the game among other files."""
+    (folder / "GameCube").mkdir(parents=True, exist_ok=True)
+    (folder / "GameCube" / "score counter.dol").write_bytes(game())
+    (folder / "GameCube" / "something else.dol").write_bytes(bytes(2048))
+    (folder / "notes.txt").write_text("not a game")
+    app.post("api/library/start", {"paths": [str(folder)]})
+
+    def finished():
+        now = app.post("api/library/status", {})
+        return None if now["running"] else now
+
+    now = wait("the folder scan", finished, 120)
+    found = [m for m in now["matches"] if PROJECT in json.dumps(m)]
+    need(len(found) == 1 and "score counter.dol" in json.dumps(found), "the folder scan finds the test game", json.dumps(now)[:2000])
 
 
 def build_and_verify(app, data, work, stub, shots):
+    demo_finishes(app)
     if WINDOWS:
         try:
             app.post("api/config", {"workDir": str(work) + " é"})
@@ -279,6 +312,7 @@ def build_and_verify(app, data, work, stub, shots):
     q = "api/game/upload?" + urllib.parse.urlencode({"project": PROJECT, "name": "main.dol"})
     need(not app.post(q, bytes(wrong))["ok"], "a changed game file is refused")
     need(app.post(q, game())["ok"], "the right game file is accepted")
+    scan_finds_the_game(app, data.parent / "My games é")
     project = work / "projects" / PROJECT
     # The template is downloaded by the app; our test game is laid over it the way finished pieces are.
     shutil.copytree(FIXTURE / "overlay", project / "accepted")
@@ -286,6 +320,13 @@ def build_and_verify(app, data, work, stub, shots):
     tools.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(stub, tools / ("claude" + EXE))
     os.chmod(tools / ("claude" + EXE), 0o755)
+    try:
+        app.post("api/setup/finish", {})
+    except AssertionError as exc:
+        need("notice" in str(exc) and not app.get("api/state")["shift"]["active"], "the first shift is refused until the notice is ticked", str(exc))
+    else:
+        raise AssertionError("a shift started before the notice was ticked")
+    app.post("api/setup/consent", {"agree": True})
     app.post("api/setup/finish", {})
     reasons, rejected = [], {}
     shot = False
@@ -304,6 +345,8 @@ def build_and_verify(app, data, work, stub, shots):
         for piece in state["pieces"]:
             if piece["status"] == "tricky":
                 rejected[(piece["function"], piece["note"])] = piece["match"]
+        if live["mode"] == "off" and "failed" in live["reason"]:
+            raise AssertionError(live["reason"] + "\n" + "\n".join(live["log"] or []))
         ready = {p["function"] for p in state["pieces"] if p["status"] == "ready" and p["match"] == 100}
         if any("Problem:" in ln for ln in live["log"] or []):
             raise AssertionError("the app reported a problem:\n" + "\n".join(live["log"]))
@@ -313,6 +356,9 @@ def build_and_verify(app, data, work, stub, shots):
     try:
         state = wait("both pieces to be verified", finished, 1500)
     finally:
+        app_log = data / "sparecycles.log"
+        if app_log.exists():
+            print("".join(app_log.read_text(encoding="utf-8", errors="replace").splitlines(True)[-12:]))
         log = tools / "stub.log"
         if log.exists():
             print(log.read_text(encoding="utf-8", errors="replace"))
@@ -399,8 +445,10 @@ def main():
         app, data, installed = install_like_a_user(exe, env, opts.evidence)
         codex = install_ai_tools(app, data, env)
         build_and_verify(app, data, work, stub, opts.evidence)
-        codex_sandbox(codex, data, env)
         need(not watch.seen, "no terminal window ever appeared", str(watch.seen))
+        codex_sandbox(codex, data, env)
+        need(not watch.seen, "no terminal window appears for commands in the Codex sandbox either", str(watch.seen))
+        installed_ai_tools_are_confined(codex)
         uninstall(app, installed, data, work, env)
     finally:
         watch.stop = True
