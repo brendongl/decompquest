@@ -55,6 +55,13 @@ Never set `agreed` without the link. To stop everything for one project, set `pa
   newest code during the next shift, whichever game is on. Only pieces that still match are sent. A piece that no
   longer fits goes back to be worked on, with those built on it; the others stay. A build problem on the computer
   itself decides nothing.
+- "Newest" means the newest commit whose build scripts are checked (`docs/service.md`, "Checked commits"). It can be a
+  little behind the team. If a waiting piece does not fit it and the team has changed the same file since, nothing is
+  given up: the pieces stay and the check is repeated when the checked commit has moved. Pull requests always go to the
+  team's current branch, and a file that changed there is never overwritten.
+- A copy from an app version without checked commits is replaced before anything is built. If it holds finished work and
+  is newer than the checked commit, it stays untouched until the checked commit has caught up. Finished pieces can still
+  be sent in the meantime, because sending needs no build.
 - Work saved by versions before this queue is split by source file. Such pieces that share a file or a changed
   header can only go together, so they wait if there are more of them than `batch`.
 - A closed pull request is watched for 14 days. If the team added the work themselves, it counts as accepted.

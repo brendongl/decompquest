@@ -81,7 +81,7 @@ def game():
 def serve_registry():
     """The game list normally comes from GitHub; this build reads it from here so it lists the test game."""
     entry = {"id": PROJECT, "game": "Score Counter (test program)", "console": "GameCube", "region": "test",
-             "repo": "encounter/dtk-template", "branch": TEMPLATE_COMMIT, "version": "DQTEST", "emoji": "🧪",
+             "repo": "encounter/dtk-template", "branch": TEMPLATE_COMMIT, "pin": TEMPLATE_COMMIT, "version": "DQTEST", "emoji": "🧪",
              "color": "#2980b9", "aiPolicy": "assisted", "progressPct": 0, "template": "dtk", "supported": True,
              "report": "build/DQTEST/report.json", "origDir": "orig/DQTEST", "dolPath": "orig/DQTEST/sys/main.dol",
              "sha1": hashlib.sha1(game()).hexdigest(), "rules": "README.md", "finished": False}

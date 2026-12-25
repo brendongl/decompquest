@@ -69,11 +69,43 @@ The service decides nothing. `GET /v1/projects` lists names whose repository hol
 - `internal/projcheck/buildcheck/known.json`: hashes of every published decomp-toolkit template version. After a new
   template release run `python3 -I internal/projcheck/buildcheck/buildcheck.py --learn <checkout of the template>`.
 
+### Checked commits
+
+Building a project runs its own Python on somebody's computer. So for every project, submitted or found by our own
+search, people build one exact commit. `registry/pins.json` holds that commit and a hash of the build scripts in it,
+never the scripts. The same commit is the project's `pin` in both project lists. An app that finds no pin, or whose
+copy did not come from one, does not run the project.
+
+The hourly job looks at the newest commit of every project:
+
+- Same scripts: the pin moves there. Ordinary progress needs nobody.
+- Other scripts: the pin stays. `held` says why, `look` where to start reading, `waiting` is the hash to put into
+  `reviewed.json` once somebody read them. The next run then moves the pin.
+- Another game file, checksum, folder name, main branch, or a settings file that reaches outside the project: the pin
+  stays too, and `reviewed.json` does not release it. The entry in the project list has to be corrected by hand.
+
+`how` says what the trust rests on: `template` (all public template files, unchanged), `review` (a person read them) or
+`starting point, not read by a person`. The last one is what it says: on 25 December 2026 the scripts were taken as they
+were, so that they cannot change unnoticed from then on. Only `go run ./scanner -submissions <names> -starting-points`
+writes such entries, and only a person should run that. A new project from the weekly search has no pin and stays
+unavailable until its scripts pass the template check or are reviewed.
+
+"Scripts" means every file that is not source code, a document or a setting, also tools the build never starts. That
+is on purpose: a build script can start any of them. The price is that a team that often edits its tools is held often.
+
+If the job's pull requests are not merged, pins stand still. People can go on working, but their pieces are then made
+for older code, and files the team changed since are skipped.
+
+The N64 and PS2 projects (`internal/recipes`) and Champions of Norrath (`app/decompdecomp.go`) have no pin in this file.
+The first two are tied to one commit inside the app. The program that works on Norrath is tied to one commit too, and
+the project's repository is only read as data.
+
 ### When the job's pull request could merge by itself
 
 `tools/ci/registry_merge.py` answers this without network access. Either the change only stops things (a pause, a lower
-limit, a withdrawn agreement), or a second separate run wrote the same files. In both cases: only the job's four files
-changed; only submitted projects changed; both project lists are equal; people can only build a commit that is
+limit, a withdrawn agreement), or a second separate run wrote the same files. In both cases: only the job's five files
+changed; only submitted projects changed, except that any pin may move while its scripts are the same, reviewed or the
+template's, and no new starting point appears; both project lists are equal; people can only build a commit that is
 approved by the template check, by `reviewed.json` or by an unchanged earlier approval; every agreement links to the
 project's own `decompquest.json`; limits are in range; no id changed; at most 5 projects are new and 25 changed. The workflow
 writes the answer into its summary. Nothing uses it to merge yet.

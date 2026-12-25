@@ -40,6 +40,8 @@ HIGH_RISK_FILES = {
     "app/handin_team.go",
     "app/projects.json",
     "registry/submissions.json",
+    "registry/pins.json",
+    "app/pins.go",
     "app/confine.go",
     "app/confine_run.go",
     "app/config.go",
