@@ -129,7 +129,7 @@ func (l lister) run(ctx context.Context, names []string) error {
 	var subs submissionsFile
 	var reviews reviewsFile
 	var projects []Project
-	for path, v := range map[string]any{"registry/submissions.json": &subs, "registry/reviewed.json": &reviews, "registry/projects.json": &projects} {
+	for path, v := range map[string]any{"registry/submissions.json": &subs, "internal/projcheck/reviewed.json": &reviews, "registry/projects.json": &projects} {
 		if err := readData(at(path), v); err != nil {
 			return err
 		}

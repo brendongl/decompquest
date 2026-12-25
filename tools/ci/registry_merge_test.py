@@ -39,7 +39,7 @@ class Test(unittest.TestCase):
         for path, value in {"registry/projects.json": data["projects"], "app/projects.json": data.get("copy", data["projects"]),
                             "registry/launch.json": {"schema": 1, "projects": data["rules"]},
                             "registry/submissions.json": {"schema": 1, "projects": data["subs"]},
-                            "registry/reviewed.json": {"schema": 1, "projects": data["reviews"]}, **data.get("extra", {})}.items():
+                            "internal/projcheck/reviewed.json": {"schema": 1, "projects": data["reviews"]}, **data.get("extra", {})}.items():
             (root / path).parent.mkdir(parents=True, exist_ok=True)
             (root / path).write_text(json.dumps(value))
         return root

@@ -28,7 +28,7 @@
       } catch {
         return { code: 'offline', error: 'Our server cannot be reached just now. You can still fill in the file by hand below. Send in the project later.' };
       }
-      if (answer.status !== 202) return answer.ok ? data : { code: data.code || 'error', error: data.error || 'Something went wrong. Try again in a few minutes.', until: data.until };
+      if (answer.status !== 202) return answer.ok ? data : { code: data.code || 'error', error: data.error || 'Our server could not do that just now. Try again in a few minutes.', until: data.until };
       await wait(1500);
     }
     return { code: 'slow', error: 'This repository takes long to read. Try again in a minute, or fill in the file by hand below.' };

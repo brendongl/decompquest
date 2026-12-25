@@ -93,7 +93,7 @@ def check(base: Path, head: Path, again: Path | None, changed: list[str]) -> dic
     old_subs = by_repo(load(base, FILES[0])["projects"], "submissions")
     subs_file = load(head, FILES[0])
     subs = by_repo(subs_file["projects"], "submissions")
-    reviews = by_repo(load(base, "registry/reviewed.json")["projects"], "reviewed")
+    reviews = by_repo(load(base, "internal/projcheck/reviewed.json")["projects"], "reviewed")
     if new_file.get("schema") != 1 or subs_file.get("schema") != 1:
         problems.append("unknown file version")
 

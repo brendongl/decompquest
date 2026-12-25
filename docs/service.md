@@ -63,7 +63,7 @@ The service decides nothing. `GET /v1/projects` lists names whose repository hol
 `internal/projcheck/decide.go` holds the rules in one place; the same input always gives the same answer.
 
 - `registry/submissions.json`: every submitted project, its state, the reason, and the approved commit.
-- `registry/reviewed.json`: written by a person only. To approve a project's own build scripts, read them at the
+- `internal/projcheck/reviewed.json`: written by a person only. To approve a project's own build scripts, read them at the
   commit you saw, then add `{"repo", "scripts", "by", "at", "note"}` with the `scripts` value from its submission. That
   approves these scripts, not later ones. Settings in `configure.py` may keep changing.
 - `internal/projcheck/buildcheck/known.json`: hashes of every published decomp-toolkit template version. After a new

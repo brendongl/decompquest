@@ -26,7 +26,7 @@ func newRig(t *testing.T, projects string) *rig {
 	t.Helper()
 	r := &rig{t: t, hub: fakehub.New(), root: t.TempDir()}
 	t.Cleanup(r.hub.Close)
-	for p, text := range map[string]string{"registry/submissions.json": `{"schema":1,"projects":[]}`, "registry/reviewed.json": `{"schema":1,"projects":[]}`,
+	for p, text := range map[string]string{"registry/submissions.json": `{"schema":1,"projects":[]}`, "internal/projcheck/reviewed.json": `{"schema":1,"projects":[]}`,
 		"registry/projects.json": projects, "app/projects.json": projects,
 		"registry/launch.json": "{\n  \"schema\": 1,\n  \"projects\": [\n    {\"id\": \"other\", \"repo\": \"some/other\", \"consent\": \"none\", \"maxOpen\": 3, \"batch\": 3, \"paused\": false}\n  ]\n}\n"} {
 		r.write(p, text)
@@ -133,7 +133,7 @@ func TestSubmissionLife(t *testing.T) {
 		t.Fatalf("%+v", p)
 	}
 	// A person approves exactly these scripts.
-	r.write("registry/reviewed.json", `{"schema":1,"projects":[{"repo":"team/quest-decomp","scripts":"`+s.Scripts+`","by":"x","at":"2026-12-25"}]}`)
+	r.write("internal/projcheck/reviewed.json", `{"schema":1,"projects":[{"repo":"team/quest-decomp","scripts":"`+s.Scripts+`","by":"x","at":"2026-12-25"}]}`)
 	if s = r.run(); s.Held || s.Approval.How != "review" || s.Approval.Commit == good {
 		t.Fatalf("%+v", s)
 	}
