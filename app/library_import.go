@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -131,19 +132,27 @@ func importLibraryMatch(ctx context.Context, job libraryMatch) GameCheck {
 	if err := os.MkdirAll(work, 0700); err != nil {
 		return importFailure(GameCheck{}, err)
 	}
+	temp, err := os.MkdirTemp(work, ".scan-candidate-")
+	if err != nil {
+		return importFailure(GameCheck{}, err)
+	}
+	defer os.RemoveAll(temp)
 	if isDiscConsole(p) && !archiveExtension(job.path) && !strings.EqualFold(filepath.Ext(job.path), ".dol") {
 		// The disc reader copies what it needs straight from the original.
 		pinned, err := pinnedLibraryPath(input)
 		if err != nil {
 			return importFailure(GameCheck{}, err)
 		}
+		if runtime.GOOS == "linux" {
+			// The disc reader decides by file name, which the open handle does not have.
+			named := filepath.Join(temp, "disc"+strings.ToLower(filepath.Ext(job.path)))
+			if err := os.Symlink(pinned, named); err != nil {
+				return importFailure(GameCheck{}, err)
+			}
+			pinned = named
+		}
 		return checkGameFileContext(ctx, p, pinned)
 	}
-	temp, err := os.MkdirTemp(work, ".scan-candidate-")
-	if err != nil {
-		return importFailure(GameCheck{}, err)
-	}
-	defer os.RemoveAll(temp)
 	copied, err := os.CreateTemp(temp, "candidate-*"+importSuffix(job.path))
 	if err != nil {
 		return importFailure(GameCheck{}, err)

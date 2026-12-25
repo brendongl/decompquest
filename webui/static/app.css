@@ -124,9 +124,10 @@ a.btn{text-decoration:none}
 /* ---------- game-first setup ---------- */
 .linkbtn{color:var(--ink);text-decoration:underline;text-decoration-color:var(--mute);text-underline-offset:3px;font-size:14px;padding:4px 0;text-align:left}
 .linkbtn:hover{text-decoration-color:var(--acc)}
-.wiz button:focus-visible,.wiz a:focus-visible,.modal button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.wiz .field:focus-visible,.wiz .range:focus-within,.wiz button:focus-visible,.wiz a:focus-visible,.modal button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 .hint{color:var(--mute);font-size:14px;line-height:1.5;margin-top:14px}
 .wiz .foot{gap:12px;flex-wrap:wrap}
+.links{display:flex;flex-wrap:wrap;gap:2px 22px}
 .gap{margin:26px 0 10px}.gap-s{margin-top:14px}
 .wiz .clip{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .big-pill{font-size:14px;padding:6px 13px}

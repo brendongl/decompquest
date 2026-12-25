@@ -12,6 +12,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -195,7 +196,7 @@ func peekArchive(ctx context.Context, name string, f io.ReaderAt, size int64) (i
 	const maxMembers = 2000
 	switch {
 	case strings.HasSuffix(lower, ".7z"):
-		return nil, false, nil
+		return nil, false, nil // read by peekSevenZip, which needs the 7-Zip program
 	case strings.HasSuffix(lower, ".zip"):
 		z, err := zip.NewReader(f, size)
 		if err != nil {
@@ -283,6 +284,41 @@ func peekArchive(ctx context.Context, name string, f io.ReaderAt, size int64) (i
 		}
 	}
 	return nil, true, fmt.Errorf("This archive has too many files inside. Unpack it yourself, then scan again.")
+}
+
+// peekSevenZip looks at the start of each game inside a 7z file and stops
+// 7-Zip as soon as the label is read, instead of unpacking gigabytes.
+func peekSevenZip(ctx context.Context, path string) (ids []gameIdentity, err error) {
+	tool := installedSevenZip()
+	if tool == "" {
+		return nil, fmt.Errorf("7z files need the free 7-Zip program. Install it, or unpack this file yourself, then scan again.")
+	}
+	var listing bytes.Buffer
+	if err := runSevenZip(ctx, tool, os.TempDir(), &listing, 1<<20, "l", "-slt", "-sccUTF-8", "-bd", "--", path); err != nil {
+		return nil, err
+	}
+	members, err := parseSevenZipListing(listing.String(), 1<<40)
+	if err != nil {
+		return nil, err
+	}
+	for _, member := range members {
+		one, stop := context.WithCancel(ctx)
+		r, w := io.Pipe()
+		done := make(chan struct{})
+		go func(name string) {
+			defer close(done)
+			w.CloseWithError(runSevenZip(one, tool, os.TempDir(), w, 1<<40, "x", "-so", "-spd", "-sccUTF-8", "-bd", "-mmt=1", "--", path, name))
+		}(member.name)
+		id, err := identifyGame(ctx, member.name, r)
+		stop()
+		r.Close()
+		<-done
+		if err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, nil
 }
 
 // ---------- matching ----------

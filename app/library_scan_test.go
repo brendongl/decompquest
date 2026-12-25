@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -107,7 +108,7 @@ func scanFixture(t *testing.T, ps []Project) string {
 	}
 	isolateShift(t)
 	cfg.WorkDir = filepath.Join(dataDir, "work")
-	cfg.DiskGB = 20
+	cfg.DiskGB, cfg.CPUPct = 20, 50
 	projMu.Lock()
 	old := projects
 	projects = ps
@@ -270,6 +271,53 @@ func TestImportChecksAgainAndUnlocksTheGame(t *testing.T) {
 	}
 	if noGameReason() != "Your game could not be copied in" {
 		t.Fatal(noGameReason())
+	}
+}
+
+// The disc reader panics on a name without an extension, and must never be
+// pointed at a second copy of a multi-gigabyte disc.
+func TestDiscImportReadsTheOriginalUnderItsOwnType(t *testing.T) {
+	program := []byte("synthetic disc program")
+	root := scanFixture(t, []Project{{ID: "d", Game: "Disc", Console: "GameCube", Version: "GABE01", SHA1: sha1Hex(program), DolPath: "orig/sys/main.dol", OrigDir: "orig", Supported: true, AIPolicy: "assisted"}})
+	fakeDTK(t, `if [ "$1" = vfs ]; then printf 'synthetic disc program' > "$5"; exit 0; fi
+case "$4" in *.rvz) ;; *) exit 9;; esac
+[ -r "$4" ] && [ -L "$4" ] || exit 8
+mkdir -p "$5/sys" && printf 'synthetic disc program' > "$5/sys/main.dol"
+`)
+	rvz := append([]byte("RVZ\x01"), make([]byte, 0x400)...)
+	copy(rvz[0x58:], syntheticDisc("GABE01", 0)[:0x80])
+	os.WriteFile(filepath.Join(root, "Disc (USA).rvz"), rvz, 0600)
+	if err := startLibrary(root); err != nil {
+		t.Fatal(err)
+	}
+	waitLibrary(t)
+	withConfig(func(c *Config) { c.Projects = []ProjectChoice{{ID: "d", Enabled: true}} })
+	if err := startGameImport([]string{"d"}); err != nil {
+		t.Fatal(err)
+	}
+	if s := waitLibrary(t); s.Import.Items[0].Status != "done" || !gameReady(projects[0]) {
+		t.Fatalf("%+v", s.Import)
+	}
+}
+
+func TestSevenZipIsOnlyPeekedAt(t *testing.T) {
+	tool := installedSevenZip()
+	if tool == "" {
+		t.Skip("7-Zip is not installed")
+	}
+	isolateShift(t)
+	cfg.CPUPct = 50
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "Quest.iso"), append(syntheticDisc("GABE01", 0), make([]byte, 64<<20)...), 0600)
+	archive := filepath.Join(dir, "quest.7z")
+	cmd := exec.Command(tool, "a", "-mx=1", archive, "Quest.iso")
+	cmd.Dir = dir
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Skipf("7-Zip cannot create the fixture: %s", out)
+	}
+	ids, err := peekSevenZip(context.Background(), archive)
+	if err != nil || len(ids) != 1 || ids[0].Disc == nil || ids[0].Disc.Code != "GABE01" {
+		t.Fatalf("%+v %v", ids, err)
 	}
 }
 

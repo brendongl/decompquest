@@ -314,11 +314,17 @@ func scanLibraryFile(ctx context.Context, root, path string, projects []Project)
 
 func scanLibraryArchive(ctx context.Context, input *os.File, base libraryMatch, projects []Project) error {
 	ids, known, err := peekArchive(ctx, base.File, input, base.size)
+	if err == nil && !known {
+		var pinned string
+		if pinned, err = pinnedLibraryPath(input); err == nil {
+			ids, err = peekSevenZip(ctx, pinned)
+		}
+	}
 	if err != nil {
 		return err
 	}
 	var problem *libraryProblem
-	worthwhile := !known
+	worthwhile := false
 	for _, id := range ids {
 		if exact := hashMatches(id.SHA1, projects); len(exact) > 0 {
 			recordLibraryResult(base, exactMatches(exact), nil)
@@ -329,6 +335,9 @@ func scanLibraryArchive(ctx context.Context, input *os.File, base libraryMatch, 
 		}
 		if id.Disc != nil {
 			same, near := discCandidates(*id.Disc, projects)
+			if near == nil && len(same) == 0 && problem == nil {
+				near = unlistedDisc(*id.Disc)
+			}
 			if near != nil {
 				problem = near
 			}
@@ -396,6 +405,13 @@ func scanLibraryArchive(ctx context.Context, input *os.File, base libraryMatch, 
 	return nil
 }
 
+func unlistedDisc(id discIdentity) *libraryProblem {
+	if id.Title == "" {
+		return nil
+	}
+	return &libraryProblem{Message: "\"" + id.Title + "\" is not one of the games that work yet."}
+}
+
 func hasConsole(ps []Project, console string) bool {
 	for _, p := range ps {
 		if strings.EqualFold(p.Console, console) {
@@ -443,8 +459,8 @@ func matchIdentity(ctx context.Context, id gameIdentity, path string, projects [
 	}
 	same, near := discCandidates(*id.Disc, projects)
 	if len(same) == 0 {
-		if near == nil && id.Disc.Title != "" {
-			near = &libraryProblem{Message: "\"" + id.Disc.Title + "\" is not one of the games that work yet."}
+		if near == nil {
+			near = unlistedDisc(*id.Disc)
 		}
 		return nil, near, ctx.Err()
 	}

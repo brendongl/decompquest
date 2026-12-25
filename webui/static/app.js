@@ -74,8 +74,9 @@ const foot = (next, label = 'Next →', back = true, disabled = false) =>
 const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 
 function wizard() {
-  const f = { first: wFirst, find: wFind, matches: wMatches, none: wNone, list: wList, files: wFiles, later: wLater, ai: wAI, limits: wLimits, done: wDone }[step] || wFirst;
-  return `<div class="wiz wiz-${f === wFirst ? 'first' : step} ${step === 'list' || step === 'matches' ? 'wiz-games' : ''}">${f()}</div>`;
+  const screens = { first: wFirst, find: wFind, matches: wMatches, none: wNone, list: wList, files: wFiles, later: wLater, ai: wAI, limits: wLimits, done: wDone };
+  if (!screens[step] || (step === 'first' && W.forceWizard)) step = W.forceWizard ? 'find' : 'first';
+  return `<div class="wiz wiz-${step} ${step === 'list' || step === 'matches' ? 'wiz-games' : ''}">${screens[step]()}</div>`;
 }
 
 // go() remembers the way so Back always returns to the screen the player came from.
@@ -176,7 +177,7 @@ function wMatches() {
   return `${stepsBar()}
   <h1>You can help ${gs.length === 1 ? 'this game' : `these ${gs.length} games`}</h1><p class="sub">Found on this computer, and the right version for the team. Untick any you want to leave out.</p>
   <div class="games">${gs.map(g => projRow(g.best, g)).join('')}</div>
-  <p class="hint">${unused.length ? `<button class="linkbtn" data-act="unused" aria-expanded="${!!W.unused}">Why other files were left out</button> · ` : ''}<button class="linkbtn" data-act="showlist">All games that work today</button></p>
+  <p class="hint links">${unused.length ? `<button class="linkbtn" data-act="unused" aria-expanded="${!!W.unused}">Why other files were left out</button>` : ''}<button class="linkbtn" data-act="showlist">All games that work today</button></p>
   ${W.unused ? leftOut(unused) : ''}
   <div class="game-nav">${foot('usematches', n ? `${W.forceWizard ? 'Add' : 'Help with'} ${n === 1 ? 'this game' : `these ${n} games`} →` : 'Tick at least one', true, !n)}</div>`;
 }
@@ -274,7 +275,7 @@ function loginBox() {
   const wantsCode = (lg.lines || []).some(l => /code|paste/i.test(l));
   return `<div class="card" style="margin-top:14px"><h2 style="font-size:16px;margin-bottom:6px">Signing in</h2>
     <small>Your browser should have opened. ${lg.url ? `If not, <a href="${esc(lg.url)}" target="_blank" rel="noopener">open the sign-in page</a>.` : ''}</small>
-    ${wantsCode ? `<div class="row" style="margin-top:12px"><input id="code" class="field" placeholder="Paste the code from the browser"><button class="btn sm" data-act="sendcode">Send</button></div>` : ''}
+    ${wantsCode ? `<div class="row" style="margin-top:12px"><input id="code" class="field" aria-label="Sign-in code" placeholder="Paste the code from the browser"><button class="btn sm" data-act="sendcode">Send</button></div>` : ''}
     ${lg.error ? `<div class="err">${esc(lg.error)}</div>` : ''}</div>`;
 }
 
@@ -307,12 +308,12 @@ function wAI() {
 
 function apiForm(c) {
   const vendors = [['openrouter', 'OpenRouter'], ['anthropic', 'Anthropic'], ['openai', 'OpenAI'], ['google', 'Google'], ['deepseek', 'DeepSeek'], ['custom', 'Other (OpenAI-compatible URL)']];
-  return `<div class="grid2" style="margin-top:6px" onclick="event.stopPropagation()">
+  return `<div class="grid2">
     <div><label class="lbl" for="apiVendor">Service</label><div class="selwrap"><div class="field">${esc((vendors.find(([v]) => v === c.apiVendor) || vendors[0])[1])} ▾</div><select id="apiVendor">${vendors.map(([v, n]) => `<option value="${v}" ${c.apiVendor === v ? 'selected' : ''}>${n}</option>`).join('')}</select></div></div>
-    <div><label class="lbl">Model</label><input id="apiModel" class="field mono" value="${esc(c.apiModel)}" placeholder="e.g. anthropic/claude-sonnet-4.5"></div>
-    <div><label class="lbl">API key</label><input id="apiKey" class="field mono ${c.apiKey ? 'has' : ''}" type="password" placeholder="${c.apiKey ? esc(c.apiKey) : 'paste your key'}"></div>
-    <div><label class="lbl">Weekly money cap (USD)</label><input id="moneyCap" class="field mono" type="number" min="1" step="1" value="${c.moneyCap}"></div>
-    ${c.apiVendor === 'custom' ? `<div style="grid-column:1/-1"><label class="lbl">Base URL</label><input id="apiBase" class="field" value="${esc(c.apiBase)}" placeholder="https://…/v1"></div>` : ''}
+    <div><label class="lbl" for="apiModel">Model</label><input id="apiModel" class="field mono" value="${esc(c.apiModel)}" placeholder="e.g. anthropic/claude-sonnet-4.5"></div>
+    <div><label class="lbl" for="apiKey">API key</label><input id="apiKey" class="field mono ${c.apiKey ? 'has' : ''}" type="password" placeholder="${c.apiKey ? esc(c.apiKey) : 'paste your key'}"></div>
+    <div><label class="lbl" for="moneyCap">Weekly money cap (USD)</label><input id="moneyCap" class="field mono" type="number" min="1" step="1" value="${c.moneyCap}"></div>
+    ${c.apiVendor === 'custom' ? `<div style="grid-column:1/-1"><label class="lbl" for="apiBase">Base URL</label><input id="apiBase" class="field" value="${esc(c.apiBase)}" placeholder="https://…/v1"></div>` : ''}
   </div><small style="display:block;margin-top:10px">Your key stays on this computer. DecompQuest stops when the cap is reached.</small>`;
 }
 
@@ -374,10 +375,10 @@ function advanced(c, H) {
     <small>Limits are ${esc((W.hw || {}).limitMethod || 'applied while a shift runs')}.</small></div>`;
 }
 
-function slider(id, label, val, min, max, stepv, text, last) {
+function slider(id, label, val, min, max, stepv, text) {
   const pct = (val - min) / (max - min) * 100;
   return `<div style="margin-bottom:18px"><div class="kv"><span>${label}</span><b class="mono" id="lv-${id}" style="color:var(--acc)">${text}</b></div>
-  <div class="range"><div class="bar"><b id="lb-${id}" style="width:${pct}%"></b></div><input type="range" id="${id}" min="${min}" max="${max}" step="${stepv}" value="${val}"></div></div>`;
+  <div class="range"><div class="bar"><b id="lb-${id}" style="width:${pct}%"></b></div><input type="range" id="${id}" aria-label="${label}" min="${min}" max="${max}" step="${stepv}" value="${val}"></div></div>`;
 }
 
 function qrSVG(text) {
@@ -840,8 +841,7 @@ document.addEventListener('click', async e => {
       case 'addgame': W.forceWizard = true; W.showDone = false; W.selected = null; W.library = null; W.trail = []; step = 'find'; render(); await loadStepData(); break;
       case 'endwiz': W.forceWizard = false; step = 'first'; W.trail = []; await refresh(); break;
       case 'quit': await api('api/quit', {}); document.body.innerHTML = '<div class="wiz"><h1>DecompQuest is closed</h1><p class="sub">Start it again any time from the app icon.</p></div>'; clearInterval(timer); break;
-      default: if (wizardActions[a]) await wizardActions[a](el, e);
-        else if (DQ.actions[a]) await DQ.actions[a](el, e);
+      default: { const act = DQ.actions[a] || wizardActions[a]; if (act) await act(el, e); }
     }
   } catch (err) { W.err = err.message || 'An unexpected problem stopped this action. Nothing was changed. Reload the page and try again.'; render(); }
 });
