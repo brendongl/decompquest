@@ -20,6 +20,7 @@ type GitHub struct {
 	API, Raw, Progress string // set by NewGitHub; tests replace them
 	Token              string // optional, sent to API only
 	HTTP               *http.Client
+	Pause              time.Duration // before a second try
 }
 
 var (
@@ -33,7 +34,7 @@ type LimitError struct{ Until time.Time }
 func (e *LimitError) Error() string { return "GitHub's request limit is used up" }
 
 func NewGitHub(token string) *GitHub {
-	g := &GitHub{API: "https://api.github.com", Raw: "https://raw.githubusercontent.com", Progress: "https://decomp.dev", Token: token}
+	g := &GitHub{API: "https://api.github.com", Raw: "https://raw.githubusercontent.com", Progress: "https://decomp.dev", Token: token, Pause: 2 * time.Second}
 	g.HTTP = &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(next *http.Request, via []*http.Request) error {
 		// GitHub answers a renamed repository with a redirect on the same host.
 		if len(via) > 3 || next.URL.Host != via[0].URL.Host || next.URL.Scheme != via[0].URL.Scheme {
@@ -45,6 +46,20 @@ func NewGitHub(token string) *GitHub {
 }
 
 func (g *GitHub) get(u, accept string, max int64) ([]byte, error) {
+	b, err := g.once(u, accept, max)
+	var passing busyError
+	if errors.As(err, &passing) { // GitHub now and then needs a second request for a long file list
+		time.Sleep(g.Pause)
+		b, err = g.once(u, accept, max)
+	}
+	return b, err
+}
+
+type busyError int
+
+func (e busyError) Error() string { return fmt.Sprintf("GitHub answered %d", int(e)) }
+
+func (g *GitHub) once(u, accept string, max int64) ([]byte, error) {
 	req, err := http.NewRequest("GET", u, nil)
 	if err != nil {
 		return nil, err
@@ -76,6 +91,8 @@ func (g *GitHub) get(u, accept string, max int64) ([]byte, error) {
 			until = most
 		}
 		return nil, &LimitError{until}
+	case resp.StatusCode >= 500:
+		return nil, busyError(resp.StatusCode)
 	case resp.StatusCode != http.StatusOK:
 		return nil, fmt.Errorf("GitHub answered %d", resp.StatusCode)
 	}

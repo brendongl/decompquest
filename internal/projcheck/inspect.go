@@ -15,7 +15,8 @@ import (
 type Facts struct {
 	Repo         string   `json:"repo"`
 	RepoID       int64    `json:"repoId"`
-	Branch       string   `json:"branch"`
+	Branch       string   `json:"branch"`               // the default branch, where the team's file is
+	WorkBranch   string   `json:"workBranch,omitempty"` // where the team wants pull requests, when it is another one
 	Commit       string   `json:"commit"`
 	Fork         bool     `json:"fork,omitempty"`
 	Archived     bool     `json:"archived,omitempty"`
@@ -99,6 +100,21 @@ func (g *GitHub) Inspect(name, version string) (*Facts, error) {
 			if t.Version != "" {
 				version = t.Version
 			}
+		}
+	}
+	// The agreement always comes from the default branch. The code to work on may live on another one.
+	if f.Team != nil && f.Team.TargetBranch != "" && f.Team.TargetBranch != f.Branch {
+		sha, err := g.Head(f.Repo, f.Team.TargetBranch)
+		if errors.Is(err, ErrNotFound) {
+			f.TeamProblem, f.Team = "the branch named in \"targetBranch\" does not exist", nil
+		} else if err != nil {
+			return nil, err
+		} else {
+			f.WorkBranch, f.Commit = f.Team.TargetBranch, sha
+			if f.Files, err = g.Tree(f.Repo, sha); err != nil {
+				return nil, err
+			}
+			f.Look = f.Files.Check()
 		}
 	}
 
@@ -223,7 +239,7 @@ func (g *GitHub) ConfigProblem(f *Facts) (string, error) {
 	for _, file := range f.Files.Files {
 		low := strings.ToLower(file.Path)
 		if file.Type != "blob" || !strings.HasPrefix(file.Path, "config/"+f.Version+"/") ||
-			!(strings.HasSuffix(low, ".yml") || strings.HasSuffix(low, ".yaml") || strings.HasSuffix(low, ".json") || strings.HasSuffix(low, "splits.txt")) {
+			!(strings.HasSuffix(low, ".yml") || strings.HasSuffix(low, ".yaml") || strings.HasSuffix(low, "splits.txt")) {
 			continue
 		}
 		if n++; n > 150 || file.Size > 8<<20 {

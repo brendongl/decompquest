@@ -1,0 +1,176 @@
+package projcheck
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"time"
+
+	"github.com/sparecycles/sparecycles/internal/teamfile"
+)
+
+// The states of a submitted project. The words shown to people are in Verdict.Reason.
+const (
+	Waiting   = "waiting"  // the team's file is not there yet
+	Listed    = "listed"   // people can work on it
+	Checking  = "checking" // on the "Coming later" page; nothing from it runs on anybody's computer
+	NeedsLook = "look"     // something contradicts itself; not shown until it is fixed or a person decided
+	Refused   = "refused"
+	Gone      = "gone"
+)
+
+// Approval is what a project's build scripts were when they were let through.
+type Approval struct {
+	Commit  string `json:"commit"`
+	Scripts string `json:"scripts"` // Verdict.Scripts at that commit
+	How     string `json:"how"`     // "template", "review" or "catalogue" (worked in DecompQuest before it was submitted)
+}
+
+type Verdict struct {
+	State    string    `json:"state"`
+	Reason   string    `json:"reason,omitempty"`
+	Details  []string  `json:"details,omitempty"`
+	Agreed   bool      `json:"agreed"`             // the team's file is valid and says yes
+	Approval *Approval `json:"approval,omitempty"` // the exact commit people build; nil = nobody builds it
+	Held     bool      `json:"held,omitempty"`     // newer code exists whose build scripts are not approved
+	Scripts  string    `json:"scripts,omitempty"`  // what a reviewer approves
+}
+
+// Known is what we already decided about a project.
+type Known struct {
+	RepoID    int64
+	Approval  *Approval
+	Reviewed  string // Verdict.Scripts a person approved
+	Catalogue bool   // already worked in DecompQuest before this submission
+}
+
+// ScriptCheck is the answer of buildcheck.py.
+type ScriptCheck struct {
+	OK       bool     `json:"ok"`
+	Problems []string `json:"problems"`
+	Skeleton string   `json:"skeleton"`
+}
+
+// CheckConfigure runs our own checker on the text of configure.py. The project's file is never run.
+func CheckConfigure(ctx context.Context, python string, source []byte) (ScriptCheck, error) {
+	var out ScriptCheck
+	dir, err := os.MkdirTemp("", "buildcheck-")
+	if err != nil {
+		return out, err
+	}
+	defer os.RemoveAll(dir)
+	if err := errors.Join(os.WriteFile(filepath.Join(dir, "buildcheck.py"), BuildCheck, 0o600), os.WriteFile(filepath.Join(dir, "known.json"), knownJSON, 0o600)); err != nil {
+		return out, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, python, "-I", "-B", filepath.Join(dir, "buildcheck.py"))
+	cmd.Dir, cmd.Env, cmd.Stdin = dir, []string{"PATH=" + os.Getenv("PATH"), "SYSTEMROOT=" + os.Getenv("SYSTEMROOT")}, bytes.NewReader(source)
+	b, err := cmd.Output()
+	if err != nil || json.Unmarshal(b, &out) != nil || out.Skeleton == "" {
+		// A file that breaks the checker is a file that did not pass it.
+		sum := sha256.Sum256(source)
+		return ScriptCheck{Problems: []string{"configure.py could not be checked"}, Skeleton: hex.EncodeToString(sum[:])}, ctx.Err()
+	}
+	return out, nil
+}
+
+// ScriptsHash joins the file list's hash with the program part of configure.py.
+func ScriptsHash(look Look, check ScriptCheck) string {
+	sum := sha256.Sum256([]byte(look.Scripts + "\n" + check.Skeleton))
+	return hex.EncodeToString(sum[:])
+}
+
+func some(list []string) []string {
+	if len(list) > 5 {
+		return append(append([]string{}, list[:5]...), "and more")
+	}
+	return list
+}
+
+// Decide applies the rules in a fixed order. It reads nothing and asks nobody, so the same input always gives the
+// same answer. config is GitHub.ConfigProblem's answer.
+func Decide(f *Facts, check ScriptCheck, config string, old Known) Verdict {
+	v := Verdict{Scripts: ScriptsHash(f.Look, check)}
+	stop := func(state, reason string, details ...string) Verdict {
+		v.State, v.Reason, v.Details = state, reason, some(details)
+		return v
+	}
+	switch {
+	case old.RepoID != 0 && old.RepoID != f.RepoID:
+		return stop(NeedsLook, "Another repository now uses this name, so the earlier agreement no longer counts.")
+	case f.Archived:
+		return stop(Refused, "The repository is archived, so it cannot take pull requests.")
+	case f.TeamProblem != "":
+		return stop(Waiting, "We found "+teamfile.Name+", but "+f.TeamProblem+".")
+	case f.Team == nil:
+		return stop(Waiting, "Waiting for "+teamfile.Name+" on the "+f.Branch+" branch.")
+	case !f.Team.AcceptsAI:
+		return stop(Refused, "The project's own file says it does not take AI-assisted work.")
+	case len(f.Look.GameFiles) > 0:
+		return stop(Refused, "The repository seems to hold files from the original game. We cannot list it with those.", f.Look.GameFiles...)
+	case f.AIPolicy == "banned":
+		return stop(NeedsLook, "The project's own documents say no to AI work, but "+teamfile.Name+" says yes. Please make them agree.", f.AIEvidence)
+	case f.Fork:
+		return stop(NeedsLook, "This is a fork. A person has to check that it is a project of its own.")
+	}
+	v.Agreed = true
+	switch {
+	case f.Finished:
+		return stop(Checking, "Already fully rebuilt.")
+	case f.Console != "GameCube" && f.Console != "Wii":
+		if f.Console == "" {
+			return stop(Checking, "We could not tell which console this is for.")
+		}
+		return stop(Checking, "DecompQuest cannot build "+f.Console+" games yet.")
+	case f.Template != "dtk" || !isSHA(f.SHA1):
+		return stop(Checking, "It is not built with the usual GameCube and Wii tools, or the original file's checksum is missing.")
+	case f.Team.Claim == "issue":
+		return stop(Checking, "The team wants each file claimed in an issue first. DecompQuest cannot do that yet.")
+	case f.Team.ExtraCheck != "" || hasFile(f, "tools/gate.py"):
+		return stop(Checking, "The team asks for an extra check. DecompQuest never runs a command it was sent, so a person has to add it first.")
+	}
+	var why []string
+	for _, p := range f.Look.Changed {
+		why = append(why, p+" differs from the public template.")
+	}
+	why = append(why, f.Look.Strange...)
+	for _, p := range check.Problems {
+		why = append(why, "configure.py, "+p+".")
+	}
+	if config != "" {
+		why = append(why, config)
+	}
+	how := ""
+	switch {
+	case len(why) == 0 && check.OK:
+		how = "template"
+	case config != "": // neither a review nor an earlier approval covers this
+	case old.Reviewed != "" && old.Reviewed == v.Scripts:
+		how = "review"
+	case old.Approval != nil && old.Approval.Scripts == v.Scripts:
+		how = old.Approval.How
+	case old.Approval == nil && old.Catalogue:
+		how = "catalogue"
+	}
+	if how != "" {
+		v.Approval = &Approval{Commit: f.Commit, Scripts: v.Scripts, How: how}
+		return stop(Listed, "")
+	}
+	if old.Approval != nil {
+		v.Approval, v.Held = old.Approval, true
+		return stop(Listed, "The build scripts changed. People keep working from the last checked version until a person has looked at the new ones.", why...)
+	}
+	return stop(Checking, "Being checked. This project has build scripts of its own, and we look at those before anybody's computer runs them.", why...)
+}
+
+func hasFile(f *Facts, p string) bool {
+	_, ok := f.Files.find(p)
+	return ok
+}

@@ -153,6 +153,7 @@ func (t Tree) Check() Look {
 			l.Changed = append(l.Changed, need)
 		}
 	}
+	scripts = append(scripts, l.Strange...) // an approval covers the oddities that were there, not new ones
 	sort.Strings(scripts)
 	h := sha256.Sum256([]byte(strings.Join(scripts, "\n")))
 	l.Scripts = hex.EncodeToString(h[:])
