@@ -48,6 +48,8 @@ def main() -> None:
     # Settings the owner changed (engine, full_auto, scout, caps) survive a reinstall.
     config.update({key: value for key, value in previous.items() if key not in ("repo", "github_login", "state_dir")})
     codex = shutil.which("codex")
+    if not shutil.which("claude"):
+        config.setdefault("engine", "codex")
     config_path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
     config_path.chmod(0o600)
     service = f"""[Unit]

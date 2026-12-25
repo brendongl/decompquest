@@ -91,6 +91,12 @@ def _go_env(name: str) -> str:
     return subprocess.run([go, "env", name], text=True, stdout=subprocess.PIPE).stdout.strip()
 
 
+def _cli_package(real: Path) -> str:
+    """The CLI's npm scope folder, or just the program: never a parent of an unrelated install, which for
+    /usr/bin/codex would be the whole disk."""
+    return str(next((parent for parent in real.parents if parent.name == "@openai"), real))
+
+
 def run_codex(checkout: Path, prompt: str, schema: dict[str, object], *, editing: bool, timeout: int = 2400) -> dict:
     """Codex in its own sandbox: reads the checkout (and Go's toolchain), writes only when editing, no network."""
     codex = os.environ.get("SPARE_CYCLES_CODEX") or shutil.which("codex") or "codex"
@@ -100,7 +106,7 @@ def run_codex(checkout: Path, prompt: str, schema: dict[str, object], *, editing
         schema_path.write_text(json.dumps(schema), encoding="utf-8")
         cache = root / "gocache"
         cache.mkdir()
-        reads = {str(Path(codex).resolve().parents[2])}
+        reads = {_cli_package(Path(codex).resolve())}
         writes = {str(cache)} if editing else set()
         if editing:
             reads.update(path for path in (_go_env("GOROOT"), _go_env("GOMODCACHE")) if path)

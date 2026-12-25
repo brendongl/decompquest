@@ -278,6 +278,8 @@ class Controller:
                 "reviews": reviews,
             }, indent=2)
             repairs[str(number)] = int(repairs.get(str(number), 0)) + 1
+            # Stays pending until it is pushed or refused, so a timeout or empty quota does not strand the PR.
+            self.state.setdefault("pending_repairs", {})[str(number)] = {"sha": sha, "reviews": reviews}
             self.save()
             try:
                 result = agent.revise(checkout, context, trusted=trusted)
@@ -292,6 +294,8 @@ class Controller:
             ]
             decision = classify(file_metadata, trusted=trusted)
             if result.get("result") != "changed" or not names or not decision.autonomous:
+                self.state.setdefault("pending_repairs", {}).pop(str(number), None)
+                self.save()
                 self.labels(number, "human-review-required", "agent:blocked")
                 reasons = "; ".join(decision.reasons) if decision.reasons else str(result.get("summary", "blocked"))
                 self.comment_once(number, f"repair-blocked-{sha}", "The confined repair could not safely resolve this revision: " + reasons)
@@ -530,7 +534,9 @@ class Controller:
             found.update(date=today, count=0)
         if found["count"] >= int(self.config.get("max_scout_issues_per_day", 8)) or not self.agent_slots_available(1):
             return False
-        history = self.gh_json(["issue", "list", "--state", "all", "--limit", "80", "--json", "title,state"])
+        # Only the owner's titles: what the scout writes is then trusted, so outsiders must not be able to steer it.
+        history = self.gh_json(["issue", "list", "--state", "all", "--limit", "80", "--author", self.owner(),
+                                "--json", "title,state"])
         with tempfile.TemporaryDirectory(prefix="sparecycles-scout-") as temporary:
             checkout = Path(temporary) / "repo"
             self.run(["git", "clone", "--quiet", "--depth", "1", f"https://github.com/{self.repo}.git", str(checkout)])
@@ -576,7 +582,8 @@ class Controller:
                     if not labels.intersection({"agent:claimed", "agent:blocked", "agent:failed", "no-auto-merge", "question"}):
                         if self.implement_issue(issue):
                             handled += 1
-                elif not labels.intersection({"agent:claimed", "human-review-required", "agent:blocked"}):
+                elif not labels.intersection({"agent:claimed", "human-review-required", "agent:blocked",
+                                              "agent:failed", "no-auto-merge"}):
                     if "agent:ready" in labels and self.implement_issue(issue):
                         handled += 1
                     elif "agent:ready" not in labels and self.triage_issue(issue):
@@ -613,12 +620,12 @@ def main() -> int:
                 return 0
             agent.ENGINE.update(name=str(config.get("engine", "claude")), model=str(config.get("model", "")))
             controller = Controller(config, dry_run=args.dry_run)
-            attempts = json.loads(json.dumps(controller.state.get("attempts", {})))
+            counted = json.dumps({key: controller.state.get(key, {}) for key in ("attempts", "repairs")})
             try:
                 controller.once()
             except agent.UsageLimit:
                 # Out of usage says nothing about the item: do not count the attempt against it.
-                controller.state["attempts"] = attempts
+                controller.state.update(json.loads(counted))
                 controller.save()
                 controller.log("out_of_usage")
         return 0
