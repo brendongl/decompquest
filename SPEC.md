@@ -1,6 +1,104 @@
 # DecompQuest — Spec
 _Updated: 2026-11-30 · Status: public website live; Docker/Linux preview beta; hand-in and hosted relay disabled_
 
+## Launch update (v0.2): the release we advertise
+_Drafted 2026-12-25 · Status: draft, waiting for the owner's answers below_
+
+### What & why
+This is the release we post about. Two promises have to be true and visible before the first post:
+**(A) Easy.** Anyone who can install a game can install DecompQuest and get a verified piece of a real
+game, with no terminal and nothing installed by hand. **(B) Built by AI.** The app is written, reviewed
+and merged by AI agents, and anyone can check that on a public page.
+Windows is the launch platform because that is where gamers are. GameCube and Wii are the launch consoles
+because their tools run on Windows with no extra layer (35 projects in the catalogue, 30 unfinished).
+
+### Must do
+1. **Windows works, start to finish.** Done when: on a clean Windows 11 PC, one downloaded file opens the
+   app by double-click and adds a Start-menu shortcut, with no administrator prompt, terminal, WSL or
+   Docker. The app fetches every tool it needs itself (AI tool, build tools, compilers) and shows the size
+   and progress. A GameCube or Wii project builds and one piece is verified at 100%. This same run passes
+   automatically on a hosted Windows test machine for every release (test fixture, no retail game) and
+   once by hand on a real PC with a real game. Claude and ChatGPT sign-in both work on Windows, or the one
+   that does not is hidden there with an honest note.
+2. **No scary download.** Done when: the Windows file is code-signed, the website shows exactly what the
+   user will see on first open, and that is re-checked with a fresh download before each post.
+3. **Try it in one minute.** Done when: the first screen offers "Try the demo". With no AI sign-in, no
+   game file and no internet, a small original demo game has its pieces compiled and byte-checked for real
+   and turning green inside 60 seconds. The AI answers in the demo are recorded and labelled as recorded.
+   It ends with "Now do it for a real game".
+4. **Game-first setup.** New order: demo or "Find my games" → scan (offers Dolphin's game folders when
+   Dolphin is installed) → "You can help these N projects" → connect AI → one screen of recommended
+   limits (one click to accept, Advanced opens today's controls) → Start. Done when: first open to a
+   running shift takes at most 6 clicks and no typing with the defaults, on desktop and phone widths.
+   No game found: one screen says which games work, that it must be the user's own copy, links the
+   official Dolphin guide for copying a disc, and offers the demo.
+5. **Only show what works.** Done when: the main list holds only projects that run on this computer,
+   games found on this PC first. Everything else sits on a separate "Coming later" page. No greyed-out rows.
+6. **Work lands.** Done when: hand-in is on in the public release; GitHub sign-in is asked for only at the
+   first verified piece, and work is kept safely until then; each piece shows sent → accepted; and at
+   least one launch project has accepted DecompQuest work before the first post.
+7. **Never flood a project.** Done when: the app checks a project's open pull requests before starting a
+   piece and before sending, so two users do not do the same piece; each project has a ceiling on open
+   DecompQuest pull requests across all users (default 3), a batch size and a pause switch, all set by
+   that project's maintainer and obeyed by every install within an hour; when the ceiling is reached the
+   work waits on the user's PC and the app says why. The launch list holds only projects whose maintainer
+   has agreed to receive this work.
+8. **Game map and share card.** Done when: each game has a map where every square is a function, coloured
+   by state, the user's own pieces marked, updating live; one click saves a picture ("I rebuilt 12 pieces
+   of <game>") with no personal details, ready to post.
+9. **Built by AI, in public.** Done when all four are true:
+   - The maintainer works under its own bot account, so GitHub shows who did what. (Today all 28 merged
+     changes show the owner's account.)
+   - A "How this is built" page on the website is regenerated from GitHub automatically: changes written,
+     reviewed and merged by agents, changes a person had to approve, typical time from report to fix, and
+     a link to every review trail.
+   - Every feature in this update starts as a public issue and goes through the agent pipeline.
+   - "Report a problem" in the app shows exactly what will be sent, needs no GitHub account, and returns a
+     link to follow. One real report has gone report → agent fix → reviewed merge → signed update
+     installed on the Windows test machine.
+10. **Community counter.** Done when: with stats switched on (opt-in, counts only), the website shows live
+    totals of contributors, verified pieces and pieces accepted by projects, and the app shows the user's
+    own totals. Switched off, nothing is sent.
+11. **Launch kit and gate.** Done when: README and website describe this release truthfully (Windows and
+    Linux, GameCube and Wii); there is a 30 to 60 second recording of the demo and of a real match; a FAQ
+    covers legality, "is my game uploaded", cost and AI plan rules; a help Discord exists; and three
+    non-technical testers have each gone from download to first verified piece unaided, with every place
+    they got stuck fixed or filed. No post goes out before this item passes.
+
+### Must never
+- Send work to a project that has not agreed to receive it, or past its ceiling or pause.
+- Link to, search for or download game files. Game files never leave the user's PC (unchanged).
+- Publish an autonomy number the public GitHub record does not show, or hide what a person approved.
+- Include game data, file paths, user names, logins or chats in a problem report, or send one without the
+  user pressing Send.
+- Present recorded demo answers as live AI.
+- Need administrator rights, WSL, Docker or a terminal on the Windows launch path.
+
+### Out of scope (for this update)
+- macOS (needs paid Apple approval and extra tool layers). `.deb`/`.rpm` packages.
+- New consoles and new decompdecomp-engine projects. Champions of Norrath (PS2) stays Linux-only.
+- Matching easy pieces with no AI at all (decompdecomp's autopilot and permuter idea): next update.
+- Hosted phone link; hand-in for people with no GitHub account.
+
+### Assumptions
+- The single file stays. On first run it installs itself into the user's profile (shortcut, updater).
+- Hosted Windows tests use GitHub's free test machines for public repositories. No VM is needed.
+- The counter and the problem-report inbox are one small public service kept in this repository.
+- Releases, signing, credentials and policy stay owner-only, and the public page says so.
+- The demo uses a small free compiler shipped inside the app.
+
+### Open questions
+- [NEEDS ANSWER] **Where work lands when a project is slow.** The Norrath hand-in (84 functions) is
+  unreviewed and that project was last active on 3 November; most of the 35 are personal AI forks.
+  (A) Only projects whose maintainer confirms. (B) Also run DecompQuest community forks for 2 or 3 launch
+  games, where our bot re-checks each piece against its own game copy and merges in minutes.
+- [NEEDS ANSWER] **Windows signing.** Microsoft's low-cost signing is not open to individuals outside the
+  USA and Canada. Apply for free open-source signing first; buy a certificate if refused; unsigned with a
+  "what you will see" guide as the last resort.
+- [NEEDS ANSWER] **Public home.** A domain name, where the small service runs, and a help Discord.
+- [NEEDS ANSWER] **AI plan rules.** Confirm Claude and ChatGPT plan terms allow an app to drive their
+  official tool unattended, and word the posts to match.
+
 ## What & why
 Formerly Spare Cycles. The owner approved the DecompQuest name and DQ Match concept 3 on
 2026-12-02. Roll out the visible name and artwork to GitHub, website, PWA, native downloads
@@ -205,6 +303,9 @@ code now have local tests; production signing/publication and Windows runtime ev
   from a different computer are a separate workflow, not silently treated as server paths.
 
 ## Changelog
+- 2026-12-25: drafted the launch update (v0.2): Windows-first GameCube/Wii path, one-minute demo, game-first
+  setup, enabled hand-in with per-project ceilings, game map, public built-by-AI record and the launch gate.
+  Compared against decompdecomp; its engine stays a separate, Linux-only project type for now.
 - 2026-12-02: approved folder/archive/update scope. Add a saved 12/24-hour clock preference, newest-code-push
   catalogue ranking with unknown dates explicit, and measured ETAs where progress supports an estimate (otherwise
   state that the estimate is unavailable). Add optional Discord game presence to the future roadmap only.
