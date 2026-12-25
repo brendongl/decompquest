@@ -29,7 +29,7 @@ const (
 	keepLook        = time.Hour
 	keepBadLook     = 10 * time.Minute
 	keepWaiting     = 30 * 24 * time.Hour // a submission whose file never comes
-	followEvery     = 10 * time.Minute
+	projectsEvery   = 10 * time.Minute
 	followPerRound  = 200
 	answerWithin    = 9 * time.Second // the page asks again if a look takes longer
 	maxRememberLook = 500
@@ -373,7 +373,7 @@ func (s *service) findFile(key string) {
 
 // followProjects looks for new team files and reads our own published decisions.
 func (s *service) followProjects(ctx context.Context) {
-	tick := time.NewTicker(followEvery)
+	tick := time.NewTicker(projectsEvery)
 	defer tick.Stop()
 	for {
 		s.followOnce(ctx)
