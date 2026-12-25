@@ -510,12 +510,15 @@ func prWatcher() {
 		time.Sleep(policyRetry)
 		if time.Since(last) >= 30*time.Minute {
 			last = time.Now()
-			refreshPRs()
+			if refreshPRs() {
+				sendStats()
+			}
 		}
 	}
 }
 
-func refreshPRs() {
+// refreshPRs reports whether any piece was accepted or closed.
+func refreshPRs() (changed bool) {
 	prMu.Lock()
 	defer prMu.Unlock()
 	stMu.Lock()
@@ -572,7 +575,7 @@ func refreshPRs() {
 			}
 		})
 		markRecheck(p.ID)
-		go sendStats()
+		changed = true
 	}
 	// Some teams close the pull request first and add the work themselves later.
 	for url, pieces := range closed {
@@ -592,9 +595,10 @@ func refreshPRs() {
 					pc.Status, pc.Note, pc.Updated = "accepted", "The team closed the pull request and added your work themselves", time.Now()
 				}
 			})
-			go sendStats()
+			changed = true
 		}
 	}
+	return changed
 }
 
 func landedPieces(gh *ghpr.Client, p Project, repo string, number int, pieces []*Piece) (map[*Piece]bool, error) {

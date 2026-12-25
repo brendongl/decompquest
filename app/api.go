@@ -534,7 +534,7 @@ func buildState(r *http.Request) map[string]any {
 		if p.Status == "accepted" {
 			accepted++
 		}
-		if p.Status == "sent" || p.Status == "ready" {
+		if p.Status == "sent" { // shown as "waiting for review"; finished work still here has its own line
 			waiting++
 		}
 	}

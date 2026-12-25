@@ -33,7 +33,7 @@
     if (!h.configured) return `<p>GitHub sign-in is not set up in this version yet. Your work is safe on this computer and can be sent after an update.</p>${keep(p, 'OK, keep it here')}`;
     if (flow.status === 'waiting') return `<p>Open GitHub, type this code and confirm. This page continues by itself.</p>
       <div class="handin-code"><b class="mono">${esc(flow.userCode)}</b><button class="btn ghost sm" data-act="copy" data-v="${esc(flow.userCode)}">Copy code</button></div>
-      <div class="handin-row"><a class="btn sm" href="https://github.com/login/device" target="_blank" rel="noopener">Open GitHub</a>${keepButton(p, 'Not now')}</div>`;
+      <div class="handin-row"><a class="btn" style="text-decoration:none" href="https://github.com/login/device" target="_blank" rel="noopener">Open GitHub</a>${keepButton(p, 'Not now')}</div>`;
     const failed = flow.status === 'error' ? `<p class="err" role="alert">The sign-in ${flow.error === 'expired_token' ? 'code ran out of time' : 'was not confirmed on GitHub'}. Nothing was sent. You can try again.</p>` : '';
     return `${failed}<div class="handin-row"><button class="btn" data-act="handin-signin" ${busy ? 'disabled' : ''}>Sign in with GitHub</button>${keepButton(p, 'Keep it here for now')}</div>
       <small>Free account, no password typed here. You see where it goes before anything is sent.</small>`;
@@ -46,11 +46,11 @@
     const p = focus(), h = H();
     if (!p) return '';
     const err = problem ? `<p class="err" role="alert">${esc(problem)}</p>` : '';
-    if (p.code === 'consent') return shell(title(p, false), `<p>It matches the original game exactly. The ${esc(p.game)} team has not agreed to receive DecompQuest work yet, so it stays on this computer and nothing is sent. If they say yes, you will be asked here first.</p>
+    if (p.code === 'consent') return shell(title(p, false), `<p>It matches the original game exactly. The team rebuilding ${esc(p.game)} has not agreed to receive DecompQuest work yet, so it stays on this computer and nothing is sent. If they say yes, you will be asked here first.</p>
       <div class="handin-row"><button class="btn ghost" data-act="handin-seen" data-id="${esc(p.id)}">Got it</button></div>`);
     if (p.code === 'signin') return shell('Sign in again to send your work', `<p>${pieces(p.ready)} for ${esc(p.game)} ${p.ready === 1 ? 'is' : 'are'} waiting. Your GitHub sign-in has ended.</p>${S.canConfigure ? signIn(p) : elsewhere()}${err}`);
     if (p.code !== 'ask' && p.code !== 'kept') return '';
-    const intro = `<p>The ${esc(p.game)} team takes finished pieces on GitHub. Yours goes in under your own GitHub name, so the credit is yours.</p>`;
+    const intro = `<p>The team rebuilding ${esc(p.game)} takes finished pieces on GitHub. Yours goes in under your own GitHub name, so the credit is yours.</p>`;
     if (!S.canConfigure) return shell(title(p, true), intro + elsewhere());
     if (!h.signedIn) return shell(title(p, true), intro + signIn(p) + err);
     const rules = (p.rules || []).length ? `<div><dt>The team asks</dt><dd>${p.rules.map(esc).join('<br>')}</dd></div>` : '';

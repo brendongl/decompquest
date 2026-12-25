@@ -74,7 +74,7 @@ func approveHandIn(id, repo, user string) error {
 		return errors.New("This version of DecompQuest keeps all work on this computer. Nothing was sent.")
 	}
 	if !policyFor(p).agreed() {
-		return fmt.Errorf("The %s team has not agreed to receive DecompQuest work yet, so it stays on this computer.", p.Game)
+		return fmt.Errorf("The team rebuilding %s has not agreed to receive DecompQuest work yet, so it stays on this computer.", p.Game)
 	}
 	c := getConfig()
 	if c.GitHubToken == "" || c.GitHubUser == "" {

@@ -124,7 +124,7 @@ a.btn{text-decoration:none}
 #workDir{text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
 
 /* ---------- hand-in (handin.js) ---------- */
-.handin{border-left:4px solid var(--acc2);display:grid;gap:12px}
+.handin{border-color:#7cf2c466;display:grid;gap:12px}
 .d>.handin{margin:24px 40px 0;padding:22px 24px}
 .handin p,.handin dd{font-size:14px;line-height:1.55;max-width:68ch}.handin p{color:var(--mute)}.handin p.err{color:var(--pink);margin:0}
 .handin dl{display:grid;gap:8px}.handin dl>div{display:flex;gap:14px}.handin dt{flex:0 0 92px;font-size:13px;line-height:1.7;color:var(--mute)}.handin dd{min-width:0}
