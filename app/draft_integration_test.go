@@ -48,7 +48,12 @@ func TestDraftAttemptIndependentVerification(t *testing.T) {
 	}
 	write(venvBin("ninja"), "#!"+python+"\n# Synthetic build already produced by configure.py.\n")
 	write(filepath.Join(toolsDir(), "bin", "claude"), "#!"+python+"\n"+`
-import os, pathlib, json
+import os, pathlib, json, sys
+if sys.stdin.read() != "": sys.exit("expected EOF")
+if sys.argv[1:] == ["--help"]:
+    print("--safe-mode  isolate this session")
+    sys.exit(0)
+if "--safe-mode" not in sys.argv: sys.exit("missing isolation flag")
 source = pathlib.Path("src/test.c")
 with open(os.environ["DQ_DRAFT_OBSERVED"], "a") as f: f.write(source.read_text().strip()+"\n")
 mode = os.environ["DQ_DRAFT_MODE"]

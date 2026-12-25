@@ -33,6 +33,31 @@ type ProviderStatus struct {
 	Note      string `json:"note,omitempty"`
 }
 
+const aiSessionTimeout = 40 * time.Minute
+
+// Status and help commands run outside a shift. Like work sessions they get
+// EOF on stdin (exec.Cmd's nil default), and cancellation stops the whole tree.
+func providerProbe(ctx context.Context, combined bool, bin string, args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	cmd := treeCmd(ctx, bin, args...)
+	var out strings.Builder
+	cmd.Stdout = &out
+	if combined {
+		cmd.Stderr = &out
+	}
+	if err := cmd.Start(); err != nil {
+		return "", err
+	}
+	afterStart(cmd)
+	err := cmd.Wait()
+	afterWait(cmd)
+	if ctx.Err() != nil {
+		return "", ctx.Err()
+	}
+	return out.String(), err
+}
+
 // ---------------- Claude Code ----------------
 
 func claudeBin() string { return findTool("claude") }
@@ -42,7 +67,7 @@ func claudeStatus() ProviderStatus {
 	if b == "" {
 		return ProviderStatus{}
 	}
-	out, err := newCmd(b, "auth", "status", "--json").Output()
+	out, err := providerProbe(context.Background(), false, b, "auth", "status", "--json")
 	st := ProviderStatus{Installed: true}
 	if err != nil && len(out) == 0 {
 		return st
@@ -52,7 +77,7 @@ func claudeStatus() ProviderStatus {
 		AuthMethod string `json:"authMethod"`
 		Email      string `json:"email"`
 	}
-	_ = json.Unmarshal(out, &s)
+	_ = json.Unmarshal([]byte(out), &s)
 	st.LoggedIn = s.LoggedIn
 	st.Account = s.Email
 	return st
@@ -61,16 +86,17 @@ func claudeStatus() ProviderStatus {
 func installClaude() error {
 	key := "claude"
 	setInstall(key, "Running Anthropic's official installer", nil, false)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
 	var c *exec.Cmd
 	if runtime.GOOS == "windows" {
-		c = newCmd("powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", "irm https://claude.ai/install.ps1 | iex")
+		c = treeCmd(ctx, "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", "irm https://claude.ai/install.ps1 | iex")
 	} else {
-		c = newCmd("bash", "-c", "curl -fsSL https://claude.ai/install.sh | bash")
+		c = treeCmd(ctx, "bash", "-c", "curl -fsSL https://claude.ai/install.sh | bash")
 	}
-	prepareCmdOS(c)
-	out, err := c.CombinedOutput()
+	out, err := runCaptured(c)
 	if err != nil {
-		setInstall(key, "Installer failed", fmt.Errorf("%v: %s", err, tail(string(out), 300)), false)
+		setInstall(key, "Installer failed", fmt.Errorf("%v: %s", err, tail(out, 300)), false)
 		return err
 	}
 	setInstall(key, "Installed", nil, true)
@@ -78,18 +104,23 @@ func installClaude() error {
 }
 
 var (
-	claudeIsolationOnce  sync.Once
+	claudeIsolationMu    sync.Mutex
 	claudeIsolationFlags []string
 )
 
 // claudeIsolation keeps the contributor's own instructions, hooks, plugins, settings and connected
 // services out of work sessions, and stops a downloaded project from granting itself permissions.
-func claudeIsolation() []string {
-	claudeIsolationOnce.Do(func() {
-		out, _ := exec.Command(claudeBin(), "--help").Output()
-		claudeIsolationFlags = isolationFlags(string(out))
-	})
-	return claudeIsolationFlags
+func claudeIsolation(ctx context.Context) ([]string, error) {
+	claudeIsolationMu.Lock()
+	defer claudeIsolationMu.Unlock()
+	if claudeIsolationFlags == nil {
+		out, err := providerProbe(ctx, false, claudeBin(), "--help")
+		if err != nil {
+			return nil, err // Never start with reduced isolation after a failed probe.
+		}
+		claudeIsolationFlags = isolationFlags(out)
+	}
+	return claudeIsolationFlags, nil
 }
 
 func isolationFlags(help string) []string {
@@ -105,6 +136,8 @@ func isolationFlags(help string) []string {
 
 // Claude's stream-json output includes rate_limit_event lines with the weekly utilization.
 func runClaude(ctx context.Context, dir, prompt, check, model string, onLine func(string)) RunResult {
+	ctx, cancel := context.WithTimeout(ctx, aiSessionTimeout)
+	defer cancel()
 	r := RunResult{WeeklyPct: -1}
 	// The agent may read and edit, and run exactly one command: the app's check script (outside the
 	// project folder, so it can't be changed). No general shell, no python -c, no network tools.
@@ -118,7 +151,12 @@ func runClaude(ctx context.Context, dir, prompt, check, model string, onLine fun
 	args := []string{"-p", prompt, "--output-format", "stream-json", "--verbose",
 		"--permission-mode", "acceptEdits", "--allowedTools", allowed,
 		"--disallowedTools", "WebFetch,WebSearch,Task"}
-	args = append(args, claudeIsolation()...)
+	flags, err := claudeIsolation(ctx)
+	if err != nil {
+		r.Err = err
+		return r
+	}
+	args = append(args, flags...)
 	if model != "" {
 		args = append(args, "--model", model)
 	}
@@ -158,6 +196,9 @@ func runClaude(ctx context.Context, dir, prompt, check, model string, onLine fun
 			}
 		}
 	})
+	if ctx.Err() != nil {
+		r.Err = ctx.Err()
+	}
 	return r
 }
 
@@ -172,8 +213,8 @@ func codexStatus() ProviderStatus {
 	if b == "" {
 		return ProviderStatus{}
 	}
-	out, _ := newCmd(b, "login", "status").CombinedOutput()
-	s := strings.TrimSpace(string(out))
+	out, _ := providerProbe(context.Background(), true, b, "login", "status")
+	s := strings.TrimSpace(out)
 	return ProviderStatus{Installed: true, LoggedIn: strings.Contains(strings.ToLower(s), "logged in")}
 }
 
@@ -236,6 +277,8 @@ func cliPackage(real string) string {
 }
 
 func streamCodex(ctx context.Context, dir string, args []string, onLine func(string)) RunResult {
+	ctx, cancel := context.WithTimeout(ctx, aiSessionTimeout)
+	defer cancel()
 	r := RunResult{WeeklyPct: -1}
 	started := time.Now()
 	cmd := limitedCmd(ctx, dir, nil, codexBin(), args...)
@@ -256,6 +299,9 @@ func streamCodex(ctx context.Context, dir string, args []string, onLine func(str
 			}
 		}
 	})
+	if ctx.Err() != nil {
+		r.Err = ctx.Err()
+	}
 	if r.WeeklyPct < 0 {
 		readCodexRollout(dir, &r, started)
 	}
@@ -519,12 +565,18 @@ var (
 )
 
 func startLogin(provider string) error {
+	return startLoginWithTimeout(provider, 10*time.Minute)
+}
+
+func startLoginWithTimeout(provider string, timeout time.Duration) error {
 	if !beginUpdateActivity() {
 		return fmt.Errorf("wait for the app update to finish before signing in")
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	started := false
 	defer func() {
 		if !started {
+			cancel()
 			endUpdateActivity()
 		}
 	}()
@@ -534,17 +586,22 @@ func startLogin(provider string) error {
 		killTree(login.cmd)
 	}
 	var cmd *exec.Cmd
+	var in io.WriteCloser
 	switch provider {
 	case "claude":
-		cmd = newCmd(claudeBin(), "auth", "login", "--claudeai")
+		cmd = treeCmd(ctx, claudeBin(), "auth", "login", "--claudeai")
+		// Only Claude may need a one-time code pasted from the browser.
+		var err error
+		in, err = cmd.StdinPipe()
+		if err != nil {
+			return err
+		}
 	case "codex":
-		cmd = newCmd(codexBin(), "login")
+		cmd = treeCmd(ctx, codexBin(), "login")
 	default:
 		return fmt.Errorf("unknown provider")
 	}
 	cmd.Env = append(os.Environ(), toolEnv()...)
-	prepareCmdOS(cmd)
-	in, _ := cmd.StdinPipe()
 	pr, pw := io.Pipe()
 	cmd.Stdout, cmd.Stderr = pw, pw
 	s := &LoginSession{Provider: provider, Running: true, stdin: in, cmd: cmd}
@@ -556,6 +613,7 @@ func startLogin(provider string) error {
 		pw.Close()
 		return err
 	}
+	afterStart(cmd)
 	started = true
 	login = s
 	go func() {
@@ -583,12 +641,18 @@ func startLogin(provider string) error {
 	}()
 	go func() {
 		defer endUpdateActivity()
+		defer cancel()
 		err := cmd.Wait()
+		afterWait(cmd)
 		pw.Close()
 		loginMu.Lock()
+		s.stdin = nil // Wait closes any unused code pipe.
 		s.Running = false
 		s.Done = err == nil
-		if err != nil {
+		if ctx.Err() == context.DeadlineExceeded {
+			s.Done = false
+			s.Error = "Sign-in took too long and was stopped. No shift was started. Press Sign in and complete the steps in your browser."
+		} else if err != nil {
 			s.Error = "Sign-in stopped before it finished. Check the internet connection, then press Sign in and complete every step in the browser. More detail: " + tail(err.Error(), 180)
 		}
 		loginMu.Unlock()
@@ -598,10 +662,15 @@ func startLogin(provider string) error {
 
 func loginSendCode(code string) {
 	loginMu.Lock()
-	defer loginMu.Unlock()
-	if login != nil && login.stdin != nil {
-		io.WriteString(login.stdin, strings.TrimSpace(code)+"\n")
+	if login == nil || login.stdin == nil {
+		loginMu.Unlock()
+		return
 	}
+	in := login.stdin
+	login.stdin = nil
+	loginMu.Unlock()
+	defer in.Close()
+	io.WriteString(in, strings.TrimSpace(code)+"\n")
 }
 
 func loginState() *LoginSession {

@@ -56,16 +56,21 @@ func limitedCmd(ctx context.Context, dir string, env []string, name string, args
 			full = append(full, fmt.Sprintf("--property=MemoryMax=%d", l.RAMBytes))
 		}
 		full = append(full, name)
-		cmd = exec.CommandContext(ctx, "systemd-run", append(full, args...)...)
+		cmd = treeCmd(ctx, "systemd-run", append(full, args...)...)
 	} else if runtime.GOOS != "windows" {
 		// macOS, and Linux without a systemd user session (Docker, WSL): lower priority + fewer jobs
-		cmd = exec.CommandContext(ctx, "nice", append([]string{"-n", "15", name}, args...)...)
+		cmd = treeCmd(ctx, "nice", append([]string{"-n", "15", name}, args...)...)
 	} else {
-		cmd = exec.CommandContext(ctx, name, args...)
+		cmd = treeCmd(ctx, name, args...)
 	}
 	cmd.Dir = dir
 	cmd.Env = append(append(os.Environ(), toolEnv()...), env...)
 	cmd.Env = append(cmd.Env, fmt.Sprintf("SPARECYCLES_JOBS=%d", l.Cores))
+	return cmd
+}
+
+func treeCmd(ctx context.Context, name string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, name, args...)
 	// Pausing must stop the whole tree (ninja, compilers, the agent's tools), not just the top process.
 	cmd.Cancel = func() error { killTree(cmd); return nil }
 	cmd.WaitDelay = 10 * time.Second

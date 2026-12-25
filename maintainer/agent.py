@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import signal
 import subprocess
 import tempfile
 from pathlib import Path
@@ -97,7 +98,29 @@ def _cli_package(real: Path) -> str:
     return str(next((parent for parent in real.parents if parent.name == "@openai"), real))
 
 
-def run_codex(checkout: Path, prompt: str, schema: dict[str, object], *, editing: bool, timeout: int = 2400) -> dict:
+def _run_cli(command: list[str], checkout: Path, timeout: int, prompt: str | None = None) -> subprocess.CompletedProcess:
+    # Only Codex reads a prompt from stdin. communicate closes that pipe after writing it.
+    with subprocess.Popen(
+        command, cwd=checkout, env=_safe_env(), text=True, start_new_session=True,
+        stdin=subprocess.PIPE if prompt is not None else subprocess.DEVNULL,
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    ) as process:
+        try:
+            stdout, stderr = process.communicate(input=prompt, timeout=timeout)
+        except BaseException as error:
+            # The CLI's helpers can still be running and holding the output pipes open.
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            # Popen's context manager closes the pipes and reaps the child. Omit the prompt from logs.
+            if isinstance(error, subprocess.TimeoutExpired):
+                raise AgentError(f"confined agent timed out after {timeout} seconds") from None
+            raise
+        return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
+
+
+def run_codex(checkout: Path, prompt: str, schema: dict[str, object], *, editing: bool, timeout: int | None = None) -> dict:
     """Codex in its own sandbox: reads the checkout (and Go's toolchain), writes only when editing, no network."""
     codex = os.environ.get("SPARE_CYCLES_CODEX") or shutil.which("codex") or "codex"
     with tempfile.TemporaryDirectory(prefix="sparecycles-codex-") as temporary:
@@ -124,10 +147,7 @@ def run_codex(checkout: Path, prompt: str, schema: dict[str, object], *, editing
         ]
         if ENGINE["model"]:
             command += ["--model", ENGINE["model"]]
-        completed = subprocess.run(
-            [*command, "-"], input=prompt, cwd=checkout, env=_safe_env(), text=True,
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout,
-        )
+        completed = _run_cli([*command, "-"], checkout, 2400 if timeout is None else timeout, prompt)
         if completed.returncode != 0:
             detail = (completed.stderr + completed.stdout).strip()[-1000:]
             if "usage limit" in detail.lower():
@@ -147,9 +167,9 @@ def _safe_env() -> dict[str, str]:
     return {key: value for key, value in os.environ.items() if not any(marker in key.upper() for marker in blocked)}
 
 
-def run_agent(checkout: Path, prompt: str, schema: dict[str, object], *, editing: bool, timeout: int = 1200) -> dict:
+def run_agent(checkout: Path, prompt: str, schema: dict[str, object], *, editing: bool, timeout: int | None = None) -> dict:
     if ENGINE["name"] == "codex":
-        return run_codex(checkout, prompt, schema, editing=editing)
+        return run_codex(checkout, prompt, schema, editing=editing, timeout=timeout)
     tools = "Read,Edit,Write,Glob,Grep" if editing else "Read,Glob,Grep"
     mode = "acceptEdits" if editing else "plan"
     command = [
@@ -157,15 +177,7 @@ def run_agent(checkout: Path, prompt: str, schema: dict[str, object], *, editing
         "--no-session-persistence", "--permission-mode", mode, "--permission-prompts", "none",
         "--allowedTools", tools, "--output-format", "json", "--json-schema", json.dumps(schema), prompt,
     ]
-    completed = subprocess.run(
-        command,
-        cwd=checkout,
-        env=_safe_env(),
-        text=True,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        timeout=timeout,
-    )
+    completed = _run_cli(command, checkout, 1200 if timeout is None else timeout)
     if completed.returncode != 0:
         detail = completed.stderr.strip()[-1000:]
         raise AgentError(f"confined agent exited {completed.returncode}: {detail}")
