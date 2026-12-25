@@ -9,7 +9,9 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -91,6 +93,8 @@ func handInGate(p Project) *waitError {
 			why = "Waiting: this team has paused DecompQuest work (" + strings.TrimRight(rules.PauseReason, ".") + ")."
 		}
 		return &waitError{Code: "paused", Text: why}
+	case rules.ClaimIssue:
+		return &waitError{Code: "rules", Text: "This game's team wants each file claimed on GitHub first. This version cannot do that yet, so your work stays safe on this computer."}
 	case choice.saidYes(p, c.GitHubUser) && c.GitHubToken != "":
 		return nil
 	case choice.saidYes(p, c.GitHubUser):
@@ -179,7 +183,12 @@ func handIn(p Project, ready []*Piece) error {
 	if err != nil {
 		return err
 	}
-	sub.Branch = handInBranch + branchSafe(user) + "-" + randCode(8)
+	sub.Branch = branchName(rules, user, sending)
+	for _, pc := range ready { // from a try that got no clear answer and, as we now know, no pull request
+		if pc.Branch != "" && !slices.Contains(sub.Drop, pc.Branch) {
+			sub.Drop = append(sub.Drop, pc.Branch)
+		}
+	}
 	sub.Body += "\n\n" + handInMarker
 	sub.User, sub.Refresh = user, false
 	sub.BeforeOpen = func() error { // making the branch took a while: look once more
@@ -196,15 +205,18 @@ func handIn(p Project, ready []*Piece) error {
 		if w := roomFor(now, policyFor(p), user); w != nil {
 			return w
 		}
-		taken := now.claims(nil)
+		taken := now.covered(user)
 		for rel := range sub.Files {
-			if taken[rel] != "" {
-				return &waitError{Code: "claimed", Text: "Waiting: somebody else just sent the same file.", Retry: 10 * time.Minute}
+			if why := taken(rel); why != "" {
+				return &waitError{Code: "claimed", Text: why, Retry: 10 * time.Minute}
 			}
 		}
 		return nil
 	}
 	withState(func() { // if the app stops right after GitHub said yes, the branch name finds the pull request again
+		for _, pc := range ready {
+			pc.Branch = ""
+		}
 		for _, pc := range sending {
 			pc.Branch = sub.Branch
 		}
@@ -217,6 +229,16 @@ func handIn(p Project, ready []*Piece) error {
 		}
 		if code := ghpr.StatusCode(err); code == 401 {
 			return checkProblem(err)
+		}
+		var no *ghpr.RefusedError
+		if errors.As(err, &no) {
+			logf("%s: GitHub refused the pull request: %v", p.ID, err)
+			withState(func() {
+				for _, pc := range sending {
+					pc.Branch = "" // removed already
+				}
+			})
+			return &waitError{Code: "refused", Text: "Waiting: GitHub did not accept the pull request. Your work is safe here and is tried again tomorrow.", Retry: 24 * time.Hour}
 		}
 		var limit *ghpr.RateLimitError
 		if errors.As(err, &limit) {
@@ -268,7 +290,7 @@ func adoptOwnPull(p Project, w openWork, ready []*Piece, user string) bool {
 // buildSubmission chooses the next batch, oldest first, and prepares its files.
 func buildSubmission(p Project, work openWork, ready []*Piece, rules launchEntry) (ghpr.Submission, []*Piece, error) {
 	var none ghpr.Submission
-	taken := work.claims(nil)
+	taken := work.covered(getConfig().GitHubUser)
 	gather := func(chosen []*Piece) *waitError {
 		oldest := time.Now()
 		for _, pc := range chosen {
@@ -281,19 +303,20 @@ func buildSubmission(p Project, work openWork, ready []*Piece, rules launchEntry
 		}
 		return nil
 	}
-	claimed := &waitError{Code: "claimed", Text: "Waiting: somebody else's open pull request covers the same file.", Retry: 10 * time.Minute}
+	claimed := &waitError{Code: "claimed", Retry: 10 * time.Minute}
 	if isDD(p) {
 		blocked := map[string]string{}
 		var chosen []*Piece
 		for _, pc := range ready {
-			if taken[pc.Source] != "" {
-				blocked[pc.ID] = claimed.Text
+			if why := taken(pc.Source); why != "" {
+				blocked[pc.ID] = why
 			} else if len(chosen) < rules.Batch {
 				chosen = append(chosen, pc)
 			}
 		}
 		setPieceWait(p.ID, blocked)
 		if len(chosen) == 0 {
+			claimed.Text = blocked[ready[0].ID]
 			return none, nil, claimed
 		}
 		if w := gather(chosen); w != nil {
@@ -320,7 +343,7 @@ func buildSubmission(p Project, work openWork, ready []*Piece, rules launchEntry
 		byID[pc.ID] = pc
 	}
 	base := readManifest(p.ID)
-	next := pickBatch(queue, byID, base, taken, rules.Batch)
+	next := pickBatch(p, queue, byID, base, taken, rules.Batch)
 	setPieceWait(p.ID, next.Blocked)
 	if next.Stale && !pinned {
 		markRecheck(p.ID)
@@ -330,6 +353,10 @@ func buildSubmission(p Project, work openWork, ready []*Piece, rules launchEntry
 		return none, nil, outdated
 	}
 	if len(next.Pieces) == 0 {
+		claimed.Text = next.Why
+		if next.Held {
+			claimed.Code = "held"
+		}
 		return none, nil, claimed
 	}
 	if w := gather(next.Pieces); w != nil {
@@ -439,7 +466,7 @@ func unsettled(id string) map[string][]*Piece {
 	stMu.Lock()
 	defer stMu.Unlock()
 	for _, pc := range st.Pieces {
-		if pc.Project == id && pc.Status == "sent" && !pc.Settled && strings.HasPrefix(pc.Branch, handInBranch) {
+		if pc.Project == id && pc.Status == "sent" && !pc.Settled && pc.Branch != "" {
 			out[pc.PRURL] = append(out[pc.PRURL], pc)
 		}
 	}
@@ -476,17 +503,20 @@ func settle(p Project) error {
 			if err := gh.ClosePull(p.Repo, number); err != nil {
 				return err
 			}
+			left := pieces[0].Branch // removed on the next try if it cannot be now
 			for _, pull := range work.Pulls {
 				if pull.Number == number && pull.Head.Repo != nil {
 					if err := gh.DeleteBranch(pull.Head.Repo.FullName, pull.Head.Ref); err != nil {
 						logf("%s: branch could not be removed: %v", p.ID, err)
+					} else {
+						left = ""
 					}
 				}
 			}
 			logf("%s: closed our pull request %d: %s", p.ID, number, why)
 			withState(func() {
 				for _, pc := range pieces {
-					pc.Status, pc.PRURL, pc.Branch, pc.Blob = "ready", "", "", ""
+					pc.Status, pc.PRURL, pc.Branch, pc.Blob = "ready", "", left, ""
 					pc.Note = why + " Yours waits here and is sent later."
 				}
 			})
@@ -722,6 +752,24 @@ func deviceState() DeviceFlow {
 	defer devMu.Unlock()
 	return dev
 }
+
+// branchName is new for every pull request. A team can ask for its own first part; then a pull request
+// about one file is named after it. The marker in the description identifies ours either way.
+func branchName(rules launchEntry, user string, pieces []*Piece) string {
+	if rules.BranchPrefix == "" {
+		return handInBranch + branchSafe(user) + "-" + randCode(8)
+	}
+	file := pieces[0].Source
+	for _, pc := range pieces {
+		if pc.Source != file {
+			return rules.BranchPrefix + "decompquest-" + branchSafe(user) + "-" + randCode(8)
+		}
+	}
+	file = strings.ReplaceAll(strings.TrimSuffix(strings.TrimPrefix(file, "src/"), path.Ext(file)), "/", "__")
+	return rules.BranchPrefix + strings.Trim(unitBad.ReplaceAllString(file, "-"), "-") + "-" + randCode(6)
+}
+
+var unitBad = regexp.MustCompile(`[^A-Za-z0-9_-]+`)
 
 var branchBad = regexp.MustCompile(`[^a-z0-9_-]+`)
 

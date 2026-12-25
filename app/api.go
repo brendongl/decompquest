@@ -466,6 +466,10 @@ func newMux() http.Handler {
 		writeJSON(w, deviceState())
 	})
 	get("/api/github", func(w http.ResponseWriter, r *http.Request) {
+		if !canControl(r) { // the account name and a live sign-in code are for the owner only
+			httpErr(w, 403, "Only the owner of this DecompQuest can see the GitHub sign-in. Open the full private link to get the controls.")
+			return
+		}
 		writeJSON(w, map[string]any{"flow": deviceState(), "user": getConfig().GitHubUser, "configured": githubClientID != ""})
 	})
 	post("/api/quit", true, func(w http.ResponseWriter, r *http.Request) {

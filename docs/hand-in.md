@@ -22,6 +22,8 @@ One line per project. The app reads the file from this repository's `main` branc
 | `batch` | Pieces per pull request, 1 to 50. Default 3 |
 | `paused`, `pauseReason` | Stops sending. The reason is shown to users |
 | `rules` | Up to 10 short wishes, shown to users as plain text |
+| `branchPrefix` | Optional first part of branch names, such as `unit/`. A pull request about one file is then named after it: `unit/JSystem__JAudio__JASHeapCtrl-x7k2mp` |
+| `claimIssue` | Optional. `true` means the team wants an issue opened for each file first. The app cannot do that yet, so it does not send there |
 
 The file is accepted whole or not at all: an unknown field or a value out of range rejects it, and the app keeps
 the last good copy. Rules can stop or limit sending. They cannot choose where work goes, run anything, or say yes
@@ -33,14 +35,20 @@ Never set `agreed` without the link. To stop everything for one project, set `pa
 ## Limits
 
 - One open DecompQuest pull request per user and project. The next batch waits until the team decides.
-- Every pull request comes from a branch starting with `decompquest/` and its description ends with
+- Every pull request comes from a branch starting with `decompquest/` (or the team's `branchPrefix`) and its description ends with
   `<!-- decompquest-handin:v1 -->`. Either one makes it count toward `maxOpen`.
-- Source files covered by any open pull request, from anybody, are skipped before a piece starts and again
-  before it is sent.
+- Source files covered by any open pull request, or named in somebody else's open issue (`claim: game/act_ganon.cpp`),
+  are skipped before a piece starts and again right before it is sent. If either list cannot be read completely,
+  nothing is sent.
+- If GitHub clearly refuses a pull request, its branch is removed and the app tries again a day later.
 - After opening a pull request the app looks again. If two computers sent at the same moment and there is no
   room for both, or both touched the same file, the higher pull request number closes itself and its pieces wait.
 - After a decision, or when the team changed a file we also changed, waiting pieces are rebuilt on the project's
-  newest code during the next shift. Only pieces that still match are sent.
+  newest code during the next shift, whichever game is on. Only pieces that still match are sent. A piece that no
+  longer fits goes back to be worked on, with those built on it; the others stay. A build problem on the computer
+  itself decides nothing.
+- Work saved by versions before this queue is split by source file. Such pieces that share a file or a changed
+  header can only go together, so they wait if there are more of them than `batch`.
 - A closed pull request is watched for 14 days. If the team added the work themselves, it counts as accepted.
   Otherwise the same piece is never sent again.
 
