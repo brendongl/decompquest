@@ -122,3 +122,15 @@ a.btn{text-decoration:none}
 
 /* long folder paths end in … instead of being cut mid-character */
 #workDir{text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+
+/* ---------- hand-in (handin.js) ---------- */
+.handin{border-color:#7cf2c466;display:grid;gap:12px}
+.d>.handin{margin:24px 40px 0;padding:22px 24px}
+.handin p,.handin dd{font-size:14px;line-height:1.55;max-width:68ch}.handin p{color:var(--mute)}.handin p.err{color:var(--pink);margin:0}
+.handin dl{display:grid;gap:8px}.handin dl>div{display:flex;gap:14px}.handin dt{flex:0 0 92px;font-size:13px;line-height:1.7;color:var(--mute)}.handin dd{min-width:0}
+.handin-row{display:flex;gap:10px;flex-wrap:wrap;margin-top:4px}
+.handin-code{display:flex;gap:14px;align-items:center;flex-wrap:wrap}.handin-code b{font-size:26px;letter-spacing:.08em;color:var(--acc)}
+.handin-link{text-decoration:underline;color:inherit}
+.handin-lines{display:grid;gap:8px;margin-top:14px;padding-top:12px;border-top:1px solid var(--line);font-size:13px;line-height:1.5;color:var(--mute)}
+.handin-lines>div{display:flex;gap:9px}.handin-lines i{flex:none;width:7px;height:7px;border-radius:50%;margin-top:6px}.handin-lines b{color:var(--ink)}
+@media(max-width:900px){.handin .btn{white-space:normal;flex:1 1 auto;justify-content:center}}

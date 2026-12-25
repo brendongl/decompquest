@@ -252,7 +252,7 @@ func githubAPI(method, path string, body []byte, token string) ([]byte, error) {
 	if body != nil {
 		rd = strings.NewReader(string(body))
 	}
-	req, _ := http.NewRequest(method, "https://api.github.com/"+path, rd)
+	req, _ := http.NewRequest(method, githubAPIBase+"/"+path, rd)
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("User-Agent", "SpareCycles")
 	if token != "" {

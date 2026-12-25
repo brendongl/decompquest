@@ -506,6 +506,7 @@ func buildState(r *http.Request) map[string]any {
 	pieces := make([]Piece, 0, len(st.Pieces))
 	for i := len(st.Pieces) - 1; i >= 0; i-- {
 		pieces = append(pieces, *st.Pieces[i])
+		pieces[len(pieces)-1].Branch = "" // names the GitHub account
 	}
 	lv := live
 	lv.Log = append([]string(nil), live.Log...)
@@ -533,7 +534,7 @@ func buildState(r *http.Request) map[string]any {
 		if p.Status == "accepted" {
 			accepted++
 		}
-		if p.Status == "sent" || p.Status == "ready" {
+		if p.Status == "sent" { // shown as "waiting for review"; finished work still here has its own line
 			waiting++
 		}
 	}
@@ -579,6 +580,7 @@ func buildState(r *http.Request) map[string]any {
 		"remote":         map[string]any{"status": remote, "link": publicLink(c)},
 		"community":      cm,
 		"handInDisabled": disableHandIn,
+		"handIn":         handInView(canControl(r)),
 		"preview":        previewBuild == "true",
 		"canControl":     canControl(r),
 		"canConfigure":   canConfigure(r),

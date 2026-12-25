@@ -27,7 +27,6 @@ const (
 	ddTemplate = "decompdecomp"
 	// The revision the save's own verifier pins. Changing it needs an application release.
 	ddRevision = "4edd17e11987ba2ac03ebdd6b226cc8b799b081b"
-	ddBatch    = 10 // matches per hand-in: these maintainers merge big batches, not a stream of small ones
 )
 
 //go:embed decompdecomp/dq_dd.py
@@ -302,41 +301,14 @@ func ddPrepare(ctx context.Context, p Project) (ddState, error) {
 }
 
 // ddClaimed lists functions that already have an open pull request, so two people never send the same one.
-func ddClaimed(p Project) (map[string]bool, error) {
-	token, out := getConfig().GitHubToken, map[string]bool{}
-	b, err := githubAPI("GET", "repos/"+p.Repo+"/pulls?state=open&per_page=30", nil, token)
-	if err != nil {
-		return nil, err
-	}
-	var prs []struct {
-		Number int `json:"number"`
-	}
-	if err := json.Unmarshal(b, &prs); err != nil {
-		return nil, err
-	}
-	for _, pr := range prs {
-		for page := 1; page <= 10; page++ {
-			b, err := githubAPI("GET", fmt.Sprintf("repos/%s/pulls/%d/files?per_page=100&page=%d", p.Repo, pr.Number, page), nil, token)
-			if err != nil {
-				return nil, err
-			}
-			var files []struct {
-				Filename string `json:"filename"`
-			}
-			if err := json.Unmarshal(b, &files); err != nil {
-				return nil, err
-			}
-			for _, f := range files {
-				if strings.HasPrefix(f.Filename, "src/") {
-					out[strings.TrimSuffix(filepath.Base(f.Filename), ".c")] = true
-				}
-			}
-			if len(files) < 100 {
-				break
-			}
+func ddClaimed(p Project) map[string]bool {
+	out := map[string]bool{}
+	for file := range claimedByPulls(p) {
+		if strings.HasPrefix(file, "src/") {
+			out[strings.TrimSuffix(filepath.Base(file), ".c")] = true
 		}
 	}
-	return out, nil
+	return out
 }
 
 func ddWorkOnce(ctx context.Context, p Project) error {
@@ -348,12 +320,7 @@ func ddWorkOnce(ctx context.Context, p Project) error {
 	if err != nil {
 		return err
 	}
-	skip, err := ddClaimed(p)
-	if err != nil {
-		logf("open pull requests could not be read: %v", err)
-		skip = map[string]bool{}
-	}
-	return ddPool(ctx, p, s, skip)
+	return ddPool(ctx, p, s, ddClaimed(p))
 }
 
 // ddCheckScript is all the AI may run: it asks the app to compile attempt.c and prints the answer.

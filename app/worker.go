@@ -35,6 +35,12 @@ type Piece struct {
 	Attempts       int       `json:"attempts"`
 	Note           string    `json:"note"`
 	PRURL          string    `json:"prUrl,omitempty"`
+	Branch         string    `json:"branch,omitempty"` // branch it was sent on; see handin.go
+	Blob           string    `json:"blob,omitempty"`   // git name of the file content that was sent
+	Review         string    `json:"review,omitempty"` // "changes" when the team asked for changes
+	SentAt         time.Time `json:"sentAt"`
+	ClosedAt       time.Time `json:"closedAt"`
+	Settled        bool      `json:"settled,omitempty"` // checked for another computer sending at the same moment
 	Started        time.Time `json:"started"`
 	Updated        time.Time `json:"updated"`
 	CostUSD        float64   `json:"costUsd"`
@@ -327,7 +333,11 @@ func tick() {
 	if isDD(p) {
 		work = ddWorkOnce
 	}
-	if err := work(ctx, p); err != nil {
+	err := checkWaitingWork(ctx, p)
+	if err == nil {
+		err = work(ctx, p)
+	}
+	if err != nil {
 		liveLog("Problem: " + err.Error())
 		logf("work error: %v", err)
 		setLive("waiting", "DecompQuest could not finish this piece. Nothing was handed in. It will try again in one minute. You do not need to do anything unless this message keeps returning.")
@@ -336,6 +346,11 @@ func tick() {
 }
 
 func finishPiece(pc *Piece, status string, match float64, note string) {
+	if p, ok := projectByID(pc.Project); status == "ready" && ok && !isDD(p) {
+		if err := recordVerified(p.ID, pc.ID); err != nil { // queued again before it is sent
+			logf("hand-in queue %s: %v", p.ID, err)
+		}
+	}
 	withState(func() {
 		pc.Status, pc.Match, pc.Note, pc.Updated = status, match, note, time.Now()
 		live.PieceID = ""
@@ -439,6 +454,9 @@ func summarizeEvent(ln string) string {
 // claimedSources: files someone else has an open issue/PR about (we never take over claimed work).
 func claimedSources(p Project) map[string]bool {
 	out := map[string]bool{}
+	for rel := range claimedByPulls(p) {
+		out[rel] = true // full path, from the files of open pull requests
+	}
 	b, err := githubAPI("GET", "repos/"+p.Repo+"/issues?state=open&per_page=100", nil, getConfig().GitHubToken)
 	if err != nil {
 		return out

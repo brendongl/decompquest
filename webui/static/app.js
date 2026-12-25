@@ -320,6 +320,7 @@ function wDone() {
 const mtext = m => m >= 100 ? '100' : m >= 99 ? (Math.floor(m * 100) / 100).toFixed(2) : Math.floor(m).toFixed(0);
 const pct = (v, d = 2) => (v >= 0 ? '+' : '') + (+v).toFixed(d) + '%';
 function statusPill(p) {
+  const own = DQ.slot('pieceStatus', p); if (own) return own;
   if (p.status === 'tricky') {
     const paused = /Paused|Interrupted|usage mid-way/i.test(p.note || '');
     const cooling = !p.retryRequested && !p.improved && p.attempts >= 2 && !/session failed/i.test(p.note || '') && Date.now() < new Date(p.updated).getTime() + 6 * 3600000;
@@ -332,6 +333,7 @@ function statusPill(p) {
   }[p.status] || `<span class="pill">${esc(p.status)}</span>`;
 }
 function pieceNote(p, gameName) {
+  const own = DQ.slot('pieceNote', p); if (own) return own;
   const g = p.gainPct.toFixed(2);
   if (p.status === 'accepted') return `Added +${g}% to ${esc(gameName)} · ${ago(p.updated)}`;
   if (p.status === 'sent') return `Will add +${g}% to ${esc(gameName)} once the team says yes`;
@@ -458,7 +460,7 @@ function phone(I, U, myTop, top, pieces, shiftBtn) {
   const cur = I.cur;
   const head = `<div class="head">${LOGO(26)}<b>DecompQuest</b><span style="flex:1"></span><span class="pill ${I.dot === 'off' ? '' : I.dot === 'wait' ? 'warn' : 'ok'}">● ${I.dot === 'off' ? 'Off shift' : I.dot === 'wait' ? 'Waiting' : 'On shift'}</span>${S.canConfigure ? '<button class="pill gear" data-act="settings" aria-label="Settings">⚙</button>' : ''}</div>`;
   let body;
-  if (tab === 'shift') body = `
+  if (tab === 'shift') body = `${DQ.slot('phoneShift')}
     <div class="card" style="padding:18px;background:linear-gradient(135deg,#232650,#171a30)"><small>Right now</small><div style="font-size:20px;font-weight:700;margin:4px 0 ${cur ? 12 : 8}px;line-height:1.25">${esc(I.title)}</div>
       ${cur ? `<div class="bar" style="height:10px"><b style="width:${Math.max(2, cur.match)}%"></b></div><div style="display:flex;justify-content:space-between;font-size:12px;color:var(--mute);margin:6px 0 14px"><span>${mtext(cur.match)}% matching</span><span>+${cur.gainPct.toFixed(2)}% when done</span></div>`
       : `<p style="color:var(--mute);font-size:13px;margin-bottom:14px">${esc(I.sub)}</p>`}

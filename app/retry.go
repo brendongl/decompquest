@@ -8,6 +8,9 @@ import (
 // A difficult function is not permanently abandoned. Give other functions a
 // turn, then reconsider it in a later shift while preserving all usage limits.
 func retryCoolingDown(p *Piece, now time.Time) bool {
+	if p.Status == "declined" {
+		return true // the team said no, or already has it: never send the same piece again
+	}
 	if p.Status != "tricky" || p.Attempts < 2 || p.Improved || p.RetryRequested {
 		return false
 	}
