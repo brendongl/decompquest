@@ -47,7 +47,7 @@ def play(page, base):
     page.click('.demo-back [data-act="demodone"]')
     page.wait_for_selector("#dq-demo", state="detached")
     page.wait_for_selector(".wiz h1")
-    assert page.evaluate("step") == 1 and page.evaluate("JSON.stringify(S.config)") == config, "Settings changed"
+    assert page.evaluate("step") == "first" and page.evaluate("JSON.stringify(S.config)") == config, "Settings changed"
     outside = [u for u in seen if not u.startswith((base, "data:"))]
     assert not outside, f"The demo contacted {outside}"
     assert not errors, errors
@@ -57,6 +57,7 @@ def play(page, base):
 def main():
     args = argparse.ArgumentParser()
     args.add_argument("--app-bin", required=True)
+    args.add_argument("--width", type=int, help="play at this one width only (1440, 390 or 1280); all by default")
     opts = args.parse_args()
     with tempfile.TemporaryDirectory(prefix="decompquest-demo-") as folder:
         port = free_port()
@@ -69,6 +70,8 @@ def main():
             with sync_playwright() as p:
                 browser = p.chromium.launch()
                 for width, height, motion in [(1440, 900, "no-preference"), (390, 844, "no-preference"), (1280, 720, "reduce")]:
+                    if opts.width not in (None, width):
+                        continue
                     page = browser.new_page(viewport={"width": width, "height": height}, reduced_motion=motion)
                     print(f"PASS {width}px, motion {motion}: finished in {play(page, base):.0f} s")
                     page.close()

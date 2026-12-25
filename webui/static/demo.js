@@ -506,5 +506,5 @@
 
   DQ.actions.demo = open;
   // Close and show the first setup screen (or the dashboard when setup is already finished).
-  DQ.actions.demodone = async () => { close(); step = 1; W.err = ''; scrollTo(0, 0); await refresh(); };
+  DQ.actions.demodone = async () => { close(); W.err = ''; wizardActions.demodone(); scrollTo(0, 0); await refresh(); };
 })();

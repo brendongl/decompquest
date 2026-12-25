@@ -2,7 +2,7 @@
 _Updated: 2026-11-30 · Status: public website live; Docker/Linux preview beta; hand-in and hosted relay disabled_
 
 ## Launch update (v0.2): the release we advertise
-_Drafted 2026-12-25 · Status: draft, waiting for the owner's answers below_
+_Drafted 2026-12-25 · Status: agreed 2026-12-25, being built_
 
 ### What & why
 This is the release we post about. Two promises have to be true and visible before the first post:
@@ -87,17 +87,15 @@ because their tools run on Windows with no extra layer (35 projects in the catal
 - Releases, signing, credentials and policy stay owner-only, and the public page says so.
 - The demo uses a small free compiler shipped inside the app.
 
-### Open questions
-- [NEEDS ANSWER] **Where work lands when a project is slow.** The Norrath hand-in (84 functions) is
-  unreviewed and that project was last active on 3 November; most of the 35 are personal AI forks.
-  (A) Only projects whose maintainer confirms. (B) Also run DecompQuest community forks for 2 or 3 launch
-  games, where our bot re-checks each piece against its own game copy and merges in minutes.
-- [NEEDS ANSWER] **Windows signing.** Microsoft's low-cost signing is not open to individuals outside the
-  USA and Canada. Apply for free open-source signing first; buy a certificate if refused; unsigned with a
-  "what you will see" guide as the last resort.
-- [NEEDS ANSWER] **Public home.** A domain name, where the small service runs, and a help Discord.
-- [NEEDS ANSWER] **AI plan rules.** Confirm Claude and ChatGPT plan terms allow an app to drive their
-  official tool unattended, and word the posts to match.
+### Decisions (owner, 2026-12-25: "yes for everything you recommend")
+- **Where work lands:** projects whose maintainer agrees, plus DecompQuest community forks for 2 or 3 launch games.
+  Four Swords Adventures is asked first. The owner's own Champions of Norrath work also waits for a yes there.
+- **Windows:** a free Microsoft Store version is the main download, if packaging passes its tests. The plain file is
+  the fallback, with an honest "what you will see" guide.
+- **AI plans:** wording says the app runs the official tool, signed in by the user. API keys stand beside plans. The
+  owner asks Anthropic in writing. Moving ChatGPT to OpenAI's official plan-usage route is a later update.
+- **Public home:** own domain; the report and counter service runs on the owner's server under it; a help Discord.
+- **Bot identity:** a GitHub App for the maintainer, and a separate account or App for problem reports.
 
 ## What & why
 Formerly Spare Cycles. The owner approved the DecompQuest name and DQ Match concept 3 on

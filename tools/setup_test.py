@@ -158,7 +158,7 @@ def check_first_run(browser, app_bin, width, height):
             assert page.locator('[data-act="demo"]').count() == 1
             assert page.locator("#game-injection").count() == 0
             fits()
-            page.evaluate("DQ.actions.demodone ? 0 : wizardActions.demodone()")
+            page.evaluate("DQ.actions.demodone()")
             page.wait_for_function("document.querySelector('.dash')")
 
             # The main list holds only what runs here; everything else has a plain reason on its own page.
@@ -189,6 +189,7 @@ def check_first_run(browser, app_bin, width, height):
 def main():
     args = argparse.ArgumentParser()
     args.add_argument("--app-bin", required=True)
+    args.add_argument("--part", choices=["all", "first-run", "settings"], default="all")
     opts = args.parse_args()
     with tempfile.TemporaryDirectory(prefix="decompquest-setup-") as folder:
         data = Path(folder)
@@ -207,9 +208,9 @@ def main():
             with sync_playwright() as p:
                 browser = p.chromium.launch()
                 try:
-                    for width, height in [(1440, 900), (390, 844)]:
+                    for width, height in [(1440, 900), (390, 844)] if opts.part != "settings" else []:
                         check_first_run(browser, opts.app_bin, width, height)
-                    for width, height in [(900, 820), (390, 844)]:
+                    for width, height in [(900, 820), (390, 844)] if opts.part != "first-run" else []:
                         page = browser.new_page(viewport={"width": width, "height": height})
                         errors = []
                         page.on("pageerror", lambda err: errors.append(str(err)))
