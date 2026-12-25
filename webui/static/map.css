@@ -46,7 +46,8 @@
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 
 .sharepane{display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:26px;flex:1;min-height:0}
-#mapview[data-pane=share]{height:auto;max-height:calc(100vh - 48px)}
+#mapview[data-pane=share]{height:fit-content;max-height:calc(100vh - 48px)}
+#mapview[data-pane=share] .mv{height:auto}
 .sharepic{min-height:0;display:grid;place-items:start center}
 .sharepic canvas{max-width:100%;max-height:calc(100vh - 210px);width:auto;height:auto;display:block;border:1px solid var(--line)}
 .shareopts{display:flex;flex-direction:column;gap:16px;overflow:auto;padding:2px}
@@ -64,7 +65,7 @@
   .maplegend tbody{gap:5px 14px}.maplegend{font-size:12px}
   .mapinfo{min-height:66px;font-size:13px}
   .mv-bar nav{flex-basis:100%}.mv-bar>div{flex:1}.mv-bar .btn{min-height:44px;flex:1;justify-content:center}
-  #mapview[data-pane=share]{height:100dvh;max-height:none}
+  #mapview[data-pane=share]{height:100dvh;max-height:none}#mapview[data-pane=share] .mv{height:100%}
   .sharepane{display:flex;flex-direction:column;gap:14px;overflow:auto}
   .sharepic{flex:none}.sharepic canvas{max-height:46dvh}
   .shareopts{overflow:visible}.shareopts fieldset{grid-template-columns:1fr 1fr}

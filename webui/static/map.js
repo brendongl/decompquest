@@ -82,7 +82,7 @@ function countScope(m, scope) {
 /* ---------- words ---------- */
 const n = v => v.toLocaleString('en-US');
 const pieces = v => `${n(v)} ${v === 1 ? 'piece' : 'pieces'}`;
-const round1 = v => (v > 0 && v < .1 ? '<0.1' : v < 100 && v > 99.9 ? '99.9' : v.toFixed(1)) + '%';
+const round1 = v => (v >= 100 ? '100' : v > 0 && v < .1 ? '<0.1' : v < 100 && v > 99.9 ? '99.9' : v.toFixed(1)) + '%';
 function share(p) {
   if (!(p > 0)) return '0%';
   if (p < .001) return 'less than 0.001%';
@@ -482,8 +482,7 @@ function headline(count) {
   return count === 1 ? 'I rebuilt my first piece of' : `I rebuilt ${n(count)} pieces of`;
 }
 function subline(mine, sum) {
-  const all = `${round1(sum.fullPct)} of its code is rebuilt so far.`;
-  return mine.rebuilt ? `That moved the whole game forward by ${share(mine.pct)}. ${all}` : `My first piece is on its way. ${all}`;
+  return [mine.rebuilt ? `That moved it forward by ${share(mine.pct)}.` : 'Just getting started.', `So far ${round1(sum.fullPct)} of its code is rebuilt.`];
 }
 function wrapText(c, text, width) {
   const lines = []; let line = '';
@@ -512,15 +511,19 @@ function shareCard(canvas, tall, data) {
 
   const x = tall ? 64 : 48, width = tall ? W - 128 : 412;
   c.textBaseline = 'alphabetic';
-  const title = fitText(c, data.title, width, tall ? 2 : 4, tall ? 84 : 56, 28);
+  const title = fitText(c, data.title, width, tall ? 2 : 3, tall ? 84 : 56, 28);
   let y = tall ? 850 : 92;
+  if (data.name && !tall) { c.font = `500 20px ${FONT}`; c.fillStyle = '#b9bee0'; c.fillText(shorten(c, data.name, width), x, 62); y = 102; }
   c.fillStyle = '#eef0ff'; c.font = `500 ${tall ? 38 : 28}px ${FONT}`;
   for (const l of wrapText(c, headline(data.mine.rebuilt), width)) { c.fillText(l, x, y); y += tall ? 46 : 34; }
   y += title.size * .78 - (tall ? 22 : 12);
   c.fillStyle = COLORS.mine; c.font = `700 ${title.size}px ${FONT}`;
   for (const l of title.lines) { c.fillText(l, x, y); y += title.size * 1.04; }
   c.fillStyle = '#eef0ff'; c.font = `400 ${tall ? 30 : 21}px ${FONT}`;
-  for (const l of wrapText(c, subline(data.mine, data.sum), width)) { c.fillText(l, x, y); y += tall ? 40 : 29; }
+  for (const part of subline(data.mine, data.sum)) {
+    for (const l of wrapText(c, part, width)) { c.fillText(l, x, y); y += tall ? 40 : 29; }
+    y += tall ? 6 : 8;
+  }
 
   // Key, then who made it.
   const key = [['mine', data.mine.rebuilt ? 'My pieces' : ''], ['done', 'Rebuilt by the community'], ['none', 'Still to do']].filter(k => k[1]);
@@ -540,11 +543,7 @@ function shareCard(canvas, tall, data) {
   const tx = x + z + 14;
   c.fillStyle = '#faf7f0'; c.font = `700 ${tall ? 32 : 23}px ${FONT}`; c.fillText('DecompQuest', tx, foot - (tall ? 12 : 9));
   c.fillStyle = '#9aa0c8'; c.font = `400 ${tall ? 23 : 16}px ${FONT}`; c.fillText(data.site, tx, foot + (tall ? 18 : 13));
-  if (data.name) {
-    c.font = `500 ${tall ? 28 : 19}px ${FONT}`; c.fillStyle = '#eef0ff';
-    const text = 'by ' + data.name;
-    if (tall) { c.textAlign = 'right'; c.fillText(text, W - 64, foot + 4, 420); c.textAlign = 'left'; } else c.fillText(text, x, Math.min(y + 14, ky - key.length * 28 - 14), width);
-  }
+  if (data.name && tall) { c.font = `500 28px ${FONT}`; c.fillStyle = '#b9bee0'; c.textAlign = 'right'; c.fillText(shorten(c, data.name, 420), W - 64, foot + 4); c.textAlign = 'left'; }
 }
 
 DQ.actions.mapshare = async () => {
@@ -570,7 +569,7 @@ const isTall = () => $m('[name=mapshape]:checked').value === 'tall';
 function drawShare() {
   const g = G(), cv = $m('.sharepic canvas');
   shareCard(cv, isTall(), { m: g.m, title: open.title, mine: g.view.mine, sum: g.sum, site, name: $m('#mapname').value.trim() });
-  cv.setAttribute('aria-label', `${headline(g.view.mine.rebuilt)} ${open.title}. ${subline(g.view.mine, g.sum)}`);
+  cv.setAttribute('aria-label', `${headline(g.view.mine.rebuilt)} ${open.title}. ${subline(g.view.mine, g.sum).join(' ')}`);
 }
 function canShare() {
   try { return !!navigator.canShare && navigator.canShare({ files: [new File(['x'], 'x.png', { type: 'image/png' })] }); } catch (e) { return false; }
