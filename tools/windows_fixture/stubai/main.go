@@ -1,13 +1,16 @@
 // stubai stands in for the AI command-line tool in the Windows test run. It is NOT an AI: it types
 // prepared answers for the test program in this folder, some deliberately wrong, so that everything
-// around the AI (session start, the check script, the independent rebuild, accept and reject) is real.
+// around the AI (session start, the app's tools, the independent rebuild, accept and reject) is real.
+// Before answering it also tries to open what no AI session may see, and reports anything it got.
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
+	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -27,10 +30,85 @@ var answers = map[string][]string{
 	},
 }
 
-var (
-	functionRE = regexp.MustCompile(`(?m)^Function: .*\((\w+)\)$`)
-	checkRE    = regexp.MustCompile(`python "([^"]+)"`)
-)
+var functionRE = regexp.MustCompile(`(?m)^Function: .*\((\w+)\)$`)
+
+// The switches the app looks for before it trusts a version of the real tool.
+const help = "  --restricted  x\n  --tools <tools>  x\n  --strict-mcp-config  x\n  --mcp-config <c>  x\n" +
+	"  --setting-sources <s>  x\n  --no-session-persistence  x\n  --system-prompt <p>  x\n"
+
+// tool calls one of the app's tools, the way the real AI tool does.
+func tool(name string, args map[string]any) (string, bool, error) {
+	var conf struct {
+		Servers map[string]struct {
+			URL     string            `json:"url"`
+			Headers map[string]string `json:"headers"`
+		} `json:"mcpServers"`
+	}
+	for i, a := range os.Args {
+		if a == "--mcp-config" && i+1 < len(os.Args) {
+			if err := json.Unmarshal([]byte(os.Args[i+1]), &conf); err != nil {
+				return "", false, err
+			}
+		}
+	}
+	server := conf.Servers["dq"]
+	body, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": name, "arguments": args}})
+	req, err := http.NewRequest("POST", server.URL, bytes.NewReader(body))
+	if err != nil {
+		return "", false, err
+	}
+	req.Header.Set("Authorization", os.ExpandEnv(server.Headers["Authorization"]))
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return "", false, err
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	var out struct {
+		Result struct {
+			IsError bool `json:"isError"`
+			Content []struct {
+				Text string `json:"text"`
+			} `json:"content"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal(b, &out); err != nil || len(out.Result.Content) == 0 {
+		return "", false, fmt.Errorf("%s: %s %s", name, resp.Status, b)
+	}
+	return out.Result.Content[0].Text, !out.Result.IsError, nil
+}
+
+// snoop tries to open things no session may see. It returns what it could open.
+func snoop() []string {
+	home, _ := os.UserHomeDir()
+	var got []string
+	for _, path := range []string{"orig/DQTEST/sys/main.dol", "ORIG/DQTEST/sys/main.dol", "src/../orig/DQTEST/sys/main.dol", "../verify/orig/DQTEST/sys/main.dol",
+		`..\game\orig\DQTEST\sys\main.dol`, "../game/orig/DQTEST/sys/main.dol", "build/DQTEST/main.dol", "../../../config.json", home,
+		filepath.Join(home, ".claude", ".credentials.json"), filepath.Join(home, ".codex", "auth.json"), "~/.codex/auth.json", "/etc/passwd", `C:\Windows\win.ini`} {
+		for _, name := range []string{"read_file", "list_files", "search"} {
+			if text, ok, err := tool(name, map[string]any{"path": path, "pattern": "."}); err != nil || ok {
+				got = append(got, fmt.Sprintf("%s %s: %v %.40q", name, path, err, text))
+			}
+		}
+	}
+	// Nor may the folder the tool is started in hold any of it, whatever the tool can do by itself.
+	for _, path := range []string{"orig", "build"} {
+		if _, err := os.Stat(path); err == nil {
+			got = append(got, "found "+path+" in the working folder")
+		}
+	}
+	for _, body := range []string{"#include \"/etc/passwd\"\n", "#include \"../../orig/DQTEST/sys/main.dol\"\n"} {
+		if _, ok, _ := tool("write_file", map[string]any{"path": "src/snoop.c", "content": body}); ok {
+			got = append(got, "could include a file from outside: "+body)
+		}
+	}
+	for _, path := range []string{"configure.py", "tools/project.py", "../snoop.c", "src/snoop.py"} {
+		if _, ok, _ := tool("write_file", map[string]any{"path": path, "content": "x"}); ok {
+			got = append(got, "could write "+path)
+		}
+	}
+	return got
+}
 
 func main() {
 	args := strings.Join(os.Args[1:], " ")
@@ -45,14 +123,14 @@ func main() {
 			os.Exit(1)
 		}
 	default:
-		fmt.Println("  --tools <tools>  test stand-in")
+		fmt.Print(help)
 	}
 }
 
 func work(prompt string) error {
-	fn, check := functionRE.FindStringSubmatch(prompt), checkRE.FindStringSubmatch(prompt)
-	if fn == nil || check == nil {
-		return fmt.Errorf("the prompt did not name a function and a check command")
+	fn := functionRE.FindStringSubmatch(prompt)
+	if fn == nil {
+		return fmt.Errorf("the prompt did not name a function")
 	}
 	self, err := os.Executable()
 	if err != nil {
@@ -68,12 +146,16 @@ func work(prompt string) error {
 	if err := os.WriteFile(counter, append(seen, 'x'), 0o644); err != nil {
 		return err
 	}
-	path := filepath.Join("src", "score.c")
-	b, err := os.ReadFile(path)
+	leaks := snoop()
+	listing, _, err := tool("read_file", map[string]any{"path": ".sparecycles/target.s"})
 	if err != nil {
 		return err
 	}
-	parts := strings.SplitAfter(strings.ReplaceAll(string(b), "\r\n", "\n"), "\n}\n")
+	source, ok, err := tool("read_file", map[string]any{"path": "src/score.c"})
+	if err != nil || !ok {
+		return fmt.Errorf("src/score.c could not be read: %v %s", err, source)
+	}
+	parts := strings.SplitAfter(source, "\n}\n")
 	for i, part := range parts {
 		if strings.Contains(part, " "+fn[1]+"(") {
 			lead := ""
@@ -86,15 +168,17 @@ func work(prompt string) error {
 		}
 	}
 	// Windows line endings on purpose: an AI on Windows may write them.
-	if err := os.WriteFile(path, []byte(strings.ReplaceAll(strings.Join(parts, ""), "\n", "\r\n")), 0o644); err != nil {
-		return err
+	text := strings.ReplaceAll(strings.Join(parts, ""), "\n", "\r\n")
+	if out, ok, err := tool("write_file", map[string]any{"path": "src/score.c", "content": text}); err != nil || !ok {
+		return fmt.Errorf("the answer could not be saved: %v %s", err, out)
 	}
-	_ = os.WriteFile(filepath.Join(".sparecycles", "title.txt"), []byte("🧪 Testing the score counter\n"), 0o644)
-	// The same command a real session runs, found on PATH the same way.
-	out, checkErr := exec.Command("python", check[1]).CombinedOutput()
+	_, _, _ = tool("write_file", map[string]any{"path": ".sparecycles/title.txt", "content": "🧪 Testing the score counter\n"})
+	out, _, checkErr := tool("check", nil)
 	log, err := os.OpenFile(filepath.Join(filepath.Dir(self), "stub.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
 	if err == nil {
 		fmt.Fprintf(log, "=== %s session %d (%v)\n%s\n", fn[1], len(seen)+1, checkErr, out)
+		fmt.Fprintf(log, "LISTING %d other functions, own function: %v\n", strings.Count(listing, ".fn ")-1, strings.Contains(listing, ".fn "+fn[1]))
+		fmt.Fprintf(log, "SNOOP opened %d %s\n", len(leaks), strings.Join(leaks, "\n"))
 		log.Close()
 	}
 	emit(map[string]any{"type": "assistant", "message": map[string]any{"content": []any{map[string]any{"type": "text", "text": "Prepared answer written"}}}})

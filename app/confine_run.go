@@ -170,9 +170,14 @@ func (w *workbench) serve(ctx context.Context) (url, token string, stop func(), 
 
 // ---------- the AI tools' own options ----------
 
+// claudeBrief replaces Claude Code's general instructions, which would also describe any Git repository around
+// the work folder: its name, branch and recent changes.
+const claudeBrief = "You rebuild one small piece of a program's source code at a time, so that it compiles to exactly the original bytes. " +
+	"Work only through the tools you are given, make one small change at a time, check it, and stop when it matches or you are clearly stuck."
+
 // confinedClaudeArgs leaves Claude Code no tool of its own. A version without these switches is refused.
 func confinedClaudeArgs(help, prompt, model, url string) ([]string, error) {
-	for _, need := range []string{"--restricted", "--tools", "--strict-mcp-config", "--mcp-config", "--setting-sources", "--no-session-persistence"} {
+	for _, need := range []string{"--restricted", "--tools", "--strict-mcp-config", "--mcp-config", "--setting-sources", "--no-session-persistence", "--system-prompt"} {
 		if !strings.Contains(help, need+" ") && !strings.Contains(help, need+"\n") {
 			return nil, fmt.Errorf("this copy of Claude Code is too old to be kept away from your files. Update it with the setup button, then press Start")
 		}
@@ -181,7 +186,7 @@ func confinedClaudeArgs(help, prompt, model, url string) ([]string, error) {
 		"type": "http", "url": url, "headers": map[string]string{"Authorization": "Bearer ${" + toolTokenEnv + "}"}}}})
 	args := []string{"-p", prompt, "--output-format", "stream-json", "--verbose", "--restricted", "--tools", "",
 		"--mcp-config", string(server), "--strict-mcp-config", "--setting-sources", "", "--no-session-persistence",
-		"--permission-mode", "dontAsk", "--allowedTools", "mcp__" + toolServer}
+		"--system-prompt", claudeBrief, "--permission-mode", "dontAsk", "--allowedTools", "mcp__" + toolServer}
 	if strings.Contains(help, "--disable-slash-commands") {
 		args = append(args, "--disable-slash-commands")
 	}
@@ -191,9 +196,10 @@ func confinedClaudeArgs(help, prompt, model, url string) ([]string, error) {
 	return args, nil
 }
 
-// codexOff are Codex abilities that could run commands, open files or reach other services.
+// codexOff are Codex abilities that could run commands, open files or reach other services. Its script runner
+// (code_mode_host) stays: current models call every tool through it, and it has no files or network itself.
 var codexOff = []string{"shell_tool", "unified_exec", "view_image", "apps", "plugins", "hooks", "browser_use", "browser_use_external",
-	"computer_use", "in_app_browser", "image_generation", "multi_agent", "goals", "code_mode_host", "skill_mcp_dependency_install", "tool_suggest"}
+	"computer_use", "in_app_browser", "image_generation", "goals", "skill_mcp_dependency_install", "tool_suggest"}
 
 // confinedCodexArgs leaves Codex the app's tools only. features is the output of "codex features list": names
 // a version does not know are left out, since Codex refuses to start on an unknown one.
@@ -214,6 +220,12 @@ func confinedCodexArgs(features, dir, prompt, model, url string) ([]string, erro
 		"-c", "mcp_servers." + toolServer + ".bearer_token_env_var=" + q(toolTokenEnv),
 		"-c", "mcp_servers." + toolServer + ".tool_timeout_sec=3600",
 		"-c", "mcp_servers." + toolServer + ".required=true",
+		// Offered up front, as ordinary tools rather than something to search for.
+		"-c", "mcp_servers." + toolServer + `.omit_tools_from=["deferred"]`,
+		"-c", `features.code_mode.direct_only_tool_namespaces=["mcp__` + toolServer + `"]`,
+		// No helpers, no skills, and no folder names, which often hold the user's own name.
+		"-c", "agents.enabled=false", "-c", "skills.include_instructions=false", "-c", "skills.bundled.enabled=false",
+		"-c", "include_environment_context=false",
 		"-c", "mcp_servers." + toolServer + `.default_tools_approval_mode="approve"`}
 	for _, name := range codexOff {
 		if known[name] {
@@ -265,7 +277,7 @@ func foreignTool(line string) string {
 		}
 	}
 	switch m.Item.Type { // Codex
-	case "command_execution", "file_change", "web_search":
+	case "command_execution", "web_search": // its own file edits are refused by the read-only setting
 		return m.Item.Type
 	case "mcp_tool_call":
 		if m.Item.Server != toolServer {
@@ -280,12 +292,15 @@ func foreignTool(line string) string {
 
 // runConfined runs one AI session on the AI's folder.
 func runConfined(ctx context.Context, p Project, base *Report, t FnInfo, prompt, model, provider string, onLine func(string)) RunResult {
+	return runConfinedWith(ctx, p, func(ctx context.Context) string { return confinedCheck(ctx, p, base, t) }, prompt, model, provider, onLine)
+}
+
+func runConfinedWith(ctx context.Context, p Project, check func(context.Context) string, prompt, model, provider string, onLine func(string)) RunResult {
 	src := srcDir(p.ID)
 	if name := gameFileIn(p.ID, src); name != "" {
 		return RunResult{WeeklyPct: -1, Err: fmt.Errorf("a game file (%s) was found in the AI's folder, so the AI was not started", name)}
 	}
-	bench := &workbench{root: src, mayWrite: func(rel string) bool { return adapterSourceAllowed(p, rel) },
-		check: func(ctx context.Context) string { return confinedCheck(ctx, p, base, t) }}
+	bench := &workbench{root: src, mayWrite: func(rel string) bool { return adapterSourceAllowed(p, rel) }, check: check}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	url, token, stop, err := bench.serve(ctx)

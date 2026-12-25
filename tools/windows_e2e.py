@@ -322,8 +322,16 @@ def build_and_verify(app, data, work, stub, shots):
          "the finished file is switched to 'matching'")
     need(b"\r\n" not in (project / "accepted" / "src" / "score.c").read_bytes(), "accepted source keeps the project's line endings")
     checks = (tools / "stub.log").read_text(encoding="utf-8", errors="replace")
-    need("MATCH 100.000%" in checks, "the check script the AI runs works and reports a match")
-    need("Downloading " not in checks, "the AI's copy reuses the build tools instead of downloading them again")
+    need("MATCH 100.000%" in checks, "the check the AI asks for works and reports a match")
+    need("Downloading " not in checks, "the check reuses the build tools instead of downloading them again")
+    snoops = [ln for ln in checks.splitlines() if ln.startswith("SNOOP ")]
+    need(snoops and all(ln.startswith("SNOOP opened 0 ") for ln in snoops),
+         "the AI session cannot open the game, the home folder, logins or anything else outside its folder", checks)
+    listings = [ln for ln in checks.splitlines() if ln.startswith("LISTING ")]
+    need(listings and all(ln == "LISTING 0 other functions, own function: true" for ln in listings),
+         "the AI gets the original assembly of its own function only", checks)
+    held = {hashlib.sha1(f.read_bytes()).hexdigest() for f in (project / "src").rglob("*") if f.is_file()}
+    need(hashlib.sha1(game()).hexdigest() not in held and not (project / "src" / "orig").exists(), "no game file is in the AI's folder")
 
 
 def uninstall(app, installed, data, work, env):

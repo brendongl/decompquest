@@ -50,7 +50,7 @@ func TestDraftAttemptIndependentVerification(t *testing.T) {
 	write(filepath.Join(toolsDir(), "bin", "claude"), "#!"+python+"\n"+`
 import os, pathlib, json, sys
 if "--help" in sys.argv:
-    print("--restricted x\n--tools x\n--strict-mcp-config x\n--mcp-config x\n--setting-sources x\n--no-session-persistence x")
+    print("--restricted x\n--tools x\n--strict-mcp-config x\n--mcp-config x\n--setting-sources x\n--no-session-persistence x\n--system-prompt x")
     sys.exit()
 source = pathlib.Path("src/test.c")
 with open(os.environ["DQ_DRAFT_OBSERVED"], "a") as f: f.write(source.read_text().strip()+"\n")

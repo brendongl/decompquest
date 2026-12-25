@@ -120,9 +120,12 @@ func (w *workbench) readFile(rel string, start, count int) (string, error) {
 
 // each visits the ordinary files below rel, skipping the same places locate refuses.
 func (w *workbench) each(rel string, visit func(rel, abs string, info os.FileInfo) bool) error {
-	_, abs, err := w.locate(rel)
+	clean, abs, err := w.locate(rel)
 	if err != nil {
 		return err
+	}
+	if !fileExists(abs) {
+		return fmt.Errorf("%s does not exist", clean)
 	}
 	return filepath.Walk(abs, func(p string, info os.FileInfo, err error) error {
 		if err != nil {
