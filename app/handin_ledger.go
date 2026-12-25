@@ -437,6 +437,9 @@ func checkWaitingWork(ctx context.Context, p Project) error {
 			return err
 		}
 	}
+	if err := moveToChecked(p); err != nil {
+		return err
+	}
 	ledMu.Lock()
 	l := loadLedger(p.ID)
 	ledMu.Unlock()

@@ -42,10 +42,13 @@ func fetchProject(ctx context.Context, p Project) (string, error) {
 	if r, ok := recipes.Lookup(p.Repo); ok && r.ID == "n64-gex" {
 		return fetchRecipeSource(ctx, p, r)
 	}
+	if noPin(p) {
+		return "", uncheckedError(p)
+	}
 	key := "proj:" + p.ID
 	setInstall(key, "Looking up the latest code", nil, false)
 	ref := p.Branch
-	if p.Pin != "" { // the newest code whose build scripts were checked; the branch may already hold others
+	if needsPin(p) { // the newest code whose build scripts were checked; the branch may already hold others
 		ref = p.Pin
 	}
 	if r, ok := recipes.Lookup(p.Repo); ok {
@@ -92,6 +95,9 @@ func fetchProject(ctx context.Context, p Project) (string, error) {
 	_ = os.RemoveAll(tmp)
 	_ = os.Remove(tgz)
 	m := map[string]string{"__commit": c.SHA}
+	if needsPin(p) {
+		m[pinKey] = c.SHA
+	}
 	walkTracked(baseDir(p.ID), func(rel, abs string) { m[rel] = fileSHA1(abs) })
 	mb, _ := json.Marshal(m)
 	_ = os.WriteFile(manifestPath(p.ID), mb, 0o644)
@@ -404,6 +410,9 @@ func gameReady(p Project) bool {
 
 func buildIn(ctx context.Context, p Project, dir string, full bool, log func(string)) error {
 	defer withState(func() { live.BuildStage = ""; live.BuildEstimate = 0; live.BuildStarted = time.Time{} })
+	if !codeChecked(p) {
+		return uncheckedError(p)
+	}
 	steps, err := adapterSteps(p, full)
 	if err != nil {
 		return err
@@ -595,10 +604,10 @@ func workOnce(ctx context.Context, p Project) error {
 		}
 	}
 	stMu.Unlock()
-	claimed := claimedSources(p)
+	claimed, moved := claimedSources(p), changedSincePin(p)
 	var target *FnInfo
 	for _, t := range pickTargets(base, verifyDir(p.ID), skip, 4000) {
-		if claimed[filepath.Base(t.Source)] || claimed[t.Source] || offLimits(p, t.Source) {
+		if claimed[filepath.Base(t.Source)] || claimed[t.Source] || moved[t.Source] || offLimits(p, t.Source) {
 			continue
 		}
 		t := t

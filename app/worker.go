@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -349,6 +350,10 @@ func tick() {
 	err := checkWaitingWork(ctx, p)
 	if err == nil {
 		err = work(ctx, p)
+	}
+	if errors.Is(err, errParked) {
+		waitParked(ctx, p)
+		return
 	}
 	if err != nil {
 		liveLog("Problem: " + err.Error())

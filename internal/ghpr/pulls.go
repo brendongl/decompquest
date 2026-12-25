@@ -238,6 +238,19 @@ func (c *Client) ChangedSince(repo, commit, branch string) (files []string, ok b
 	return files, len(cmp.Files) < 300, nil
 }
 
+// Relation says how head stands to base in the project's history: "ahead", "behind", "identical" or "diverged".
+// It is "unknown" when GitHub no longer has one of them.
+func (c *Client) Relation(repo, base, head string) (string, error) {
+	var cmp struct {
+		Status string `json:"status"`
+	}
+	err := c.do("GET", "repos/"+repo+"/compare/"+url.PathEscape(base)+"..."+url.PathEscape(head), nil, &cmp)
+	if StatusCode(err) == 404 {
+		return "unknown", nil
+	}
+	return cmp.Status, err
+}
+
 // Sent describes one file we handed in, to find out later whether the project kept it.
 type Sent struct {
 	Path   string

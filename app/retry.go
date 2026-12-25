@@ -11,6 +11,9 @@ func retryCoolingDown(p *Piece, now time.Time) bool {
 	if p.Status == "declined" {
 		return true // the team said no, or already has it: never send the same piece again
 	}
+	if p.Status == "accepted" {
+		return true // the checked code here can be a little older than the team's, and not have it yet
+	}
 	if p.Blocked {
 		return true // the AI service said no; asking again, or asking differently, is not our call
 	}

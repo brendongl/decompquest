@@ -121,7 +121,7 @@ func projectAvailable(p Project) bool {
 			return false
 		}
 	}
-	return p.Supported && !p.Finished && p.ProgressPct < 99.995
+	return p.Supported && !noPin(p) && !p.Finished && p.ProgressPct < 99.995
 }
 
 // availableProjects are the ones this computer can work on right now.
@@ -157,6 +157,9 @@ func laterReason(p Project) string {
 			return "The team has not said whether AI help is welcome"
 		}
 		return "Only works on Linux computers for now"
+	}
+	if p.Supported && noPin(p) {
+		return "Being checked before anybody's computer runs them"
 	}
 	if isDiscConsole(p) {
 		return "Built in a way DecompQuest cannot follow yet"
