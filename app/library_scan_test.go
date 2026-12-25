@@ -427,7 +427,7 @@ func TestFirstShiftNeedsConsent(t *testing.T) {
 }
 
 func TestDefaultKeepsWorkHere(t *testing.T) {
-	if got := defaultConfig().HandIn; got != "later" {
+	if got := defaultConfig().HandIn; got != "" {
 		t.Fatalf("new installs must not send work before the player chooses: %q", got)
 	}
 }

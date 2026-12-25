@@ -46,7 +46,13 @@ function html() {
   return problem + page;
 }
 let lastPage = '';
+// Redrawing between press and release would swallow the click, so a redraw waits for the release.
+let pressedAt = -1e9;
+document.addEventListener('pointerdown', () => { pressedAt = performance.now(); }, true);
+document.addEventListener('click', () => { pressedAt = -1e9; }, true);
+document.addEventListener('pointerup', () => setTimeout(() => { if (pressedAt > 0) { pressedAt = -1e9; render(); } }), true);
 function render() {
+  if (performance.now() - pressedAt < 1000) return;
   const app = $('#app'), next = html();
   if (step === 'first' && next === lastPage) return; // let the first screen's animation finish
   lastPage = next;
@@ -418,7 +424,9 @@ async function loadFolders() {
   const r = await api('api/library/folders', {});
   const dolphin = r.folders.some(f => f.source === 'dolphin');
   const kept = (W.folders || []).filter(f => f.source === 'chosen');
-  W.folders = [...kept, ...r.folders.filter(f => !kept.some(k => k.path === f.path)).map((f, i) => ({ ...f, on: !kept.length && (dolphin ? f.source === 'dolphin' : i === 0) }))];
+  // The list may already be on screen from an earlier scan: a slow answer must not undo the player's ticks.
+  const ticked = new Map((W.folders || []).map(f => [f.path, f.on]));
+  W.folders = [...kept, ...r.folders.filter(f => !kept.some(k => k.path === f.path)).map((f, i) => ({ ...f, on: ticked.get(f.path) ?? (!kept.length && (dolphin ? f.source === 'dolphin' : i === 0)) }))];
   W.helper = { ready: r.helperReady, mb: r.helperMB };
 }
 function addFolder(path) {

@@ -45,7 +45,7 @@ type Config struct {
 	Projects []ProjectChoice `json:"projects"`
 
 	// Hand-in
-	HandIn      string `json:"handIn"` // "later" (keep work here until the player chooses) | "github" | "bot"
+	HandIn      string `json:"handIn"` // "" = not chosen yet | "github"; sending also needs a yes per game (handin_choice.go)
 	Nickname    string `json:"nickname"`
 	GitHubToken string `json:"githubToken,omitempty"`
 	GitHubUser  string `json:"githubUser,omitempty"`
@@ -90,7 +90,6 @@ func defaultConfig() Config {
 		RAMPct:      25,
 		DiskGB:      disk,
 		ShiftHours:  0,
-		HandIn:      "later",
 		Nickname:    "NightOwl_" + randCode(4),
 		StatsOptIn:  false,
 		InstallID:   randCode(16),
@@ -115,7 +114,7 @@ func loadConfig() {
 	cfg.ShiftActive = false
 	cfg.TimeFormat = normalizeTimeFormat(cfg.TimeFormat)
 	if !cfg.SetupDone && cfg.HandIn == "bot" {
-		cfg.HandIn = "later" // the old default was saved before anybody chose it
+		cfg.HandIn = "" // the old default was saved before anybody chose it
 	}
 	if a, err := filepath.Abs(cfg.WorkDir); err == nil && cfg.WorkDir != "" {
 		cfg.WorkDir = a

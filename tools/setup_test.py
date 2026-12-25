@@ -82,7 +82,7 @@ def check_first_run(browser, app_bin, width, height):
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), f"screen is wider than the window: {wide[:3]}"
 
             page.goto(base, wait_until="networkidle")
-            assert page.evaluate("!S.config.setupDone && !S.config.consentAt && S.config.handIn === 'later'")
+            assert page.evaluate("!S.config.setupDone && !S.config.consentAt && S.config.handIn === ''")
             page.evaluate("delete DQ.actions.demo; render()")
             assert page.locator('[data-act="demo"]').count() == 0, "no demo button without a demo"
             page.evaluate("DQ.actions.demo = () => {}; render()")
