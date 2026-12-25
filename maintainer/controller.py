@@ -596,7 +596,10 @@ class Controller:
             return False
         # Only the owner's titles: what the scout writes is then trusted, so outsiders must not be able to steer it.
         history = self.gh_json(["issue", "list", "--state", "all", "--limit", "80", "--author", self.owner(),
-                                "--json", "title,state"])
+                                "--json", "title,state,labels"])
+        # Problem reports can be filed with the owner's login; their titles are not the owner's words.
+        history = [{"title": i["title"], "state": i["state"]} for i in history
+                   if "user-report" not in {label["name"] for label in i.get("labels", [])}]
         with tempfile.TemporaryDirectory(prefix="sparecycles-scout-") as temporary:
             checkout = Path(temporary) / "repo"
             self.run(["git", "clone", "--quiet", "--depth", "1", f"https://github.com/{self.repo}.git", str(checkout)])

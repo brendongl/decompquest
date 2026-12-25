@@ -83,6 +83,7 @@ def build_command(version, sequence, public_key, goos, arch, output):
                   "main.handInBuild=true", f"main.githubClientID={github_client_id()}",
                   "main.registryURL=https://raw.githubusercontent.com/brendongl/decompquest/main/registry/projects.json",
                   "main.projectHome=https://github.com/brendongl/decompquest",
+                  "main.serviceURL=https://api.decompquest.com",
                   f"main.updatePublicKey={public_key}", f"main.updateSequence={sequence}",
                   "main.releaseMetadataRequired=true"):
         flags.extend(("-X", value))
