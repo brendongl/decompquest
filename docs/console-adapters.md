@@ -79,7 +79,9 @@ With `"workers": N` in the settings (up to 16), N functions are worked on at onc
 under its own name in the database. The AI never runs the compiler itself: its check script leaves a request in
 its folder, and the app compiles a copy of `attempt.c` in decompdecomp's sandbox and writes the answer back.
 That lets Codex run inside its own sandbox (no network; reads limited to its folder and the app's tools).
-Code fragments that no C can produce, and overlay names sitting on other code, are not handed out.
+Import and sync use the overlay unit to distinguish functions that share an address. They correct the names
+in place, keeping matches and attempts with the original code. The app skips unresolved overlay names and
+code fragments that no C can produce.
 
 With Codex, an attempt that reaches 90% gets one more session with more reasoning, and the higher-scoring file
 is kept.

@@ -45,19 +45,28 @@ def project(net, slug):
     return net._project(slug)
 
 
-def listed(manifest: dict) -> dict[int, tuple[str, int]]:
-    """{address: (name, size)} of the functions the project tracks and has not set aside."""
+def listed(manifest: dict) -> set[tuple[int, str]]:
+    """Keep each tracked name, even when an overlay shares a main-program address."""
     aside = {f.get("vram") for f in manifest.get("set_aside") or []}
-    return {f["vram"]: (f["name"], f["size"]) for f in manifest.get("layout") or [] if f["vram"] not in aside}
+    return {(f["vram"], f["name"]) for f in manifest.get("layout") or [] if f["vram"] not in aside}
 
 
 def tracked(home: Path, manifest: dict | None = None) -> set[tuple[int, str]]:
     """The addresses to work on and count. Our import can find more code (overlays) than the project tracks."""
     path = home / "tracked.json"
     if manifest is not None:
-        path.write_text(json.dumps(sorted((vram, name) for vram, (name, _) in listed(manifest).items())),
-                        encoding="utf-8")
+        path.write_text(json.dumps(sorted(listed(manifest))), encoding="utf-8")
     return {(vram, name) for vram, name in json.loads(path.read_text(encoding="utf-8"))}
+
+
+def reserve_name(held: set[str], base: str, rowid: int) -> str:
+    name = base
+    suffix = rowid
+    while name in held:
+        name = f"{base}__{suffix}"
+        suffix += 1
+    held.add(name)
+    return name
 
 
 def align_names(net, slug: str, manifest: dict):
@@ -65,39 +74,73 @@ def align_names(net, slug: str, manifest: dict):
 
     A game can hold two functions of one name (ResetEE, ResetEE_2), and versions of decompdecomp differ in which
     one gets the plain name. The project's files and new matches must use the project's choice. An overlay can
-    load over the main program, so an address alone does not pick a function: its size does too.
+    load over the main program, so the unit and size distinguish functions at the same address.
     """
     pid = project(net, slug)["id"]
-    layout = {f["vram"]: (f["name"], f["size"]) for f in manifest.get("layout") or []}
-    taken = {name for name, _ in layout.values()}
-    symbols = {s["address"]: s["name"] for s in manifest.get("symbols") or [] if s["name"] not in taken}
-    symbols.update({address: name for address, (name, _) in layout.items()})
+    layout = {f["name"]: (f["vram"], f["size"]) for f in manifest.get("layout") or []}
+    functions = layout.copy()
+    symbols = {}
+    for s in manifest.get("symbols") or []:
+        if s["name"] not in layout:
+            symbols[s["address"]] = (s["name"], None)
+            if s["kind"] == "func":  # the main function may only be named in the symbol list
+                functions[s["name"]] = (s["address"], s["size"])
+    # The symbol table has no unit. Keep the layout's precedence for its address-based lookup.
+    symbols.update({address: (name, size) for name, (address, size) in layout.items()})
     with net.store.tx() as db:
         for table, column in (("functions", "vram"), ("symbols", "address")):
             unit = "unit" if table == "functions" else "NULL AS unit"
             rows = db.execute(f"SELECT rowid AS id, name, {column} AS address, size, {unit} FROM {table} "
                               "WHERE project_id=?", (pid,)).fetchall()
 
-            def other_part(row):  # an ovl_X_ name means overlay X's function, not one at the same address
-                target = layout.get(row["address"], ("",))[0]
-                return table == "functions" and target.startswith("ovl_") \
-                    and not target.startswith(f"{row['unit']}_")
-
-            chosen = {}  # address -> the one row there that the project means
-            for row in sorted(rows, key=lambda r: (other_part(r),
-                                                   r["address"] in layout and r["size"] != layout[r["address"]][1],
-                                                   r["name"].startswith("ovl_"), r["id"])):
-                chosen.setdefault(row["address"], row["id"])
-            want = {row["id"]: symbols[row["address"]] for row in rows
-                    if row["address"] in symbols and chosen[row["address"]] == row["id"]}
-            used = taken | set(symbols.values())
+            candidates = {}
+            for row in rows:
+                candidates.setdefault(row["address"], []).append(row)
+            if table == "functions":
+                names = functions.items()
+            else:
+                names = [(name, (address, size)) for address, (name, size) in symbols.items()]
+            want = {}
+            for name, (address, size) in names:
+                available = [r for r in candidates.get(address, ()) if r["id"] not in want
+                             and (table == "symbols" or fits_unit(name, r["unit"]))]
+                if available:
+                    row = min(available, key=lambda r: (size is not None and r["size"] != size,
+                                                        r["name"] != name, r["id"]))
+                    want[row["id"]] = name
+            if table == "functions":
+                # The import can know overlays absent from the save. Move their names only
+                # to an unambiguous row left over after the project's choices.
+                imported = {}
+                for row in rows:
+                    name = row["name"]
+                    if name in functions or not misfiled(name, row["unit"]):
+                        continue
+                    targets = [r for r in candidates[row["address"]] if r["id"] not in want
+                               and fits_unit(name, r["unit"]) and not fits_unit(r["name"], r["unit"])]
+                    if len(targets) == 1:
+                        imported.setdefault(targets[0]["id"], []).append(name)
+                for rowid, choices in imported.items():
+                    if len(choices) == 1:
+                        want[rowid] = choices[0]
+            used = {name for name, _ in names}
+            held = used | set(want.values()) | {r["name"] for r in rows if r["id"] not in want}
             for row in rows:  # anyone else holding one of those names moves aside
-                if row["id"] not in want and row["name"] in used:
-                    want[row["id"]] = f"{row['name']}__{row['address']:08X}_{row['id']}"
+                if row["id"] in want:
+                    continue
+                if table == "functions" and misfiled(row["name"], row["unit"]):
+                    base = f"func_{row['address']:08X}"
+                elif row["name"] in used:
+                    base = f"{row['name']}__{row['address']:08X}_{row['id']}"
+                else:
+                    continue
+                want[row["id"]] = reserve_name(held, base, row["id"])
             changed = [(row["id"], want[row["id"]]) for row in rows
                        if row["id"] in want and want[row["id"]] != row["name"]]
+            held.update(row["name"] for row in rows)
             for rowid, _ in changed:  # out of the way first: two rows can be swapping names
-                db.execute(f"UPDATE {table} SET name=? WHERE rowid=?", (f"__dq_{rowid}", rowid))
+                temporary = reserve_name(held, f"__dq_{rowid}", rowid)
+                db.execute(f"UPDATE {table} SET name=? WHERE rowid=?", (temporary, rowid))
             for rowid, name in changed:
                 db.execute(f"UPDATE {table} SET name=? WHERE rowid=?", (name, rowid))
         known = {r["name"] for r in db.execute("SELECT name FROM symbols WHERE project_id=?", (pid,))}
@@ -131,12 +174,23 @@ def public_names_only(net, pid: int, manifest: dict) -> dict[str, str]:
             else:
                 db.execute("UPDATE symbols SET name=? WHERE rowid=?", (auto, row["id"]))
                 held.add(auto)
-        functions = {r["name"] for r in db.execute("SELECT name FROM functions WHERE project_id=?", (pid,))}
-        for row in db.execute("SELECT id, name, vram, asm, seed FROM functions WHERE project_id=?", (pid,)).fetchall():
+        rows = db.execute("SELECT id, name, unit, vram, asm, seed FROM functions WHERE project_id=?",
+                          (pid,)).fetchall()
+        functions = public | {r["name"] for r in rows}
+        renamed = {}
+        for row in rows:
             name = row["name"]
-            if name not in public and not AUTO_NAME.match(name) and f"func_{row['vram']:08X}" not in functions:
-                mapping[name] = name = f"func_{row['vram']:08X}"
-                functions.add(name)
+            if name not in public and not AUTO_NAME.match(name):
+                auto = f"func_{row['vram']:08X}"
+                # Keep the overlay's local identity, but use public names in code.
+                if name.startswith("ovl_") and fits_unit(name, row["unit"]):
+                    mapping[name] = auto
+                elif auto not in functions:
+                    mapping[name] = renamed[name] = auto
+                    functions.add(auto)
+        # A draft can reference a function that appears later in the database.
+        for row in rows:
+            name = renamed.get(row["name"], row["name"])
             asm, seed = (rename(text, mapping) for text in (row["asm"], row["seed"]))
             if (name, asm, seed) != (row["name"], row["asm"], row["seed"]):
                 db.execute("UPDATE functions SET name=?, asm=?, seed=? WHERE id=?", (name, asm, seed, row["id"]))
@@ -269,6 +323,7 @@ def sync(args):
     save = Path(args.save)
     manifest = json.loads((save / MANIFEST).read_text(encoding="utf-8"))
     net = open_network(Path(args.home))
+    align_names(net, args.slug, manifest)
     agent, _ = net.local_agent("restored")
     refresh(net, args.slug, save, manifest, agent)
     emit({"slug": args.slug, **totals(net, args.slug, tracked(Path(args.home), manifest))})
@@ -331,9 +386,15 @@ def pick(args):
     emit({"name": row["name"], "vram": row["vram"], "size": row["size"], "unit": row["unit"] or ""})
 
 
+def fits_unit(name: str, unit: str) -> bool:
+    if (unit or "").startswith("ovl_"):
+        return name.startswith(f"{unit}_")
+    return not name.startswith("ovl_")
+
+
 def misfiled(name: str, unit: str) -> bool:
     """An overlay's function name sitting on other code: a match there would be filed under the wrong one."""
-    return name.startswith("ovl_") and not name.startswith(f"{unit}_")
+    return name.startswith("ovl_") and not fits_unit(name, unit)
 
 
 def judge(net, slug, name, source_path: Path) -> tuple[bool, float, str]:

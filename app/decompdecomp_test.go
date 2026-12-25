@@ -3,11 +3,23 @@ package main
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"runtime"
 	"testing"
 )
+
+func TestDecompdecompOverlayNames(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("decompdecomp saves are Linux only")
+	}
+	cmd := exec.Command("python3", "-m", "unittest", "decompdecomp.test_dq_dd")
+	cmd.Env = append(os.Environ(), "PYTHONDONTWRITEBYTECODE=1")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("overlay name tests: %v\n%s", err, out)
+	}
+}
 
 func TestDecompdecompCatalogueEntryNeedsReviewedRepository(t *testing.T) {
 	p, ok := ddApply(Project{Repo: "ensapra/champions-of-norrath", AIPolicy: "welcomes", Template: "anything", SHA1: "other"})
