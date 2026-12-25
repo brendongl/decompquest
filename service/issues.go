@@ -80,7 +80,7 @@ func (t *tracker) start() {
 	var me struct {
 		Login string `json:"login"`
 	}
-	switch err := t.gh.API("GET", "user", nil, &me); {
+	switch err := t.gh.Call("GET", "user", nil, &me); {
 	case len(t.trusted) == 0:
 		log.Print("agent pickup is off: DQ_TRUSTED_LOGINS is empty, so reports cannot be told apart from the owner's issues")
 	case err != nil || me.Login == "":
@@ -104,7 +104,7 @@ var errStop = errors.New("GitHub did not mark the issue as a stranger's report")
 
 func (t *tracker) create(p problem) (int, error) {
 	var made issue
-	err := t.gh.API("POST", "repos/"+t.repo+"/issues", map[string]any{
+	err := t.gh.Call("POST", "repos/"+t.repo+"/issues", map[string]any{
 		"title": issueTitle(p), "body": issueBody(p), "labels": t.labels(),
 	}, &made)
 	if err != nil {
@@ -124,14 +124,14 @@ func (t *tracker) verify(made issue) error {
 	if safe {
 		return nil
 	}
-	return errors.Join(errStop, t.gh.API("PATCH", fmt.Sprintf("repos/%s/issues/%d", t.repo, made.Number),
+	return errors.Join(errStop, t.gh.Call("PATCH", fmt.Sprintf("repos/%s/issues/%d", t.repo, made.Number),
 		map[string]any{"state": "closed", "state_reason": "not_planned"}, nil))
 }
 
 // find looks for an issue that was created although we never heard back.
 func (t *tracker) find(p problem) (int, error) {
 	var recent []issue
-	if err := t.gh.API("GET", "repos/"+t.repo+"/issues?state=all&per_page=100&labels="+url.QueryEscape(reportLabel), nil, &recent); err != nil {
+	if err := t.gh.Call("GET", "repos/"+t.repo+"/issues?state=all&per_page=100&labels="+url.QueryEscape(reportLabel), nil, &recent); err != nil {
 		return 0, err
 	}
 	for _, i := range recent {
@@ -348,13 +348,13 @@ func (s *service) follow() {
 }
 
 func (t *tracker) comment(number, count int) error {
-	return t.gh.API("POST", fmt.Sprintf("repos/%s/issues/%d/comments", t.repo, number),
+	return t.gh.Call("POST", fmt.Sprintf("repos/%s/issues/%d/comments", t.repo, number),
 		map[string]string{"body": fmt.Sprintf("At least %d app users have now reported this problem.", count)}, nil)
 }
 
 func (t *tracker) state(number int) (string, string, error) {
 	var i issue
-	if err := t.gh.API("GET", fmt.Sprintf("repos/%s/issues/%d", t.repo, number), nil, &i); err != nil {
+	if err := t.gh.Call("GET", fmt.Sprintf("repos/%s/issues/%d", t.repo, number), nil, &i); err != nil {
 		return "", "", err
 	}
 	if i.State == "closed" {
@@ -379,7 +379,7 @@ func (t *tracker) fixedIn(number int) string {
 		Event    string `json:"event"`
 		CommitID string `json:"commit_id"`
 	}
-	if t.gh.API("GET", fmt.Sprintf("repos/%s/issues/%d/events?per_page=100", t.repo, number), nil, &events) == nil {
+	if t.gh.Call("GET", fmt.Sprintf("repos/%s/issues/%d/events?per_page=100", t.repo, number), nil, &events) == nil {
 		for _, e := range events {
 			if e.Event == "closed" {
 				commit = e.CommitID
@@ -392,7 +392,7 @@ func (t *tracker) fixedIn(number int) string {
 			MergedAt    string `json:"merged_at"`
 		}
 		owner, _, _ := strings.Cut(t.repo, "/")
-		_ = t.gh.API("GET", fmt.Sprintf("repos/%s/pulls?state=closed&head=%s:agent/issue-%d", t.repo, owner, number), nil, &pulls)
+		_ = t.gh.Call("GET", fmt.Sprintf("repos/%s/pulls?state=closed&head=%s:agent/issue-%d", t.repo, owner, number), nil, &pulls)
 		for _, p := range pulls {
 			if p.MergedAt != "" {
 				commit = p.MergeCommit
@@ -407,7 +407,7 @@ func (t *tracker) fixedIn(number int) string {
 		Tag   string `json:"tag_name"`
 		Draft bool   `json:"draft"`
 	}
-	if t.gh.API("GET", "repos/"+t.repo+"/releases?per_page=20", nil, &releases) != nil {
+	if t.gh.Call("GET", "repos/"+t.repo+"/releases?per_page=20", nil, &releases) != nil {
 		return ""
 	}
 	found := ""
@@ -418,7 +418,7 @@ func (t *tracker) fixedIn(number int) string {
 		var c struct {
 			Status string `json:"status"`
 		}
-		if t.gh.API("GET", "repos/"+t.repo+"/compare/"+commit+"..."+url.PathEscape(r.Tag), nil, &c) != nil || (c.Status != "ahead" && c.Status != "identical") {
+		if t.gh.Call("GET", "repos/"+t.repo+"/compare/"+commit+"..."+url.PathEscape(r.Tag), nil, &c) != nil || (c.Status != "ahead" && c.Status != "identical") {
 			break
 		}
 		found = strings.TrimPrefix(r.Tag, "v")

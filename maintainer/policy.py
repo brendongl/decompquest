@@ -12,6 +12,7 @@ PROTECTED_PREFIXES = (
     "internal/",
     "maintainer/",
     "relay/",
+    "service/",
     "tools/",
 )
 PROTECTED_FILES = {
@@ -40,6 +41,8 @@ PROTECTED_FILES = {
     "app/main.go",
     "app/providers.go",
     "app/remote.go",
+    "app/report_stats.go",
+    "app/report_api.go",
     "app/system.go",
     "app/tools.go",
     "app/trees.go",
