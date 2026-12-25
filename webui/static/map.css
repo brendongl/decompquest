@@ -1,5 +1,4 @@
-/* Game map and share card. Colours: --m-* are also read by map.js, so the legend and the canvas always agree. */
-:root{--m-none:#2a2f55;--m-part:#7a5ad0;--m-done:#1f9c7c;--m-mine:#ffb547;--m-ring:#121428}
+/* Game map and share card. The map's own colours are in map.js, because they are painted on a canvas. */
 .mapcard{display:block;width:100%;margin-top:14px;text-align:left;border-radius:10px}
 .mapcard:focus-visible,#mapview :focus-visible{outline:2px solid var(--ink);outline-offset:2px}
 .maphost{display:block;height:112px;border-radius:10px 10px 10px 0;overflow:hidden;background:var(--panel2);position:relative;clip-path:polygon(0 0,calc(100% - 18px) 0,100% 18px,100% 100%,18px 100%,0 calc(100% - 18px))}
@@ -26,7 +25,7 @@
 .mv-bar .sep{color:var(--mute)}
 .mv-bar nav{flex:1;display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
 .mv-bar>div{display:flex;gap:8px}
-.mapwrap{position:relative;flex:1;min-height:200px;background:var(--m-ring);border-radius:6px;overflow:hidden;touch-action:manipulation}
+.mapwrap{position:relative;flex:1;min-height:200px;background:#121428;border-radius:6px;overflow:hidden;touch-action:manipulation}
 .mapwrap canvas{cursor:zoom-in}
 .mapwrap.leaf canvas{cursor:default}
 .mapsel{position:absolute;pointer-events:none;border:2px solid #fff;box-shadow:0 0 0 1px #000a;display:none}

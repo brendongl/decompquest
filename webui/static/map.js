@@ -2,7 +2,7 @@
 'use strict';
 (() => {
 const NONE = 0, PART = 1, DONE = 2, UNKNOWN_PART = 101;
-const COLORS = { none: '#2a2f55', part: '#7a5ad0', done: '#1f9c7c', mine: '#ffb547', back: '#121428' }; // keep in step with map.css
+const COLORS = { none: '#2a2f55', part: '#7a5ad0', done: '#1f9c7c', mine: '#ffb547', back: '#121428' };
 const MINE = ['rebuilt', 'sent', 'accepted'];
 const FONT = '"Space Grotesk", system-ui, sans-serif';
 const store = {};          // game id -> what the server told us
