@@ -199,7 +199,8 @@ def check_pages(out: Path) -> dict[str, PageParser]:
     assert set(pages) == {"index.html", "faq.html", "how-its-built.html", "terms.html"}
     for name, page in pages.items():
         raw = (out / name).read_text(encoding="utf-8")
-        assert page.scripts == 0, f"{name}: the site must work without scripts"
+        # Only the form for game projects may use a script, its own one, and it says how to do without.
+        assert page.scripts == raw.count('<script src="add.js" defer></script>') == (name == "add.html"), f"{name}: the site must work without scripts"
         assert "{{" not in raw, f"{name}: unfilled template value"
         assert len(page.ids) == len(set(page.ids)), f"{name}: duplicate id"
         assert HOME in raw and "https://github.com/brendongl/decompquest" in raw
@@ -259,6 +260,19 @@ def check_record_page(out: Path) -> None:
     assert len(json.loads((out / "record.json").read_text(encoding="utf-8"))["changes"]) == 14
 
 
+def check_add_page(out: Path) -> None:
+    raw, script = (out / "add.html").read_text(encoding="utf-8"), (out / "add.js").read_text(encoding="utf-8")
+    assert "<noscript>" in raw and "team-file.html" in raw and "issues/new" in raw, "the page must work by hand too"
+    for word in ("innerHTML", "insertAdjacentHTML", "document.write", "localStorage", "cookie", "eval("):
+        assert word not in script, f"add.js must not use {word}"
+    assert set(re.findall(r"https://[a-z.]+", script)) == {"https://api.decompquest.com", "https://github.com", "https://decompquest.com"}
+    schema = json.loads((out / "decompquest.schema.json").read_text(encoding="utf-8"))
+    sample = json.loads(re.search(r"(?s)<pre class=\"file-text\">(.*?)</pre>", raw)[1])
+    assert set(schema["required"]) <= set(sample) <= set(schema["properties"]), "the example does not fit the schema"
+    for name in schema["properties"]:
+        assert name in script or name in ("paused", "pauseReason"), f"the form cannot fill in {name}"
+
+
 def check_readmes(mode: str) -> None:
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     launch = build_site.launch_readme()
@@ -283,6 +297,7 @@ def main() -> None:
         build_site.build(record, root / "preview", "preview")
         check_preview(root / "preview")
         check_record_page(root / "preview")
+        check_add_page(root / "preview")
         build_site.build(record, root / "launch", "launch", draft=True)
         check_launch(root / "launch")
         check_record_page(root / "launch")

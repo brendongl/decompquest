@@ -98,6 +98,10 @@ def faq(markdown: str, name: str = "Questions and answers", contents: str = "Que
         items.append(f'<li><a href="#{slug(heading)}">{inline(heading)}</a></li>')
         blocks = []
         for block in re.split(r"\n\s*\n", body.strip()):
+            code = re.fullmatch(r"```\w*\n(.*)\n```", block.strip(), re.S)
+            if code:
+                blocks.append(f'<pre class="file-text">{esc(code[1], quote=False)}</pre>')
+                continue
             # A list may follow its introduction without a blank line.
             lead, *points = re.split(r"(?m)^- ", block)
             if lead.strip():
@@ -302,6 +306,14 @@ def build(record: dict[str, Any], out: Path, mode: str, *, draft: bool = False) 
     page("terms.html", "DecompQuest terms",
          "What you agree to when you use DecompQuest: your AI account, your games and the work you send.",
          faq((ROOT / "docs/TERMS.md").read_text(encoding="utf-8"), "Terms", "Sections"))
+    page("add.html", "Add your decomp project to DecompQuest",
+         "For teams that rebuild a game's code: say yes to checked, AI-assisted pull requests, on your own terms, with one file in your repository.",
+         (SITE / "add.html").read_text(encoding="utf-8"))
+    page("team-file.html", "decompquest.json explained",
+         "The file a game project keeps in its repository to accept DecompQuest work: every entry, how to stop, and what is checked.",
+         faq((ROOT / "docs/team-file.md").read_text(encoding="utf-8"), "The team file", "Sections"))
+    shutil.copy(SITE / "add.js", out / "add.js")
+    shutil.copy(SITE / "decompquest.schema.json", out / "decompquest.schema.json")
     if mode == "launch":
         page("", "DecompQuest: put your leftover AI time to work",
              "A free app for Windows and Linux. Your AI helps rebuild the code of GameCube and Wii games, and every piece is checked against the original.",

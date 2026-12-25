@@ -1,6 +1,9 @@
 package teamfile
 
 import (
+	"encoding/json"
+	"os"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -56,5 +59,46 @@ func TestBlocked(t *testing.T) {
 		if Blocked(p, file) != want {
 			t.Errorf("%s", file)
 		}
+	}
+}
+
+// The published schema, the documentation and this package describe the same file.
+func TestSchemaAndDocsAgree(t *testing.T) {
+	b, err := os.ReadFile("../../site/decompquest.schema.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var schema struct {
+		Required   []string `json:"required"`
+		Properties map[string]struct {
+			Pattern  string `json:"pattern"`
+			Maximum  int    `json:"maximum"`
+			MaxItems int    `json:"maxItems"`
+		} `json:"properties"`
+	}
+	if err := json.Unmarshal(b, &schema); err != nil {
+		t.Fatal(err)
+	}
+	docs, err := os.ReadFile("../../docs/team-file.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	kind := reflect.TypeOf(File{})
+	for i := 0; i < kind.NumField(); i++ {
+		name, _, _ := strings.Cut(kind.Field(i).Tag.Get("json"), ",")
+		if _, ok := schema.Properties[name]; !ok {
+			t.Errorf("the schema does not know %q", name)
+		}
+		if name != "$schema" && !strings.Contains(string(docs), "`"+name+"`") {
+			t.Errorf("the documentation does not explain %q", name)
+		}
+	}
+	if len(schema.Properties) != kind.NumField() {
+		t.Error("the schema has entries the parser refuses")
+	}
+	p := schema.Properties
+	if p["maxOpen"].Maximum != MaxOpen || p["batch"].Maximum != MaxBatch || p["doNotTouch"].MaxItems != 30 || p["rules"].MaxItems != 10 ||
+		p["branchPrefix"].Pattern != prefixRe.String() || p["targetBranch"].Pattern != branchRe.String() || p["version"].Pattern != versionRe.String() {
+		t.Error("the schema and the parser have different limits")
 	}
 }
