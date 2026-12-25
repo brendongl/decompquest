@@ -109,7 +109,7 @@ func handInView(owner bool) map[string]any {
 			x = handInPiece{"waiting", v.Text}
 			if v.Code == "ask" || v.Code == "kept" || v.Code == "disabled" || v.Code == "consent" || v.Code == "" {
 				x.State = "verified"
-			} else if own := pieceWait[r.project][r.id]; own != "" && (v.Code == "claimed" || v.Code == "gather") {
+			} else if own := pieceWait[r.project][r.id]; own != "" && (v.Code == "claimed" || v.Code == "held" || v.Code == "gather") {
 				x.Text = own
 			}
 		}

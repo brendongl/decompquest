@@ -42,6 +42,10 @@ type launchEntry struct {
 	Paused      bool     `json:"paused"`
 	PauseReason string   `json:"pauseReason,omitempty"`
 	Rules       []string `json:"rules,omitempty"` // extra wishes, shown to the user as plain text
+	// ClaimIssue: the team wants an issue opened for every file first. This version cannot do that, so it
+	// does not send to such a team; a later one may.
+	ClaimIssue   bool   `json:"claimIssue,omitempty"`
+	BranchPrefix string `json:"branchPrefix,omitempty"` // instead of "decompquest/", such as "unit/"
 }
 
 type launchPolicy map[string]launchEntry
@@ -62,6 +66,8 @@ func parseLaunchPolicy(b []byte) (launchPolicy, error) {
 			Paused      bool     `json:"paused"`
 			PauseReason string   `json:"pauseReason"`
 			Rules       []string `json:"rules"`
+			ClaimIssue  bool     `json:"claimIssue"`
+			BranchStart string   `json:"branchPrefix"`
 		} `json:"projects"`
 	}
 	d := json.NewDecoder(bytes.NewReader(b))
@@ -81,7 +87,7 @@ func parseLaunchPolicy(b []byte) (launchPolicy, error) {
 	out := launchPolicy{}
 	for _, p := range in.Projects {
 		e := launchEntry{ID: p.ID, Repo: p.Repo, Consent: p.Consent, ConsentURL: p.ConsentURL, MaxOpen: defaultOpen, Batch: defaultBatch,
-			Paused: p.Paused, PauseReason: p.PauseReason, Rules: p.Rules}
+			Paused: p.Paused, PauseReason: p.PauseReason, Rules: p.Rules, ClaimIssue: p.ClaimIssue, BranchPrefix: p.BranchStart}
 		if p.MaxOpen != nil {
 			e.MaxOpen = *p.MaxOpen
 		}
@@ -121,6 +127,9 @@ func (e launchEntry) check() error {
 	if e.MaxOpen < 0 || e.MaxOpen > maxOpenCap || e.Batch < 1 || e.Batch > maxBatchCap {
 		return errors.New("limits are out of range")
 	}
+	if e.BranchPrefix != "" && !safePrefix.MatchString(e.BranchPrefix) {
+		return errors.New("branchPrefix must be one short lowercase word and a slash")
+	}
 	if len(e.Rules) > 10 || !plainText(e.PauseReason, 200) {
 		return errors.New("text is too long or unreadable")
 	}
@@ -135,6 +144,8 @@ func (e launchEntry) check() error {
 func plainText(s string, n int) bool {
 	return len(s) <= n && strings.IndexFunc(s, func(r rune) bool { return !unicode.IsPrint(r) }) < 0
 }
+
+var safePrefix = regexp.MustCompile(`^[a-z][a-z0-9-]{0,19}/$`)
 
 var (
 	polMu     sync.Mutex

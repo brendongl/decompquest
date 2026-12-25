@@ -303,7 +303,8 @@ func tick() {
 			}
 		}
 	}
-	if !found {
+	checks := projectsToCheck(p.ID)
+	if !found && len(checks) == 0 {
 		setLive("waiting", noGameReason())
 		return
 	}
@@ -338,6 +339,13 @@ func tick() {
 	if isDD(p) {
 		work = ddWorkOnce
 	}
+	checkOthers(ctx, checks)
+	if !found || ctx.Err() != nil {
+		return
+	}
+	stMu.Lock()
+	live.Project = p.ID
+	stMu.Unlock()
 	err := checkWaitingWork(ctx, p)
 	if err == nil {
 		err = work(ctx, p)
@@ -454,39 +462,6 @@ func summarizeEvent(ln string) string {
 		}
 	}
 	return ""
-}
-
-// claimedSources: files someone else has an open issue/PR about (we never take over claimed work).
-func claimedSources(p Project) map[string]bool {
-	out := map[string]bool{}
-	for rel := range claimedByPulls(p) {
-		out[rel] = true // full path, from the files of open pull requests
-	}
-	b, err := githubAPI("GET", "repos/"+p.Repo+"/issues?state=open&per_page=100", nil, getConfig().GitHubToken)
-	if err != nil {
-		return out
-	}
-	var is []struct {
-		Title string `json:"title"`
-		User  struct {
-			Login string `json:"login"`
-		} `json:"user"`
-	}
-	_ = json.Unmarshal(b, &is)
-	me := getConfig().GitHubUser
-	for _, i := range is {
-		if me != "" && i.User.Login == me {
-			continue
-		}
-		for _, w := range strings.FieldsFunc(i.Title, func(r rune) bool { return r == ' ' || r == ':' || r == ',' || r == '`' }) {
-			if strings.Contains(w, ".c") || strings.Contains(w, "/") {
-				out[filepath.Base(w)] = true
-				out[strings.TrimSuffix(filepath.Base(w), filepath.Ext(w))+".cpp"] = true
-				out[strings.TrimSuffix(filepath.Base(w), filepath.Ext(w))+".c"] = true
-			}
-		}
-	}
-	return out
 }
 
 // pctText never rounds an unfinished match up to 100%.

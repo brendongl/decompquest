@@ -116,6 +116,33 @@ func (c *Client) OpenPulls(repo string) ([]Pull, error) {
 	return nil, fmt.Errorf("%s has too many open pull requests to check", repo)
 }
 
+// Issue is an open issue; GitHub lists pull requests here too.
+type Issue struct {
+	Number int    `json:"number"`
+	Title  string `json:"title"`
+	User   login  `json:"user"`
+}
+
+// OpenIssues lists every open issue of repo. It never returns a partial list.
+func (c *Client) OpenIssues(repo string) ([]Issue, error) {
+	var all []Issue
+	for page := 1; page <= maxPullPage; page++ {
+		var got []Issue
+		err := c.do("GET", fmt.Sprintf("repos/%s/issues?state=open&per_page=100&page=%d", repo, page), nil, &got)
+		if StatusCode(err) == 410 { // the project has issues switched off
+			return nil, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, got...)
+		if len(got) < 100 {
+			return all, nil
+		}
+	}
+	return nil, fmt.Errorf("%s has too many open issues to check", repo)
+}
+
 // PullFiles lists the files a pull request touches. The answer cannot change while its newest
 // commit stays the same, so it is asked for once per commit.
 func (c *Client) PullFiles(repo string, p Pull) ([]string, error) {

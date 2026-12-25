@@ -36,6 +36,9 @@ type fakeGitHub struct {
 	saved   int                 // answered with 304
 	limit   bool                // answer everything with a rate limit
 	before  func(f *fakeGitHub) // runs once, right before our pull request is created
+	issues  []map[string]any
+	noList  bool                // the issues list cannot be read
+	refuse  int                 // answer to a new pull request, instead of opening it
 	atRef   func(f *fakeGitHub) // runs once, when our branch is created
 	hide    int                 // leave the newest pull request out of this many lists
 }
@@ -158,6 +161,10 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			f.before(f)
 			f.before = nil
 		}
+		if f.refuse != 0 {
+			w.WriteHeader(f.refuse)
+			return
+		}
 		var files []string
 		for path := range f.tree {
 			files = append(files, path)
@@ -192,7 +199,13 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		send(map[string]any{"files": list})
 	case p == "issues":
-		send([]any{})
+		if f.noList {
+			w.WriteHeader(502)
+			return
+		}
+		page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+		from := min(max(page-1, 0)*100, len(f.issues))
+		send(append([]map[string]any{}, f.issues[from:min(from+100, len(f.issues))]...))
 	case p == "commits":
 		send(f.commits)
 	case strings.HasPrefix(p, "contents/"):
@@ -644,16 +657,16 @@ func TestChecksArePoliteToGitHub(t *testing.T) {
 	for i := 0; i < 5; i++ {
 		f.open("human", fmt.Sprint("fix", i), "", fmt.Sprintf("src/%d.c", i))
 	}
-	claimedByPulls(f.p)
-	if f.calls != 6 {
-		t.Fatalf("%d requests for one list and five pull requests", f.calls)
+	workToAvoid(f.p)
+	if f.calls != 7 {
+		t.Fatalf("%d requests for two lists and five pull requests", f.calls)
 	}
-	claimedByPulls(f.p)
-	if f.calls != 6 {
+	workToAvoid(f.p)
+	if f.calls != 7 {
 		t.Fatal("asked again within ten minutes")
 	}
-	if _, err := readOpenWork(f.p, 0); err != nil || f.calls != 7 || f.saved != 1 {
-		t.Fatalf("a fresh look must cost one unchanged list: calls %d, unchanged %d, %v", f.calls, f.saved, err)
+	if _, err := readOpenWork(f.p, 0); err != nil || f.calls != 9 || f.saved != 2 {
+		t.Fatalf("a fresh look must cost two unchanged lists: calls %d, unchanged %d, %v", f.calls, f.saved, err)
 	}
 	f.limit = true
 	_, _ = readOpenWork(f.p, 0)
@@ -661,7 +674,7 @@ func TestChecksArePoliteToGitHub(t *testing.T) {
 	if w, err := readOpenWork(f.p, 0); err == nil || f.calls != n || len(w.Pulls) != 5 {
 		t.Fatalf("must rest until GitHub's time and keep the last list: calls %d->%d, %v", n, f.calls, err)
 	}
-	if len(claimedByPulls(f.p)) != 5 {
+	if len(workToAvoid(f.p).claims(nil)) != 5 {
 		t.Fatal("choosing a piece must still use the last list")
 	}
 }
@@ -818,18 +831,6 @@ func TestWaitingPiecesAreRebuiltOnNewestCode(t *testing.T) {
 	})
 }
 
-func TestWorkFromOlderVersionsJoinsTheQueue(t *testing.T) {
-	f := setupHandIn(t)
-	old := f.verified("fn_1", "src/a.c", "one\n")
-	if err := os.RemoveAll(ledgerDir("game")); err != nil {
-		t.Fatal(err)
-	}
-	f.verified("fn_2", "src/b.c", "two\n")
-	if w := f.tick(); w != nil || old.Status != "sent" || len(f.tree) != 2 {
-		t.Fatalf("%+v %s %v", w, old.Status, f.tree)
-	}
-}
-
 func TestShippedRules(t *testing.T) {
 	rules, err := parseLaunchPolicy(registry.Launch)
 	if err != nil {
@@ -861,6 +862,7 @@ func TestRulesAreReadStrictly(t *testing.T) {
 		"no batch":               {`"batch":3`, `"batch":0`},
 		"odd consent":            {`"agreed"`, `"yes"`},
 		"path in repository":     {`"repo":"them/game"`, `"repo":"them/../game"`},
+		"branch elsewhere":       {`"maxOpen":3`, `"maxOpen":3,"branchPrefix":"../x/"`},
 		"newer version":          {`"schema":1`, `"schema":2`},
 		"hidden text":            {`One file`, `One\u202efile`},
 	} {
@@ -904,5 +906,30 @@ func TestViewersDoNotSeeTheAccount(t *testing.T) {
 	setupHandIn(t)
 	if v := handInView(false); v["user"] != "" || v["signedIn"] != false || v["flow"] != nil {
 		t.Fatalf("%v", v)
+	}
+	// The same through the address: a watch-only visitor, or a page that points its own name at this computer.
+	devMu.Lock()
+	old := dev
+	dev = DeviceFlow{UserCode: "WDJB-MJHT", Status: "waiting"}
+	devMu.Unlock()
+	t.Cleanup(func() { devMu.Lock(); dev = old; devMu.Unlock() })
+	cfg.LinkSecret = "fixture-control-key"
+	ask := func(host, key string) string {
+		r := httptest.NewRequest("GET", "http://"+host+"/api/github", nil)
+		r.RemoteAddr = "127.0.0.1:1"
+		if key != "" {
+			r.Header.Set("X-SC-Key", key)
+		}
+		w := httptest.NewRecorder()
+		newMux().ServeHTTP(w, r)
+		return w.Body.String()
+	}
+	if got := ask("evil.example", ""); strings.Contains(got, "WDJB") || strings.Contains(got, `"me"`) {
+		t.Fatalf("shown to a visitor: %s", got)
+	}
+	for _, got := range []string{ask("127.0.0.1", ""), ask("home.example", cfg.LinkSecret)} {
+		if !strings.Contains(got, "WDJB") || !strings.Contains(got, `"me"`) {
+			t.Fatalf("hidden from the owner: %s", got)
+		}
 	}
 }

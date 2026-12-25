@@ -7,11 +7,16 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/sparecycles/sparecycles/internal/recipes"
@@ -30,8 +35,9 @@ type ledger struct {
 }
 
 var (
-	ledMu     sync.Mutex
-	recheckAt = map[string]time.Time{} // newest code downloaded for a check; used by the work loop only
+	ledMu       sync.Mutex
+	recheckAt   = map[string]time.Time{} // newest code downloaded for a check; used by the work loop only
+	recheckNext = map[string]time.Time{} // after a problem, not before this; used by the work loop only
 
 	// The two steps that need the network and the project's own compiler; tests replace them.
 	newestCode = func(ctx context.Context, p Project) error {
@@ -122,10 +128,20 @@ func overlayNow(id string) (map[string]string, error) {
 	return out, failed
 }
 
-// recordVerified adds newly verified pieces to the queue as one step. Ready pieces that no step mentions
-// come from versions of the app that kept no queue; their changes are part of this step too.
+// recordVerified adds newly verified pieces to the queue. Ready pieces that no step mentions come from
+// versions of the app that kept no queue; they are added too, split up as far as is safe.
 func recordVerified(id string, pieces ...string) error {
-	ready := readyPieces(id)
+	stMu.Lock()
+	byID, order := map[string]*Piece{}, []string{}
+	for _, pc := range st.Pieces {
+		if pc.Project == id {
+			byID[pc.ID] = pc
+			if pc.Status == "ready" {
+				order = append(order, pc.ID)
+			}
+		}
+	}
+	stMu.Unlock()
 	ledMu.Lock()
 	defer ledMu.Unlock()
 	l := loadLedger(id)
@@ -135,15 +151,14 @@ func recordVerified(id string, pieces ...string) error {
 			known[pc] = true
 		}
 	}
-	for _, pc := range pieces {
-		known[pc] = true
-	}
-	for _, pc := range ready {
-		if !known[pc.ID] {
-			pieces = append(pieces, pc.ID)
+	var fresh []*Piece
+	for _, pc := range append(order, pieces...) {
+		if !known[pc] && byID[pc] != nil {
+			known[pc] = true
+			fresh = append(fresh, byID[pc])
 		}
 	}
-	if len(pieces) == 0 {
+	if len(fresh) == 0 {
 		return nil
 	}
 	now, err := overlayNow(id)
@@ -151,7 +166,7 @@ func recordVerified(id string, pieces ...string) error {
 		return err
 	}
 	base := readManifest(id)
-	step := ledgerStep{Pieces: pieces, Before: map[string]string{}, After: map[string]string{}}
+	step := ledgerStep{Pieces: pieceIDs(fresh), Before: map[string]string{}, After: map[string]string{}}
 	for rel, sha := range now {
 		was, ok := l.Overlay[rel]
 		if !ok {
@@ -167,84 +182,261 @@ func recordVerified(id string, pieces ...string) error {
 			step.Before[rel], step.After[rel] = was, base[rel]
 		}
 	}
-	l.Steps, l.Overlay = append(l.Steps, step), now
+	l.Steps, l.Overlay = append(l.Steps, splitStep(Project{ID: id}, step, fresh)...), now
 	return saveLedger(id, l)
+}
+
+func pieceIDs(pieces []*Piece) []string {
+	var out []string
+	for _, pc := range pieces {
+		out = append(out, pc.ID)
+	}
+	return out
+}
+
+var includeLine = regexp.MustCompile(`(?m)^[ \t]*#[ \t]*include[ \t]*["<]([^">]+)[">]`)
+
+// includedFiles follows #include lines from file through the project's tree. A name that fits several
+// headers counts as all of them.
+func includedFiles(tree map[string]string, file string) map[string]bool {
+	byName := map[string][]string{}
+	for rel := range tree {
+		name := strings.ToLower(path.Base(rel))
+		byName[name] = append(byName[name], rel)
+	}
+	seen, next := map[string]bool{file: true}, []string{file}
+	for len(next) > 0 {
+		text, _ := os.ReadFile(tree[next[0]])
+		next = next[1:]
+		for _, m := range includeLine.FindAllStringSubmatch(string(text), -1) {
+			want := strings.ToLower(strings.ReplaceAll(m[1], "\\", "/"))
+			for _, rel := range byName[path.Base(want)] {
+				fits := strings.Contains(want, "./") || strings.HasSuffix("/"+strings.ToLower(rel), "/"+want)
+				if fits && !seen[rel] {
+					seen[rel] = true
+					next = append(next, rel)
+				}
+			}
+		}
+	}
+	return seen
+}
+
+// splitStep divides work that was saved as one lump. Pieces stay together when they share a source file
+// or a changed header, directly or through other headers: then neither was checked without the other.
+// If any change cannot be traced to a piece, the lump stays whole.
+func splitStep(p Project, step ledgerStep, pieces []*Piece) []ledgerStep {
+	whole := []ledgerStep{step}
+	if len(pieces) < 2 {
+		return whole
+	}
+	const flags = "configure.py"
+	tree, owner := desired(p.ID), map[string]int{} // changed file -> group
+	group := make([]int, len(pieces))
+	join := func(a, b int) {
+		for i := range group {
+			if group[i] == a {
+				group[i] = b
+			}
+		}
+		for rel := range owner {
+			if owner[rel] == a {
+				owner[rel] = b
+			}
+		}
+	}
+	for i := range pieces {
+		group[i] = i
+	}
+	for i, pc := range pieces {
+		for rel := range includedFiles(tree, pc.Source) {
+			if _, changed := step.After[rel]; !changed && rel != pc.Source {
+				continue
+			}
+			if g, taken := owner[rel]; taken {
+				join(g, group[i])
+			}
+			owner[rel] = group[i]
+		}
+	}
+	for rel := range step.After {
+		if _, ok := owner[rel]; !ok && rel != flags {
+			return whole
+		}
+	}
+	var out []ledgerStep
+	running, final := step.Before[flags], step.After[flags]
+	seen := map[int]bool{}
+	for _, g := range group { // in the order of each group's first piece
+		if seen[g] {
+			continue
+		}
+		seen[g] = true
+		s := ledgerStep{Before: map[string]string{}, After: map[string]string{}}
+		for i, pc := range pieces {
+			if group[i] == g {
+				s.Pieces = append(s.Pieces, pc.ID)
+			}
+		}
+		for rel := range step.After {
+			if o, ok := owner[rel]; ok && o == g && rel != flags {
+				s.Before[rel], s.After[rel] = step.Before[rel], step.After[rel]
+			}
+		}
+		if final != "" {
+			next := running
+			for i, pc := range pieces {
+				if group[i] == g && flipAgain(p, final, pc.Source) == final {
+					if next = flipAgain(p, next, pc.Source); next == "" {
+						return whole
+					}
+				}
+			}
+			if next != running {
+				s.Before[flags], s.After[flags], running = running, next, next
+			}
+		}
+		if len(s.After) == 0 {
+			return whole
+		}
+		out = append(out, s)
+	}
+	if final != running {
+		return whole // configure.py holds more than "Matching" flags
+	}
+	return out
 }
 
 type batch struct {
 	Pieces  []*Piece
 	Files   map[string]string // file -> SHA-1, "" = remove
 	Blocked map[string]string // piece -> why it is not in this batch
+	Why     string            // the first of those reasons
+	Held    bool              // that reason is the team's own limit
 	Stale   bool              // something no longer fits on the code it was checked with
 }
 
-// pickBatch takes ready steps in order, up to max pieces. A step is left out when somebody else's open
-// pull request covers one of its files, and so is everything that was built on top of it.
-func pickBatch(l ledger, ready map[string]*Piece, base map[string]string, claimed map[string]string, max int) batch {
+// pickBatch takes ready steps in order, up to max pieces. A step is left out when somebody else covers
+// one of its files or it is larger than the team takes, and so is everything that was built on top of it.
+func pickBatch(p Project, l ledger, ready map[string]*Piece, base map[string]string, taken func(string) string, max int) batch {
 	b := batch{Files: map[string]string{}, Blocked: map[string]string{}}
-	skippedShared := false
-	for _, s := range l.Steps {
-		var mine []*Piece
-		for _, id := range s.Pieces {
-			if pc := ready[id]; pc != nil {
-				mine = append(mine, pc)
+	skipped := map[string]bool{} // changed headers and other shared files that are not in this batch
+	needsSkipped := func(pieces []*Piece) bool {
+		if len(skipped) == 0 {
+			return false
+		}
+		tree := desired(p.ID)
+		used := map[string]bool{}
+		for _, pc := range pieces {
+			for rel := range includedFiles(tree, pc.Source) {
+				used[rel] = true
 			}
 		}
+		for rel := range skipped {
+			if _, there := tree[rel]; used[rel] || !there || !isCSource(rel) { // a list or a removed file can matter to anything
+				return true
+			}
+		}
+		return false
+	}
+	get := func(rel string) string {
+		if sha, ok := b.Files[rel]; ok {
+			return sha
+		}
+		return base[rel]
+	}
+	for _, s := range l.Steps {
+		mine := stillReady(s, ready)
 		if len(mine) == 0 {
 			continue
 		}
-		block := func(why string) {
+		why, held := "", false
+		for rel := range s.After {
+			if w := taken(rel); w != "" {
+				why = w
+			}
+		}
+		if why == "" && len(mine) > max {
+			held, why = true, fmt.Sprintf("Waiting: %d pieces belong together, and this team takes at most %d at a time.", len(mine), max)
+		}
+		n, fits := place(p, s, mine, get)
+		if why == "" && (!fits || needsSkipped(mine)) {
+			why = "Waiting: it builds on a piece that has to wait."
+			b.Stale = b.Stale || len(b.Blocked) == 0
+		}
+		if why != "" {
+			if b.Why == "" {
+				b.Why, b.Held = why, held
+			}
 			for _, pc := range mine {
 				b.Blocked[pc.ID] = why
 			}
 			for rel := range s.After {
 				if !claimsFile(rel) && rel != "configure.py" {
-					skippedShared = true // a header can matter to any later piece
+					skipped[rel] = true
 				}
 			}
-		}
-		why := ""
-		for rel := range s.After {
-			if claimed[rel] != "" {
-				why = "Waiting: somebody else's open pull request covers the same file."
-			}
-		}
-		if why == "" && skippedShared {
-			why = "Waiting: it builds on a piece that has to wait."
-		}
-		if why == "" {
-			for rel, was := range s.Before {
-				now, ok := b.Files[rel]
-				if !ok {
-					now = base[rel]
-				}
-				if now != was {
-					why = "Waiting: it builds on a piece that has to wait."
-					if len(b.Blocked) == 0 {
-						b.Stale = true
-					}
-				}
-			}
-		}
-		if why != "" {
-			block(why)
 			continue
 		}
 		if len(b.Pieces) > 0 && len(b.Pieces)+len(mine) > max {
 			break
 		}
 		b.Pieces = append(b.Pieces, mine...)
-		for rel, sha := range s.After {
+		for rel, sha := range n.After {
 			b.Files[rel] = sha
 		}
 	}
 	return b
 }
 
+func stillReady(s ledgerStep, ready map[string]*Piece) []*Piece {
+	var out []*Piece
+	for _, id := range s.Pieces {
+		if pc := ready[id]; pc != nil {
+			out = append(out, pc)
+		}
+	}
+	return out
+}
+
+// place puts a step on top of the files get describes. It fits only if every file it changed is still
+// exactly what it was checked against; "Matching" flags in configure.py are simply set again.
+func place(p Project, s ledgerStep, pieces []*Piece, get func(string) string) (ledgerStep, bool) {
+	n := ledgerStep{Pieces: pieceIDs(pieces), Before: map[string]string{}, After: map[string]string{}}
+	for rel, was := range s.Before {
+		now := get(rel)
+		if now == was {
+			n.Before[rel], n.After[rel] = was, s.After[rel]
+			continue
+		}
+		if rel != "configure.py" {
+			return n, false
+		}
+		sha := now
+		for _, pc := range pieces {
+			if flipAgain(p, s.After[rel], pc.Source) != s.After[rel] {
+				continue // this step did not set a flag for that file
+			}
+			if sha = flipAgain(p, sha, pc.Source); sha == "" {
+				return n, false
+			}
+		}
+		if sha != now {
+			n.Before[rel], n.After[rel] = now, sha
+		}
+	}
+	return n, len(n.After) > 0
+}
+
 // checkWaitingWork runs before new work starts, after one of our pull requests was decided or the
 // project changed a file we also changed. It downloads the newest code, puts the waiting pieces back on
 // top and builds: only what still matches stays in the queue.
 func checkWaitingWork(ctx context.Context, p Project) error {
+	if !isDD(p) { // work from versions without a queue joins it before anything is built on top
+		if err := recordVerified(p.ID); err != nil {
+			return err
+		}
+	}
 	ledMu.Lock()
 	l := loadLedger(p.ID)
 	ledMu.Unlock()
@@ -286,7 +478,14 @@ func checkWaitingWork(ctx context.Context, p Project) error {
 		}
 		recheckAt[p.ID] = time.Now()
 	}
-	keep, lost := replay(p, l, ready)
+	done := false
+	defer func() { // whatever stopped us, the finished files stay in place until they were really checked
+		if !done {
+			if err := setOverlay(p.ID, []ledgerStep{{After: l.Overlay}}); err != nil {
+				logf("%s: %v", p.ID, err) // the queue still holds every file
+			}
+		}
+	}()
 	if err := setOverlay(p.ID, nil); err != nil {
 		return err
 	}
@@ -294,20 +493,12 @@ func checkWaitingWork(ctx context.Context, p Project) error {
 	if err != nil {
 		return err
 	}
-	if len(keep) > 0 {
-		fits, err := fitsNewest(ctx, p, before, keep, ready)
-		if err != nil {
-			return err
-		}
-		if len(fits) == 0 {
-			for _, s := range keep {
-				lost = append(lost, s.Pieces...)
-			}
-			if err := setOverlay(p.ID, nil); err != nil {
-				return err
-			}
-		}
-		keep = fits
+	keep, lost, err := fitsNewest(ctx, p, before, l.Steps, ready)
+	if err != nil {
+		return err
+	}
+	if err := setOverlay(p.ID, keep); err != nil {
+		return err
 	}
 	ledMu.Lock()
 	next := ledger{Steps: keep, Overlay: map[string]string{}}
@@ -318,10 +509,11 @@ func checkWaitingWork(ctx context.Context, p Project) error {
 	}
 	err = saveLedger(p.ID, next)
 	ledMu.Unlock()
-	delete(recheckAt, p.ID)
 	if err != nil {
 		return err
 	}
+	done = true
+	delete(recheckAt, p.ID)
 	withState(func() {
 		for _, id := range lost {
 			if pc := ready[id]; pc != nil {
@@ -338,45 +530,101 @@ func checkWaitingWork(ctx context.Context, p Project) error {
 	return nil
 }
 
-// fitsNewest builds the steps on the newest code and compares with the project's own result.
-func fitsNewest(ctx context.Context, p Project, before *Report, keep []ledgerStep, ready map[string]*Piece) ([]ledgerStep, error) {
-	try := func(steps []ledgerStep, full bool) (bool, error) {
-		if err := setOverlay(p.ID, steps); err != nil {
-			return false, err
+// passing: the computer had a problem, which says nothing about the work.
+func passing(err error) bool {
+	if errors.Is(err, syscall.ENOSPC) {
+		return true
+	}
+	text := strings.ToLower(err.Error())
+	for _, sign := range []string{"no space left", "not enough space", "disk quota", "disk full", "cannot allocate memory", "out of memory", "too many open files", "resource temporarily unavailable", "input/output error"} {
+		if strings.Contains(text, sign) {
+			return true
 		}
-		after, err := buildReport(ctx, p, full)
+	}
+	return false
+}
+
+// fitsNewest finds the steps that still work on the newest code. It tries them together first, then
+// halves the group until the step at fault is alone. Only that step is lost, and what was built on it.
+// An error means nothing was decided and everything keeps waiting.
+func fitsNewest(ctx context.Context, p Project, before *Report, steps []ledgerStep, ready map[string]*Piece) (keep []ledgerStep, lost []string, err error) {
+	build := func(steps []ledgerStep, full bool) (*Report, error) {
+		if err := setOverlay(p.ID, steps); err != nil {
+			return nil, err
+		}
+		return buildReport(ctx, p, full)
+	}
+	try := func(steps []ledgerStep) (bool, error) {
+		full := false // a "Matching" flag is only right when the whole game still links to the exact original
+		for _, s := range steps {
+			_, flag := s.After["configure.py"]
+			full = full || flag
+		}
+		after, err := build(steps, full)
+		if err != nil && ctx.Err() == nil && !passing(err) {
+			// Is it the work or the computer? The project's own code must build now, and this must fail again.
+			if _, broken := build(nil, false); broken != nil {
+				return false, broken
+			}
+			if after, err = build(steps, full); err != nil && !passing(err) && ctx.Err() == nil {
+				return false, nil
+			}
+		}
 		if ctx.Err() != nil {
 			return false, ctx.Err() // paused, not a result
 		}
-		return err == nil && stillGood(before, after, steps, ready), nil
-	}
-	flips := false
-	for _, s := range keep {
-		_, flip := s.After["configure.py"]
-		flips = flips || flip
-	}
-	// A finished file is only marked "Matching" when the whole game still links to the exact original.
-	ok, err := try(keep, flips)
-	if err != nil || ok {
-		return keep, err
-	}
-	if flips {
-		var plain []ledgerStep
-		for _, s := range keep {
-			delete(s.Before, "configure.py")
-			delete(s.After, "configure.py")
-			plain = append(plain, s)
+		if err != nil {
+			return false, err
 		}
-		if ok, err := try(plain, false); err != nil || ok {
-			return plain, err
-		}
+		return stillGood(before, after, steps, ready), nil
 	}
-	return nil, nil // together they no longer fit; do not guess which one is at fault
+	var add func(steps []ledgerStep) error
+	add = func(steps []ledgerStep) error {
+		placed, gone := replayOn(p, keep, steps, ready)
+		lost = append(lost, gone...)
+		if len(placed) == 0 {
+			return nil
+		}
+		ok, err := try(append(slices.Clone(keep), placed...))
+		if err != nil {
+			return err
+		}
+		if ok {
+			keep = append(keep, placed...)
+			return nil
+		}
+		if len(placed) > 1 {
+			if err := add(placed[:len(placed)/2]); err != nil {
+				return err
+			}
+			return add(placed[len(placed)/2:])
+		}
+		one := placed[0]
+		if _, flag := one.After["configure.py"]; flag && len(one.After) > 1 {
+			delete(one.Before, "configure.py") // the piece may be fine and only the flag premature
+			delete(one.After, "configure.py")
+			if ok, err := try(append(slices.Clone(keep), one)); err != nil {
+				return err
+			} else if ok {
+				keep = append(keep, one)
+				return nil
+			}
+		}
+		lost = append(lost, one.Pieces...)
+		return nil
+	}
+	err = add(steps)
+	return keep, lost, err
 }
 
-// replay puts ready steps on top of the newest code. A step stays only if every file it changed is
-// still exactly what it was checked against; "Matching" flags in configure.py are simply set again.
+// replay puts ready steps on top of the newest code.
 func replay(p Project, l ledger, ready map[string]*Piece) (keep []ledgerStep, lost []string) {
+	return replayOn(p, nil, l.Steps, ready)
+}
+
+// replayOn does so on top of steps that are already there. It returns the steps that fit and the pieces
+// of those that do not.
+func replayOn(p Project, there, steps []ledgerStep, ready map[string]*Piece) (keep []ledgerStep, lost []string) {
 	base, now := readManifest(p.ID), map[string]string{}
 	get := func(rel string) string {
 		if sha, ok := now[rel]; ok {
@@ -384,37 +632,19 @@ func replay(p Project, l ledger, ready map[string]*Piece) (keep []ledgerStep, lo
 		}
 		return base[rel]
 	}
-	for _, s := range l.Steps {
-		var mine []string
-		for _, id := range s.Pieces {
-			if ready[id] != nil {
-				mine = append(mine, id)
-			}
+	for _, s := range there {
+		for rel, sha := range s.After {
+			now[rel] = sha
 		}
+	}
+	for _, s := range steps {
+		mine := stillReady(s, ready)
 		if len(mine) == 0 {
 			continue
 		}
-		n := ledgerStep{Pieces: mine, Before: map[string]string{}, After: map[string]string{}}
-		fits := true
-		for rel, was := range s.Before {
-			if get(rel) == was {
-				n.Before[rel], n.After[rel] = was, s.After[rel]
-				continue
-			}
-			sha := ""
-			if rel == "configure.py" {
-				sha = flipAgain(p, get(rel), ready[mine[0]].Source)
-			}
-			if sha == "" {
-				fits = false
-				break
-			}
-			if sha != get(rel) {
-				n.Before[rel], n.After[rel] = get(rel), sha
-			}
-		}
-		if !fits || len(n.After) == 0 {
-			lost = append(lost, mine...)
+		n, fits := place(p, s, mine, get)
+		if !fits {
+			lost = append(lost, pieceIDs(mine)...)
 			continue
 		}
 		for rel, sha := range n.After {
@@ -423,6 +653,52 @@ func replay(p Project, l ledger, ready map[string]*Piece) (keep []ledgerStep, lo
 		keep = append(keep, n)
 	}
 	return keep, lost
+}
+
+// projectsToCheck lists projects other than current whose finished pieces wait for a check: the user
+// switched to another game, or that game needs no more work.
+func projectsToCheck(current string) []Project {
+	var ids []string
+	stMu.Lock()
+	for _, pc := range st.Pieces {
+		if pc.Status == "ready" && pc.Project != current && !slices.Contains(ids, pc.Project) {
+			ids = append(ids, pc.Project)
+		}
+	}
+	stMu.Unlock()
+	var out []Project
+	for _, id := range ids {
+		p, ok := projectByID(id)
+		if !ok || !gameReady(p) || time.Now().Before(recheckNext[id]) {
+			continue
+		}
+		if _, pinned := recipes.Lookup(p.Repo); pinned || len(ownPulls(id)) > 0 {
+			continue
+		}
+		ledMu.Lock()
+		waiting := loadLedger(id).Recheck
+		ledMu.Unlock()
+		if waiting {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// checkOthers must not keep the user's chosen game from being worked on, so a problem only postpones it.
+func checkOthers(ctx context.Context, list []Project) {
+	for _, p := range list {
+		if ctx.Err() != nil {
+			return
+		}
+		stMu.Lock()
+		live.Project = p.ID
+		stMu.Unlock()
+		if err := checkWaitingWork(ctx, p); err != nil && ctx.Err() == nil {
+			logf("%s: waiting pieces could not be checked: %v", p.ID, err)
+			recheckNext[p.ID] = time.Now().Add(30 * time.Minute)
+		}
+	}
 }
 
 func flipAgain(p Project, sha, source string) string {
@@ -476,6 +752,9 @@ func setOverlay(id string, steps []ledgerStep) error {
 		}
 	}
 	writeDeleted(id, gone)
+	if len(readDeleted(id)) != len(gone) {
+		return fmt.Errorf("the list of removed files could not be saved")
+	}
 	return nil
 }
 

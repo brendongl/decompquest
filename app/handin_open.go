@@ -40,8 +40,9 @@ type openPull struct {
 }
 
 type openWork struct {
-	At    time.Time
-	Pulls []openPull
+	At     time.Time
+	Pulls  []openPull
+	Issues []ghpr.Issue
 }
 
 func githubClient() *ghpr.Client {
@@ -90,12 +91,16 @@ func readOpenWork(p Project, maxAge time.Duration) (openWork, error) {
 	if err != nil {
 		return fail(err)
 	}
-	now := openWork{At: time.Now()}
+	issues, err := gh.OpenIssues(p.Repo)
+	if err != nil {
+		return fail(err)
+	}
+	now := openWork{At: time.Now(), Issues: issues}
 	for _, pull := range pulls {
 		files, err := gh.PullFiles(p.Repo, pull)
 		if err != nil {
 			if old.At.IsZero() { // part of the list is better than nothing when choosing a piece
-				old = openWork{Pulls: now.Pulls}
+				old = openWork{Pulls: now.Pulls, Issues: now.Issues}
 				openData.Lock()
 				openSeen[key] = old
 				openData.Unlock()
@@ -134,6 +139,47 @@ func (w openWork) claims(own map[string]bool) map[string]string {
 		}
 	}
 	return out
+}
+
+// issueNames lists the file names other people's open issues mention: "claim: game/act_ganon.cpp" is how
+// several teams divide the work. Only the last part of a path counts, because teams write paths
+// differently; leaving one file too many alone is better than doing somebody's work twice.
+func (w openWork) issueNames(me string) map[string]bool {
+	out := map[string]bool{}
+	for _, i := range w.Issues {
+		if me != "" && strings.EqualFold(i.User.Login, me) {
+			continue
+		}
+		claim := strings.HasPrefix(strings.ToLower(strings.TrimSpace(i.Title)), "claim")
+		for _, word := range strings.FieldsFunc(i.Title, func(r rune) bool { return strings.ContainsRune(" :,;`'\"()[]", r) }) {
+			if !claim && !strings.Contains(word, ".c") && !strings.Contains(word, "/") {
+				continue
+			}
+			base := path.Base(strings.TrimRight(word, "./"))
+			stem := base
+			if claimsFile(base) {
+				stem = strings.TrimSuffix(base, path.Ext(base))
+			}
+			for _, name := range []string{base, stem + ".c", stem + ".cp", stem + ".cc", stem + ".cpp"} {
+				out[name] = true
+			}
+		}
+	}
+	return out
+}
+
+// covered returns a check that says why a source file is taken by somebody else, or "".
+func (w openWork) covered(me string) func(rel string) string {
+	pulls, issues := w.claims(nil), w.issueNames(me)
+	return func(rel string) string {
+		switch {
+		case pulls[rel] != "":
+			return "Waiting: somebody else's open pull request covers the same file."
+		case claimsFile(rel) && issues[path.Base(rel)]:
+			return "Waiting: somebody has claimed the same file in an open issue."
+		}
+		return ""
+	}
 }
 
 func (w openWork) decompQuest() []openPull {
@@ -204,14 +250,25 @@ func ownPulls(id string) map[string]bool {
 	return out
 }
 
-// claimedByPulls lists source files other people's open pull requests cover, for choosing the next
-// piece. If GitHub cannot be read now, the last list is used; sending checks again and waits instead.
-func claimedByPulls(p Project) map[string]string {
+// workToAvoid is the picture used for choosing the next piece. If GitHub cannot be read now, the last
+// one is used; sending checks again and waits instead.
+func workToAvoid(p Project) openWork {
 	w, err := readOpenWork(p, openWorkAge)
 	if err != nil {
-		logf("%s: open pull requests could not be read: %v", p.ID, err)
+		logf("%s: open pull requests and issues could not be read: %v", p.ID, err)
 	}
-	return w.claims(ownPulls(p.ID))
+	return w
+}
+
+// claimedSources: files somebody else has an open pull request or issue about. Pull requests give full
+// paths, issues only file names.
+func claimedSources(p Project) map[string]bool {
+	w := workToAvoid(p)
+	out := w.issueNames(getConfig().GitHubUser)
+	for rel := range w.claims(ownPulls(p.ID)) {
+		out[rel] = true
+	}
+	return out
 }
 
 func checkProblem(err error) *waitError {
@@ -222,7 +279,7 @@ func checkProblem(err error) *waitError {
 	if ghpr.StatusCode(err) == 401 {
 		return &waitError{Code: "signin", Text: "Waiting: your GitHub sign-in has expired. Sign in again to send this work.", Retry: time.Minute}
 	}
-	return &waitError{Code: "check", Text: "Waiting: the project's open pull requests could not be checked. Nothing is sent until they can.", Retry: 5 * time.Minute}
+	return &waitError{Code: "check", Text: "Waiting: the project's open pull requests and claims could not be checked. Nothing is sent until they can.", Retry: 5 * time.Minute}
 }
 
 // spread adds a random wait, so many computers waiting for the same place do not all try at once.
@@ -237,7 +294,7 @@ func formatClock(t time.Time) string {
 
 // waitError says why finished work stays on this computer for now.
 type waitError struct {
-	Code  string // disabled, consent, paused, ask, kept, signin, check, yours, full, claimed, recheck, gather
+	Code  string // disabled, consent, paused, ask, kept, signin, check, yours, full, claimed, held, recheck, gather, refused, rules
 	Text  string
 	URL   string
 	Retry time.Duration
