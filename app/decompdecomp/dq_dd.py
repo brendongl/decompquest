@@ -45,18 +45,17 @@ def project(net, slug):
     return net._project(slug)
 
 
-def listed(manifest: dict) -> dict[int, tuple[str, int]]:
-    """{address: (name, size)} of the functions the project tracks and has not set aside."""
+def listed(manifest: dict) -> set[tuple[int, str]]:
+    """Keep each tracked name, even when an overlay shares a main-program address."""
     aside = {f.get("vram") for f in manifest.get("set_aside") or []}
-    return {f["vram"]: (f["name"], f["size"]) for f in manifest.get("layout") or [] if f["vram"] not in aside}
+    return {(f["vram"], f["name"]) for f in manifest.get("layout") or [] if f["vram"] not in aside}
 
 
 def tracked(home: Path, manifest: dict | None = None) -> set[tuple[int, str]]:
     """The addresses to work on and count. Our import can find more code (overlays) than the project tracks."""
     path = home / "tracked.json"
     if manifest is not None:
-        path.write_text(json.dumps(sorted((vram, name) for vram, (name, _) in listed(manifest).items())),
-                        encoding="utf-8")
+        path.write_text(json.dumps(sorted(listed(manifest))), encoding="utf-8")
     return {(vram, name) for vram, name in json.loads(path.read_text(encoding="utf-8"))}
 
 
@@ -65,34 +64,53 @@ def align_names(net, slug: str, manifest: dict):
 
     A game can hold two functions of one name (ResetEE, ResetEE_2), and versions of decompdecomp differ in which
     one gets the plain name. The project's files and new matches must use the project's choice. An overlay can
-    load over the main program, so an address alone does not pick a function: its size does too.
+    load over the main program, so the unit and size distinguish functions at the same address.
     """
     pid = project(net, slug)["id"]
-    layout = {f["vram"]: (f["name"], f["size"]) for f in manifest.get("layout") or []}
-    taken = {name for name, _ in layout.values()}
-    symbols = {s["address"]: s["name"] for s in manifest.get("symbols") or [] if s["name"] not in taken}
-    symbols.update({address: name for address, (name, _) in layout.items()})
+    layout = {f["name"]: (f["vram"], f["size"]) for f in manifest.get("layout") or []}
+    functions = layout.copy()
+    symbols = {}
+    for s in manifest.get("symbols") or []:
+        if s["name"] not in layout:
+            symbols[s["address"]] = (s["name"], None)
+            if s["kind"] == "func":  # the main function may only be named in the symbol list
+                functions[s["name"]] = (s["address"], s["size"])
+    # The symbol table has no unit. Keep the layout's precedence for its address-based lookup.
+    symbols.update({address: (name, size) for name, (address, size) in layout.items()})
     with net.store.tx() as db:
         for table, column in (("functions", "vram"), ("symbols", "address")):
             unit = "unit" if table == "functions" else "NULL AS unit"
             rows = db.execute(f"SELECT rowid AS id, name, {column} AS address, size, {unit} FROM {table} "
                               "WHERE project_id=?", (pid,)).fetchall()
 
-            def other_part(row):  # an ovl_X_ name means overlay X's function, not one at the same address
-                target = layout.get(row["address"], ("",))[0]
-                return table == "functions" and target.startswith("ovl_") \
-                    and not target.startswith(f"{row['unit']}_")
-
-            chosen = {}  # address -> the one row there that the project means
-            for row in sorted(rows, key=lambda r: (other_part(r),
-                                                   r["address"] in layout and r["size"] != layout[r["address"]][1],
-                                                   r["name"].startswith("ovl_"), r["id"])):
-                chosen.setdefault(row["address"], row["id"])
-            want = {row["id"]: symbols[row["address"]] for row in rows
-                    if row["address"] in symbols and chosen[row["address"]] == row["id"]}
-            used = taken | set(symbols.values())
+            candidates = {}
+            for row in rows:
+                candidates.setdefault(row["address"], []).append(row)
+            if table == "functions":
+                # Reserve each overlay's row before assigning plain names. A missing overlay
+                # must never fall back to the main program, even when the sizes agree.
+                names = sorted(functions.items(), key=lambda item: not item[0].startswith("ovl_"))
+            else:
+                names = [(name, (address, size)) for address, (name, size) in symbols.items()]
+            want = {}
+            for name, (address, size) in names:
+                available = [r for r in candidates.get(address, ()) if r["id"] not in want
+                             and (table == "symbols" or not misfiled(name, r["unit"]))]
+                if available:
+                    row = min(available, key=lambda r: (size is not None and r["size"] != size,
+                                                        (r["unit"] or "").startswith("ovl_"),
+                                                        r["name"] != name, r["id"]))
+                    want[row["id"]] = name
+            used = {name for name, _ in names}
+            held = used | {r["name"] for r in rows if r["id"] not in want}
             for row in rows:  # anyone else holding one of those names moves aside
-                if row["id"] not in want and row["name"] in used:
+                if row["id"] in want:
+                    continue
+                if table == "functions" and misfiled(row["name"], row["unit"]):
+                    auto = f"func_{row['address']:08X}"
+                    want[row["id"]] = auto if auto not in held else f"{auto}__{row['id']}"
+                    held.add(auto)
+                elif row["name"] in used:
                     want[row["id"]] = f"{row['name']}__{row['address']:08X}_{row['id']}"
             changed = [(row["id"], want[row["id"]]) for row in rows
                        if row["id"] in want and want[row["id"]] != row["name"]]
@@ -269,6 +287,7 @@ def sync(args):
     save = Path(args.save)
     manifest = json.loads((save / MANIFEST).read_text(encoding="utf-8"))
     net = open_network(Path(args.home))
+    align_names(net, args.slug, manifest)
     agent, _ = net.local_agent("restored")
     refresh(net, args.slug, save, manifest, agent)
     emit({"slug": args.slug, **totals(net, args.slug, tracked(Path(args.home), manifest))})
