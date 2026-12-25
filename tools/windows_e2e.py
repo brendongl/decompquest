@@ -170,7 +170,7 @@ def clean_env():
     env = dict(os.environ)
     if WINDOWS:
         root = os.environ["SystemRoot"]
-        env = {k: v for k, v in env.items() if not k.upper().startswith(("GO", "PYTHON", "GITHUB_", "RUNNER_", "ACTIONS_", "PATH"))}
+        env = {k: v for k, v in env.items() if not k.upper().startswith(("GO", "PYTHON", "GITHUB_", "RUNNER_", "ACTIONS_", "PSMODULEPATH")) and k.upper() != "PATH"}
         env["PATH"] = ";".join([root + r"\System32", root, root + r"\System32\Wbem", root + r"\System32\WindowsPowerShell\v1.0"])
         for tool in ("git", "python", "ninja", "claude", "codex"):
             assert shutil.which(tool, path=env["PATH"]) is None, f"{tool} is on the clean PATH"
@@ -263,6 +263,13 @@ def codex_sandbox(codex, data, env):
 
 
 def build_and_verify(app, data, work, stub, shots):
+    if WINDOWS:
+        try:
+            app.post("api/config", {"workDir": str(work) + " é"})
+        except AssertionError as exc:
+            need("plain English" in str(exc), "a work folder the old compilers cannot use is refused with a reason")
+        else:
+            raise AssertionError("a work folder with an accent was accepted")
     app.post("api/config", {"workDir": str(work), "provider": "claude", "remoteMode": "off", "cpuPct": 100, "ramPct": 50})
     app.post("api/projects/select", {"ids": [PROJECT]})
     wrong = bytearray(game())
@@ -353,10 +360,11 @@ def main():
     go_build(exe, "./app", flags + (" -H=windowsgui" if WINDOWS else ""))
     go_build(stub, "./tools/windows_fixture/stubai")
     env = clean_env()
-    # A space and an accent: ordinary Windows user names have both.
     if opts.no_install:
-        data, work = scratch / "data", scratch / "Dé Quest work"
+        # Windows user names have spaces and accents, and the app's own folder lives under the user name.
+        data, work = scratch / "Đỗ José data", scratch / "DQ work"
         port = 16477
+        env["SPARECYCLES_NO_TRAY"] = "1"
         proc = subprocess.Popen([str(exe), "--data", str(data), "--port", str(port), "--no-window"], env=env)
         app = App(port)
         try:
@@ -376,7 +384,7 @@ def main():
         parser.error("this changes the current user's profile; it is meant for a throwaway test machine")
     watch = ConsoleWatch()
     watch.start()
-    data, work = Path(os.environ["APPDATA"]) / "SpareCycles", Path.home() / "Dé Quest work"
+    data, work = Path(os.environ["APPDATA"]) / "SpareCycles", Path.home() / "DQ work"
     try:
         app, data, installed = install_like_a_user(exe, env, opts.evidence)
         codex = install_ai_tools(app, data, env)

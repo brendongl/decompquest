@@ -103,7 +103,7 @@ def main():
             fact(f"{name} installs from inside the package: True; the app finds it: {app.get('api/provider')[name]['installed']}")
         except AssertionError:
             fact(f"{name} installs from inside the package: False: {app.get('api/provider')['install'][name]}")
-    work = Path.home() / "Dé Quest work"
+    work = Path.home() / "DQ work"
     e2e.build_and_verify(app, data, work, scratch / "stub.exe", evidence)
     e2e.passed("downloaded compilers and tools run from inside the package")
 
