@@ -33,7 +33,7 @@ func openJournal[T any](dir, name string) (*journal[T], error) {
 		return nil, err
 	}
 	if err == nil {
-		defer f.Close()
+		defer f.Close() // again on errors; harmless after the close below
 		r := bufio.NewReader(f)
 		for n := 1; ; n++ {
 			b, err := r.ReadBytes('\n')
@@ -49,6 +49,7 @@ func openJournal[T any](dir, name string) (*journal[T], error) {
 			}
 			j.data[l.Key] = l.Value
 		}
+		f.Close() // compact replaces this file, which Windows refuses while it is open
 	}
 	return j, j.compact()
 }
