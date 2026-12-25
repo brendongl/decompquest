@@ -1,0 +1,132 @@
+#!/usr/bin/env python3
+"""python3 tools/ci/registry_merge_test.py"""
+
+from __future__ import annotations
+
+import copy
+import json
+import shutil
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import registry_merge as merge  # noqa: E402
+
+PIN, NEXT, SCRIPTS = "a" * 40, "b" * 40, "c" * 64
+APPROVAL = {"commit": PIN, "scripts": SCRIPTS, "how": "template"}
+PROJECT = {"id": "quest", "repo": "team/quest", "game": "Quest", "console": "GameCube", "template": "dtk", "supported": True, "gate": "",
+           "finished": False, "progressPct": 1, "lastActivity": "x", "pin": PIN}
+RULES = {"id": "quest", "repo": "team/quest", "consent": "agreed", "consentUrl": "https://github.com/team/quest/blob/main/decompquest.json",
+         "maxOpen": 3, "batch": 3, "paused": False}
+SUB = {"repo": "team/quest", "repoId": 7, "state": "listed", "agreed": True, "approval": APPROVAL, "project": PROJECT}
+OTHER = {**PROJECT, "id": "other", "repo": "some/other"}
+OTHER_RULES = {"id": "other", "repo": "some/other", "consent": "none", "maxOpen": 3, "batch": 3, "paused": False}
+
+
+def state(listed: bool = True) -> dict:
+    return copy.deepcopy({"projects": [OTHER] + [PROJECT] * listed, "rules": [OTHER_RULES] + [RULES] * listed, "subs": [SUB] * listed, "reviews": []})
+
+
+class Test(unittest.TestCase):
+    def setUp(self) -> None:
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root)
+
+    def write(self, name: str, data: dict) -> Path:
+        root = self.root / name
+        for path, value in {"registry/projects.json": data["projects"], "app/projects.json": data.get("copy", data["projects"]),
+                            "registry/launch.json": {"schema": 1, "projects": data["rules"]},
+                            "registry/submissions.json": {"schema": 1, "projects": data["subs"]},
+                            "registry/reviewed.json": {"schema": 1, "projects": data["reviews"]}, **data.get("extra", {})}.items():
+            (root / path).parent.mkdir(parents=True, exist_ok=True)
+            (root / path).write_text(json.dumps(value))
+        return root
+
+    def judge(self, base: dict, head: dict, again: dict | None = None) -> dict:
+        a, b = self.write("base", base), self.write("head", head)
+        return merge.check(a, b, self.write("again", again) if again else None, merge.changed_files(a, b))
+
+    def edit(self, change) -> dict:
+        data = state()
+        change(data)
+        return data
+
+    def test_new_project_needs_a_second_run(self) -> None:
+        self.assertFalse(self.judge(state(False), state())["safe"])
+        self.assertTrue(self.judge(state(False), state(), state())["safe"])
+        moved = self.edit(lambda d: d["projects"][1].update(progressPct=50, lastActivity="later"))
+        self.assertTrue(self.judge(state(False), state(), moved)["safe"], "progress may differ between two runs")
+        self.assertFalse(self.judge(state(False), state(), self.edit(lambda d: d["projects"][1].update(pin=NEXT)))["safe"])
+
+    def test_stops_need_no_second_run(self) -> None:
+        def gone(d):
+            del d["projects"][1]
+            d["rules"][1] = {**OTHER_RULES, "id": "quest", "repo": "team/quest"}
+            d["subs"][0] = {"repo": "team/quest", "state": "waiting", "agreed": False}
+        for name, change in {"pause": lambda d: d["rules"][1].update(paused=True, pauseReason="Holiday"),
+                             "fewer": lambda d: d["rules"][1].update(maxOpen=1, batch=1), "gone": gone,
+                             "not workable": lambda d: d["projects"][1].update(supported=False, review="x")}.items():
+            with self.subTest(name):
+                result = self.judge(state(), self.edit(change))
+                self.assertTrue(result["safe"] and result["stops_only"], result)
+
+    def test_starts_are_not_stops(self) -> None:
+        for name, change in {"more": lambda d: d["rules"][1].update(maxOpen=4), "batch": lambda d: d["rules"][1].update(batch=9),
+                             "prefix": lambda d: d["rules"][1].update(branchPrefix="x/"), "pin": lambda d: (
+                                 d["projects"][1].update(pin=NEXT), d["subs"][0]["approval"].update(commit=NEXT)),
+                             "branch": lambda d: d["projects"][1].update(branch="x")}.items():
+            with self.subTest(name):
+                self.assertFalse(self.judge(state(), self.edit(change))["safe"])
+        paused = self.edit(lambda d: d["rules"][1].update(paused=True))
+        self.assertFalse(self.judge(paused, state())["safe"])
+
+    def test_never(self) -> None:
+        """Not even when a second run agrees."""
+        for name, change in {
+            "another project": lambda d: d["projects"][0].update(game="x"),
+            "another project's rules": lambda d: d["rules"][0].update(consent="agreed"),
+            "another project's removal": lambda d: d["projects"].pop(0),
+            "unchecked commit": lambda d: d["projects"][1].update(pin=NEXT),
+            "no commit": lambda d: (d["projects"][1].pop("pin"), d["projects"][1].update(game="x")),
+            "no approval": lambda d: (d["subs"][0].pop("approval"), d["projects"][1].update(game="x")),
+            "review nobody made": lambda d: (d["subs"][0]["approval"].update(how="review"), d["projects"][1].update(game="x")),
+            "unknown approval": lambda d: (d["subs"][0]["approval"].update(how="trust me"), d["projects"][1].update(game="x")),
+            "agreement elsewhere": lambda d: d["rules"][1].update(consentUrl="https://github.com/evil/x/blob/main/decompquest.json"),
+            "agreement in an issue": lambda d: d["rules"][1].update(consentUrl="https://github.com/team/quest/issues/1"),
+            "agreement in a folder above": lambda d: d["rules"][1].update(consentUrl="https://github.com/team/quest/blob/../../x/decompquest.json"),
+            "no agreement": lambda d: (d["subs"][0].update(agreed=False), d["rules"][1].update(maxOpen=4)),
+            "limits": lambda d: d["rules"][1].update(maxOpen=99),
+            "new id": lambda d: (d["projects"][1].update(id="q"), d["rules"][1].update(id="q")),
+            "other console": lambda d: d["projects"][1].update(console="PC"),
+            "a command": lambda d: d["projects"][1].update(gate="python3 x.py"),
+            "copies differ": lambda d: d.update(copy=[OTHER]),
+            "approvals": lambda d: d.update(reviews=[{"repo": "team/quest", "scripts": SCRIPTS}]),
+            "a workflow": lambda d: d.update(extra={".github/workflows/x.yml": {}}),
+            "app code": lambda d: d.update(extra={"app/main.go": {}}),
+            "forgotten submission": lambda d: d.update(subs=[]),
+            "twice": lambda d: d["projects"].append(d["projects"][1]),
+        }.items():
+            with self.subTest(name):
+                head = self.edit(change)
+                try:
+                    self.assertFalse(self.judge(state(), head, copy.deepcopy(head))["safe"])
+                except ValueError:
+                    pass
+
+    def test_flood(self) -> None:
+        def many(d):
+            for n in range(6):
+                d["projects"].append({**PROJECT, "id": f"q{n}", "repo": f"team/q{n}"})
+                d["rules"].append({**RULES, "id": f"q{n}", "repo": f"team/q{n}", "consentUrl": f"https://github.com/team/q{n}/blob/main/decompquest.json"})
+                d["subs"].append({**SUB, "repo": f"team/q{n}"})
+        head = self.edit(many)
+        self.assertIn("too many new projects at once", self.judge(state(), head, copy.deepcopy(head))["problems"])
+
+    def test_no_change(self) -> None:
+        self.assertTrue(self.judge(state(), state())["safe"])
+
+
+if __name__ == "__main__":
+    unittest.main()

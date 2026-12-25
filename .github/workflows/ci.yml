@@ -38,6 +38,8 @@ jobs:
           for f in webui/static/*.js; do node --check "$f"; done
           python3 site/test_site.py
           python3 tools/package_release_test.py
+          python3 internal/projcheck/buildcheck/test_buildcheck.py
+          python3 tools/ci/registry_merge_test.py
           python3 tools/release_config_test.py
           python3 -m py_compile tools/*.py tools/ci/*.py maintainer/*.py 2>/dev/null || \
             python3 -m py_compile tools/*.py tools/ci/*.py

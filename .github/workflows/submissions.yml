@@ -1,0 +1,64 @@
+name: Submitted projects
+
+# Reads the projects whose own teams submitted them and opens one pull request with the result. It never merges.
+# tools/ci/registry_merge.py writes into the run's summary whether the change would be safe to merge by itself.
+on:
+  schedule:
+    - cron: "41 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: submitted-projects
+  cancel-in-progress: false
+
+jobs:
+  submissions:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version: "1.22"
+
+      - name: Read the submitted projects
+        env:
+          GITHUB_TOKEN: ${{ secrets.SCANNER_TOKEN || secrets.GITHUB_TOKEN }}
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/base" HEAD
+          git worktree add --detach "$RUNNER_TEMP/again" HEAD
+          go run ./scanner -submissions https://api.decompquest.com/v1/projects
+          (cd "$RUNNER_TEMP/again" && go run ./scanner -submissions https://api.decompquest.com/v1/projects)
+
+      - name: Say whether this change could merge by itself
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/head" HEAD
+          cp registry/submissions.json registry/projects.json registry/launch.json "$RUNNER_TEMP/head/registry/"
+          cp app/projects.json "$RUNNER_TEMP/head/app/"
+          rm "$RUNNER_TEMP/base/.git" "$RUNNER_TEMP/head/.git"
+          python3 tools/ci/registry_merge.py --base "$RUNNER_TEMP/base" --head "$RUNNER_TEMP/head" --again "$RUNNER_TEMP/again" \
+            | tee -a "$GITHUB_STEP_SUMMARY" || echo "A person is needed." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Open or refresh the pull request
+        uses: peter-evans/create-pull-request@22a9089034f40e5a961c8808d113e2c98fb63676 # v7
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          branch: automation/submitted-projects
+          delete-branch: true
+          commit-message: Update submitted projects
+          title: "Update submitted projects"
+          body: |
+            Automated. Every change comes from a project's own repository and its decompquest.json; see docs/team-file.md.
+          labels: automation,project-policy,human-review-required
+          add-paths: |
+            registry/submissions.json
+            registry/projects.json
+            app/projects.json
+            registry/launch.json
