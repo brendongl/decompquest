@@ -39,12 +39,14 @@ func uncheckedError(p Project) error {
 	return fmt.Errorf("the build steps of this copy of %s have not been checked, so DecompQuest did not run them. Your finished pieces are safe. It continues when a checked version is ready", p.Game)
 }
 
-// parkedError: this copy is newer than the checked code and holds finished work that may not fit older code.
+// errParked: finished work here needs code that is newer than the checked one.
 var errParked = errors.New("waiting for a newer checked version of this game's code. Your finished pieces are safe and stay as they are")
+
+var parkedOn = map[string]string{} // project -> the checked commit its pieces did not fit; shift goroutine only
 
 // moveToChecked replaces a copy from before there were checked commits. Finished pieces are never put on older code:
 // if this copy is newer than the checked one, everything stays until the checked one has caught up.
-func moveToChecked(p Project) error {
+func moveToChecked(ctx context.Context, p Project) error {
 	if noPin(p) {
 		return uncheckedError(p)
 	}
@@ -60,15 +62,59 @@ func moveToChecked(p Project) error {
 	if !ready && !sent {
 		return startFresh(p.ID) // nothing to lose: the checked code is downloaded next
 	}
-	how, err := githubClient().Relation(p.Repo, p.Pin, manifestCommit(p.ID))
+	mine := manifestCommit(p.ID)
+	how, err := githubClient().Relation(p.Repo, p.Pin, mine)
 	if err != nil {
 		return err
 	}
-	if sent || how != "behind" && how != "identical" {
+	if how == "ahead" {
 		return errParked
+	}
+	if sent { // the files under review stay in place, so the new code must hold the same originals
+		moved, _, err := githubClient().ChangedSince(p.Repo, mine, p.Pin)
+		if err != nil {
+			return err
+		}
+		files, err := overlayNow(p.ID)
+		if err != nil {
+			return err
+		}
+		for _, rel := range moved {
+			if _, ours := files[rel]; ours {
+				return errParked
+			}
+		}
+		if err := newestCode(ctx, p); err != nil {
+			return err
+		}
+		if !ready {
+			return nil
+		}
 	}
 	markRecheck(p.ID) // the usual way to put waiting pieces on newer code
 	return nil
+}
+
+// checkedCodeLags: a piece in lost does not fit the checked code, and the team has changed that same file since. It
+// may well fit the next checked code (our own accepted work is the usual reason), so it is too early to give it up.
+func checkedCodeLags(p Project, steps []ledgerStep, lost []string) bool {
+	if len(lost) == 0 {
+		return false
+	}
+	gone, moved := map[string]bool{}, changedSincePin(p)
+	for _, id := range lost {
+		gone[id] = true
+	}
+	for _, s := range steps {
+		for _, id := range s.Pieces {
+			for rel := range s.Before {
+				if gone[id] && moved[rel] {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 // waitParked keeps the shift alive without trying again every minute.

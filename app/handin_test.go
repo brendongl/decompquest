@@ -253,7 +253,7 @@ func setupHandIn(t *testing.T) *handInFixture {
 	}))
 	oldAPI, oldReg, oldOff, oldGap, oldProjects := githubAPIBase, registryURL, disableHandIn, settleGap, allProjects()
 	githubAPIBase, registryURL, disableHandIn, settleGap = api.URL, raw.URL+"/registry/projects.json", false, time.Millisecond
-	f.p = Project{ID: "game", Game: "Test Game", Repo: "them/game", Branch: "main"}
+	f.p = Project{ID: "game", Game: "Test Game", Repo: "them/game", Branch: "main", Pin: "fedcba9876543210fedcba9876543210fedcba98"}
 	projMu.Lock()
 	projects = []Project{f.p}
 	projMu.Unlock()
@@ -720,7 +720,7 @@ func TestWaitingPiecesAreRebuiltOnNewestCode(t *testing.T) {
 	linkFails, spoil := false, false
 	newestCode = func(_ context.Context, p Project) error {
 		_ = os.RemoveAll(baseDir(p.ID))
-		m := map[string]string{"__commit": "fedcba9876543210"}
+		m := map[string]string{"__commit": "fedcba9876543210fedcba9876543210fedcba98"}
 		for rel, text := range upstream {
 			path := filepath.Join(baseDir(p.ID), filepath.FromSlash(rel))
 			_ = os.MkdirAll(filepath.Dir(path), 0o755)

@@ -22,7 +22,7 @@ type standIn struct {
 
 func (c *standIn) write(id string) {
 	_ = os.RemoveAll(baseDir(id))
-	m := map[string]string{"__commit": "fedcba9876543210"}
+	m := map[string]string{"__commit": "fedcba9876543210fedcba9876543210fedcba98"}
 	for rel, text := range c.upstream {
 		path := filepath.Join(baseDir(id), filepath.FromSlash(rel))
 		_ = os.MkdirAll(filepath.Dir(path), 0o755)

@@ -156,10 +156,10 @@ func TestScanFindsEveryGameWithoutChoosingFirst(t *testing.T) {
 	program := []byte("synthetic program for the first game")
 	discProgram := []byte("synthetic program on the disc")
 	root := scanFixture(t, []Project{
-		{ID: "loose", Game: "Loose", Console: "GameCube", Version: "GLLE01", SHA1: sha1Hex(program), Supported: true, AIPolicy: "assisted"},
-		{ID: "team-a", Game: "Quest", Console: "GameCube", Version: "GABE01", SHA1: sha1Hex(discProgram), Supported: true, AIPolicy: "assisted"},
-		{ID: "team-b", Game: "Quest", Console: "GameCube", Version: "GABE01", SHA1: sha1Hex(discProgram), Supported: true, AIPolicy: "welcomes"},
-		{ID: "done", Game: "Done", Console: "GameCube", Version: "GDDE01", SHA1: sha1Hex(program), Supported: true, Finished: true, AIPolicy: "assisted"},
+		{ID: "loose", Game: "Loose", Console: "GameCube", Version: "GLLE01", SHA1: sha1Hex(program), Pin: testPin, Supported: true, AIPolicy: "assisted"},
+		{ID: "team-a", Game: "Quest", Console: "GameCube", Version: "GABE01", SHA1: sha1Hex(discProgram), Pin: testPin, Supported: true, AIPolicy: "assisted"},
+		{ID: "team-b", Game: "Quest", Console: "GameCube", Version: "GABE01", SHA1: sha1Hex(discProgram), Pin: testPin, Supported: true, AIPolicy: "welcomes"},
+		{ID: "done", Game: "Done", Console: "GameCube", Version: "GDDE01", SHA1: sha1Hex(program), Pin: testPin, Supported: true, Finished: true, AIPolicy: "assisted"},
 	})
 	fakeDTK(t, `[ "$1 $2 $3" = "vfs cp -q" ] || exit 3
 printf 'synthetic program on the disc' > "$5"
@@ -219,7 +219,7 @@ printf 'synthetic program on the disc' > "$5"
 }
 
 func TestScanKeepsLikelyMatchWhenDiscReaderFails(t *testing.T) {
-	root := scanFixture(t, []Project{{ID: "q", Game: "Quest", Console: "Wii", Version: "RABE01", SHA1: strings.Repeat("a", 40), Supported: true, AIPolicy: "assisted"}})
+	root := scanFixture(t, []Project{{ID: "q", Game: "Quest", Console: "Wii", Version: "RABE01", SHA1: strings.Repeat("a", 40), Pin: testPin, Supported: true, AIPolicy: "assisted"}})
 	fakeDTK(t, "exit 1\n")
 	os.WriteFile(filepath.Join(root, "q.iso"), syntheticDisc("RABE01", 0), 0600)
 	if err := startLibrary(root); err != nil {
@@ -241,7 +241,7 @@ func TestScanKeepsLikelyMatchWhenDiscReaderFails(t *testing.T) {
 func TestImportChecksAgainAndUnlocksTheGame(t *testing.T) {
 	program := []byte("synthetic program for the import test")
 	root := scanFixture(t, []Project{
-		{ID: "one", Game: "One", Console: "GameCube", Version: "GONE01", SHA1: sha1Hex(program), DolPath: "orig/sys/main.dol", OrigDir: "orig", Supported: true, AIPolicy: "assisted"},
+		{ID: "one", Game: "One", Console: "GameCube", Version: "GONE01", SHA1: sha1Hex(program), DolPath: "orig/sys/main.dol", OrigDir: "orig", Pin: testPin, Supported: true, AIPolicy: "assisted"},
 	})
 	file := filepath.Join(root, "one.dol")
 	os.WriteFile(file, program, 0600)
@@ -278,7 +278,7 @@ func TestImportChecksAgainAndUnlocksTheGame(t *testing.T) {
 // pointed at a second copy of a multi-gigabyte disc.
 func TestDiscImportReadsTheOriginalUnderItsOwnType(t *testing.T) {
 	program := []byte("synthetic disc program")
-	root := scanFixture(t, []Project{{ID: "d", Game: "Disc", Console: "GameCube", Version: "GABE01", SHA1: sha1Hex(program), DolPath: "orig/sys/main.dol", OrigDir: "orig", Supported: true, AIPolicy: "assisted"}})
+	root := scanFixture(t, []Project{{ID: "d", Game: "Disc", Console: "GameCube", Version: "GABE01", SHA1: sha1Hex(program), DolPath: "orig/sys/main.dol", OrigDir: "orig", Pin: testPin, Supported: true, AIPolicy: "assisted"}})
 	fakeDTK(t, `if [ "$1" = vfs ]; then printf 'synthetic disc program' > "$5"; exit 0; fi
 case "$4" in *.rvz) ;; *) exit 9;; esac
 [ -r "$4" ] && [ -L "$4" ] || exit 8
@@ -381,7 +381,7 @@ func TestLaterReasonsArePlainAndMainListWorks(t *testing.T) {
 		{Console: "GBA", AIPolicy: "assisted"},
 		{Console: "GameCube", AIPolicy: "welcomes"},
 		{Console: "Wii", AIPolicy: "unconfirmed"},
-		{Console: "Wii", AIPolicy: "assisted", Supported: true, Finished: true},
+		{Console: "Wii", AIPolicy: "assisted", Pin: testPin, Supported: true, Finished: true},
 	} {
 		if laterReason(p) == "" {
 			t.Errorf("%+v has no reason", p)
@@ -436,7 +436,7 @@ func TestLockedFolderDoesNotEndTheScan(t *testing.T) {
 	if runtime.GOOS != "linux" || os.Geteuid() == 0 {
 		t.Skip("needs a folder this user cannot open")
 	}
-	root := scanFixture(t, []Project{{ID: "q", Game: "Quest", Console: "Wii", Version: "RABE01", SHA1: strings.Repeat("a", 40), Supported: true, AIPolicy: "assisted"}})
+	root := scanFixture(t, []Project{{ID: "q", Game: "Quest", Console: "Wii", Version: "RABE01", SHA1: strings.Repeat("a", 40), Pin: testPin, Supported: true, AIPolicy: "assisted"}})
 	fakeDTK(t, "exit 1\n")
 	first, second := filepath.Join(root, "first"), filepath.Join(root, "second")
 	locked := filepath.Join(first, "a-locked")

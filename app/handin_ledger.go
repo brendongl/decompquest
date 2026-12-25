@@ -437,7 +437,7 @@ func checkWaitingWork(ctx context.Context, p Project) error {
 			return err
 		}
 	}
-	if err := moveToChecked(p); err != nil {
+	if err := moveToChecked(ctx, p); err != nil {
 		return err
 	}
 	ledMu.Lock()
@@ -474,12 +474,19 @@ func checkWaitingWork(ctx context.Context, p Project) error {
 	if _, pinned := recipes.Lookup(p.Repo); pinned || !gameReady(p) {
 		return nil
 	}
+	if p.Pin != "" && parkedOn[p.ID] == p.Pin { // nothing new to try since the last look
+		return errParked
+	}
 	setLive("setup", "Checking your waiting pieces against the newest code of "+p.Game)
 	if time.Since(recheckAt[p.ID]) > time.Hour { // not again on every retry when the project does not build
 		if err := newestCode(ctx, p); err != nil {
 			return err
 		}
 		recheckAt[p.ID] = time.Now()
+	}
+	if _, lost := replay(p, l, ready); checkedCodeLags(p, l.Steps, lost) {
+		parkedOn[p.ID] = p.Pin
+		return errParked
 	}
 	done := false
 	defer func() { // whatever stopped us, the finished files stay in place until they were really checked

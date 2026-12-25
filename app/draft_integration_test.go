@@ -58,9 +58,10 @@ mode = os.environ["DQ_DRAFT_MODE"]
 if mode != "unchanged": source.write_text(mode+"\n")
 print(json.dumps({"type":"result", "result":"synthetic test", "is_error":False}))
 `)
-	p := Project{ID: "synthetic-draft", Game: "Synthetic fixture", Report: "build/report.json"}
+	p := Project{ID: "synthetic-draft", Game: "Synthetic fixture", Report: "build/report.json", Pin: testPin}
 	t.Setenv("DQ_DRAFT_SOURCE", filepath.Join(srcDir(p.ID), "src/test.c"))
 	write(filepath.Join(baseDir(p.ID), "src/test.c"), "99\n")
+	write(manifestPath(p.ID), `{"__commit":"`+testPin+`"}`)
 	write(filepath.Join(baseDir(p.ID), "configure.py"), `
 import os, pathlib, json
 value = pathlib.Path("src/test.c").read_text().strip()
