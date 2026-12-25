@@ -78,6 +78,15 @@ class Test(unittest.TestCase):
         move(after, scripts="d" * 64, how="review")
         self.assertTrue(self.judge(reviewed, after, after)["safe"])
 
+        # The team changed its scripts again since, so the pin goes to the commit that was read.
+        reviewed["reviews"][-1]["commit"] = NEXT
+        after["reviews"] = reviewed["reviews"]
+        after["pins"][0].update(held="The build scripts changed.", waiting="f" * 64)
+        self.assertTrue(self.judge(reviewed, after, after)["safe"])
+        reviewed["reviews"][-1]["commit"] = PIN
+        after["reviews"] = reviewed["reviews"]
+        self.assertFalse(self.judge(reviewed, after, after)["safe"])
+
         def first(d):
             del d["pins"][0]
             d["projects"][0].pop("pin")

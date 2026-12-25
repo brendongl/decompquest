@@ -52,7 +52,8 @@ type submissionsFile struct {
 
 type review struct {
 	Repo    string `json:"repo"`
-	Scripts string `json:"scripts"` // copied from submissions.json after reading the scripts of that commit
+	Scripts string `json:"scripts"`          // copied from submissions.json after reading the scripts of that commit
+	Commit  string `json:"commit,omitempty"` // the commit that was read; people can build it even when newer scripts wait again
 	By      string `json:"by"`
 	At      string `json:"at"`
 	Note    string `json:"note,omitempty"`
@@ -230,7 +231,8 @@ func (l lister) judge(ctx context.Context, s submission, reviews []review, proje
 		return s, err
 	}
 	old := projcheck.Known{RepoID: s.RepoID, Approval: s.Approval}
-	old.Reviewed = reviewed(reviews, f.Repo)
+	approved := reviewed(reviews, f.Repo)
+	old.Reviewed = approved.Scripts
 	if p := pins.find(f.Repo); p != nil && p.RepoID == f.RepoID {
 		old.Config = p.Config
 		if old.Approval == nil { // it worked here before it was submitted
@@ -253,6 +255,26 @@ func (l lister) judge(ctx context.Context, s submission, reviews []review, proje
 		}
 	}
 	v := projcheck.Decide(f, check, config, old)
+	if v.Agreed && (v.Held || v.State == projcheck.Checking && v.Approval == nil) {
+		from := ""
+		if old.Approval != nil {
+			from = old.Approval.Commit
+		}
+		at, _, err := l.atReview(ctx, f.Repo, f.Version, from, approved, old)
+		if err != nil {
+			return s, err
+		}
+		if at != nil && at.RepoID == f.RepoID {
+			at.Team, at.Branch, at.WorkBranch = f.Team, f.Branch, f.WorkBranch
+			if older := projcheck.Decide(at, check, "", projcheck.Known{RepoID: old.RepoID, Approval: &projcheck.Approval{
+				Commit: at.Commit, Scripts: projcheck.ScriptsHash(at.Look, check), How: projcheck.ByReview}}); older.State == projcheck.Listed {
+				older.Approval = &projcheck.Approval{Commit: at.Commit, Scripts: approved.Scripts, How: projcheck.ByReview}
+				older.Scripts, older.Held, older.Details = v.Scripts, true, v.Details
+				older.Reason = "The build scripts changed. People keep working from the last checked version until a person has looked at the new ones."
+				f, v = at, older
+			}
+		}
+	}
 	if v.State == projcheck.NeedsLook && s.RepoID != 0 && s.RepoID != f.RepoID {
 		s.Verdict, s.Project = v, nil
 		s.Approval = nil

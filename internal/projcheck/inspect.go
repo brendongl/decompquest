@@ -52,7 +52,11 @@ func missing(err error) bool { return errors.Is(err, ErrNotFound) || errors.Is(e
 
 // Inspect reads a repository at one exact commit of its default branch. version is the game version to use, or "".
 // An error means "could not be read just now" or ErrNotFound; it is never a judgement about the project.
-func (g *GitHub) Inspect(name, version string) (*Facts, error) {
+func (g *GitHub) Inspect(name, version string) (*Facts, error) { return g.InspectAt(name, version, "") }
+
+// InspectAt reads one given commit instead of the newest. The team's file is read there too, so whoever uses this
+// for a submitted project has to take the agreement from Inspect.
+func (g *GitHub) InspectAt(name, version, commit string) (*Facts, error) {
 	r, err := g.Repo(name)
 	if err != nil {
 		return nil, err
@@ -64,8 +68,10 @@ func (g *GitHub) Inspect(name, version string) (*Facts, error) {
 	if !teamfile.GoodBranch(f.Branch) {
 		return nil, ErrNotFound
 	}
-	if f.Commit, err = g.Head(f.Repo, f.Branch); err != nil {
-		return nil, err
+	if f.Commit = commit; commit == "" {
+		if f.Commit, err = g.Head(f.Repo, f.Branch); err != nil {
+			return nil, err
+		}
 	}
 	if f.Files, err = g.Tree(f.Repo, f.Commit); err != nil {
 		return nil, err
@@ -101,7 +107,7 @@ func (g *GitHub) Inspect(name, version string) (*Facts, error) {
 		}
 	}
 	// The agreement always comes from the default branch. The code to work on may live on another one.
-	if f.Team != nil && f.Team.TargetBranch != "" && f.Team.TargetBranch != f.Branch {
+	if commit == "" && f.Team != nil && f.Team.TargetBranch != "" && f.Team.TargetBranch != f.Branch {
 		sha, err := g.Head(f.Repo, f.Team.TargetBranch)
 		if errors.Is(err, ErrNotFound) {
 			f.TeamProblem, f.Team = "the branch named in \"targetBranch\" does not exist", nil

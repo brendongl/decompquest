@@ -144,7 +144,7 @@ func (t Tree) Check() Look {
 		if blobs, ok := known.Files[f.Path]; ok && !has(blobs, f.SHA) {
 			l.Changed = append(l.Changed, f.Path)
 		}
-		if f.Path != "configure.py" && top != "config" && top != ".github" && f.Path != "decompquest.json" && !sourceFile.MatchString(low) {
+		if isScript(f.Path) {
 			scripts = append(scripts, f.Path+"\x00"+f.Mode+"\x00"+f.SHA)
 		}
 	}
@@ -203,4 +203,28 @@ func ConfigLeavesProject(name, text string) bool {
 	}
 	text = strings.Join(kept, "\n")
 	return outsidePath.MatchString(text) || yamlTag.MatchString(text)
+}
+
+// Script is one file covered by the scripts hash.
+type Script struct {
+	Path string `json:"path"`
+	Mode string `json:"mode"`
+	SHA  string `json:"sha"`
+	Size int64  `json:"size"`
+}
+
+// ScriptFiles lists every file a review is about: what ScriptsHash covers, and configure.py.
+func (t Tree) ScriptFiles() (list []Script) {
+	for _, f := range t.Files {
+		if f.Type == "blob" && (f.Path == "configure.py" || isScript(f.Path)) {
+			list = append(list, Script{f.Path, f.Mode, f.SHA, f.Size})
+		}
+	}
+	return list
+}
+
+func isScript(p string) bool {
+	low := strings.ToLower(p)
+	top, _, _ := strings.Cut(low, "/")
+	return p != "configure.py" && top != "config" && top != ".github" && p != "decompquest.json" && !sourceFile.MatchString(low)
 }

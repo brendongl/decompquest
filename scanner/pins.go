@@ -9,6 +9,7 @@ import (
 	"errors"
 	"log"
 	"os"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -43,14 +44,50 @@ func (f *pinsFile) find(repo string) *pin {
 	return nil
 }
 
-func reviewed(reviews []review, repo string) string {
+func reviewed(reviews []review, repo string) review {
 	for _, r := range reviews {
 		if strings.EqualFold(r.Repo, repo) {
-			return r.Scripts
+			return r
 		}
 	}
-	return ""
+	return review{}
 }
+
+// atReview reads the commit a person approved, for a team that has changed its scripts again since. nil means the
+// approval does not help: it names no commit, is older than what people build, or is not about these scripts.
+func (l lister) atReview(ctx context.Context, repo, version, from string, r review, old projcheck.Known) (*projcheck.Facts, string, error) {
+	if !fullCommit.MatchString(r.Commit) || r.Commit == from || old.Approval != nil && old.Approval.Scripts == r.Scripts {
+		return nil, "", nil
+	}
+	if from != "" {
+		if later, err := l.gh.Ahead(repo, from, r.Commit); err != nil || !later {
+			return nil, "", err
+		}
+	}
+	f, err := l.gh.InspectAt(repo, version, r.Commit)
+	if errors.Is(err, projcheck.ErrNotFound) {
+		return nil, "", nil
+	}
+	if err != nil {
+		return nil, "", err
+	}
+	check, err := projcheck.CheckConfigure(ctx, l.python, f.Configure)
+	if err != nil {
+		return nil, "", err
+	}
+	config, err := l.gh.ConfigProblem(f)
+	if err != nil {
+		return nil, "", err
+	}
+	old.Reviewed = r.Scripts
+	how, _, scripts := projcheck.Approve(f, check, config, old)
+	if how != projcheck.ByReview || scripts != r.Scripts {
+		return nil, "", nil
+	}
+	return f, config, nil
+}
+
+var fullCommit = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
 // advance brings the pins up to date and writes them into the catalogue. A project it cannot read keeps its pin.
 func (l lister) advance(ctx context.Context, pins *pinsFile, reviews []review, projects []Project, submitted map[string]bool) {
@@ -90,7 +127,7 @@ func (l lister) advance(ctx context.Context, pins *pinsFile, reviews []review, p
 }
 
 // nextPin decides where a pin goes. nil means there is nothing to build yet.
-func (l lister) nextPin(ctx context.Context, row *pin, p *Project, review string) (*pin, error) {
+func (l lister) nextPin(ctx context.Context, row *pin, p *Project, approved review) (*pin, error) {
 	head, err := l.gh.Head(p.Repo, p.Branch)
 	if row != nil && errors.Is(err, projcheck.ErrNotFound) {
 		return row.hold("The repository or its branch is gone.", "", nil), nil
@@ -122,12 +159,28 @@ func (l lister) nextPin(ctx context.Context, row *pin, p *Project, review string
 	if err != nil {
 		return nil, err
 	}
-	old := projcheck.Known{RepoID: f.RepoID, Reviewed: review}
+	old := projcheck.Known{RepoID: f.RepoID, Reviewed: approved.Scripts}
 	if row != nil {
 		old.Approval, old.Config = &projcheck.Approval{Commit: row.Commit, Scripts: row.Scripts, How: row.How}, row.Config
 	}
 	how, why, scripts := projcheck.Approve(f, check, config, old)
-	same := f.Template == p.Template && f.Version == p.Version && f.SHA1 == p.SHA1 && f.DolPath == p.DolPath && f.OrigDir == p.OrigDir && f.Report == p.Report
+	fits := func(f *projcheck.Facts) bool { // the catalogue has to describe the commit people build
+		return f.Template == p.Template && f.Version == p.Version && f.SHA1 == p.SHA1 && f.DolPath == p.DolPath && f.OrigDir == p.OrigDir && f.Report == p.Report
+	}
+	same := fits(f)
+	if how == "" {
+		from := ""
+		if row != nil {
+			from = row.Commit
+		}
+		at, config, err := l.atReview(ctx, p.Repo, p.Version, from, approved, old)
+		if err != nil {
+			return nil, err
+		}
+		if at != nil && at.RepoID == f.RepoID && fits(at) {
+			row = &pin{Repo: p.Repo, RepoID: f.RepoID, Commit: at.Commit, Scripts: approved.Scripts, How: projcheck.ByReview, Config: config}
+		}
+	}
 	next := &pin{Repo: p.Repo, RepoID: f.RepoID, Commit: f.Commit, Scripts: scripts, How: how}
 	if config != "" && config == old.Config {
 		next.Config = config
@@ -135,7 +188,7 @@ func (l lister) nextPin(ctx context.Context, row *pin, p *Project, review string
 	switch {
 	case !same && row == nil:
 		return nil, errors.New("the catalogue's file names or checksum are not the ones in the repository")
-	case !same: // the catalogue has to describe the commit people build
+	case !same:
 		return row.hold("The game file, its checksum or a folder name changed. The catalogue has to change with it.", scripts, why), nil
 	case how != "":
 		return next, nil

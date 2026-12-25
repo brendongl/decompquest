@@ -815,8 +815,18 @@ func main() {
 	submitted := flag.String("submissions", "", "only refresh submitted projects; an https address or a file with their names")
 	start := flag.Bool("starting-points", false, "with -submissions, once: also pin projects whose scripts nobody checked, as they are today")
 	python := flag.String("python", "python3", "Python for the build-script check")
+	scripts := flag.String("scripts", "", "only save one project's build scripts for a review, into the folder -out; never runs them")
+	version := flag.String("version", "", "with -scripts: the game version")
+	expect := flag.String("expect", "", "with -scripts: the hash that asks for a review")
+	before := flag.String("before", "", "with -scripts: the last approved commit")
 	flag.Parse()
 
+	if *scripts != "" {
+		if err := collect(context.Background(), projcheck.NewGitHub(os.Getenv("GITHUB_TOKEN")), *python, *scripts, *version, *expect, *before, *out); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if *submitted != "" {
 		names, err := submittedNames(*submitted)
 		if err != nil { // projects already listed are still read again: a pause must not wait for our server

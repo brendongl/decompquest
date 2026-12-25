@@ -145,6 +145,18 @@ func (g *GitHub) Head(repo, branch string) (string, error) {
 	return "", errors.New("GitHub's answer could not be read")
 }
 
+// Ahead says whether head came after base in the project's history.
+func (g *GitHub) Ahead(repo, base, head string) (bool, error) {
+	var cmp struct {
+		Status string `json:"status"`
+	}
+	err := g.api("repos/"+repo+"/compare/"+url.PathEscape(base)+"..."+url.PathEscape(head)+"?per_page=1", 8<<20, &cmp)
+	if errors.Is(err, ErrNotFound) { // one of them is gone
+		return false, nil
+	}
+	return cmp.Status == "ahead", err
+}
+
 func isSHA(s string) bool {
 	return len(s) == 40 && strings.Trim(s, "0123456789abcdef") == ""
 }

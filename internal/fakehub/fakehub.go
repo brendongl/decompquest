@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -34,6 +35,7 @@ type Repo struct {
 	Description   string
 	Branches      map[string]map[string]File
 	Truncated     bool
+	past          []version // what Change replaced, oldest first
 }
 
 type Hub struct {
@@ -69,7 +71,9 @@ func (h *Hub) Add(r *Repo) *Repo {
 func (h *Hub) Change(name, branch string, files map[string]*string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	b := h.Repos[strings.ToLower(name)].Branches[branch]
+	r := h.Repos[strings.ToLower(name)]
+	b := r.Branches[branch]
+	r.past = append(r.past, version{commit(r, branch), maps.Clone(b)})
 	for p, t := range files {
 		if t == nil {
 			delete(b, p)
@@ -115,13 +119,23 @@ func commit(r *Repo, branch string) string {
 	return hex.EncodeToString(s[:])
 }
 
-func (r *Repo) at(ref string) (string, bool) {
+func (r *Repo) at(ref string) (map[string]File, bool) {
 	for b := range r.Branches {
 		if b == ref || commit(r, b) == ref {
-			return b, true
+			return r.Branches[b], true
 		}
 	}
-	return "", false
+	for _, old := range r.past {
+		if old.commit == ref {
+			return old.files, true
+		}
+	}
+	return nil, false
+}
+
+type version struct {
+	commit string
+	files  map[string]File
 }
 
 // Commit is the newest commit of a branch.
@@ -150,8 +164,8 @@ func (h *Hub) serve(w http.ResponseWriter, q *http.Request) {
 			http.NotFound(w, q)
 			return
 		}
-		b, ok := r.at(parts[3])
-		f, there := r.Branches[b][strings.Join(parts[4:], "/")]
+		files, ok := r.at(parts[3])
+		f, there := files[strings.Join(parts[4:], "/")]
 		if !ok || !there {
 			http.NotFound(w, q)
 			return
@@ -181,6 +195,21 @@ func (h *Hub) serve(w http.ResponseWriter, q *http.Request) {
 		case len(rest) == 0:
 			answer(map[string]any{"full_name": r.Name, "id": r.ID, "default_branch": r.Default, "fork": r.Fork, "archived": r.Archived,
 				"private": r.Private, "description": r.Description, "pushed_at": "2026-12-24T10:00:00Z", "license": map[string]string{"spdx_id": "CC0-1.0"}})
+		case rest[0] == "compare" && len(rest) == 2:
+			base, head, _ := strings.Cut(rest[1], "...")
+			place := func(sha string) int {
+				for i, old := range r.past {
+					if old.commit == sha {
+						return i
+					}
+				}
+				return len(r.past)
+			}
+			status := "behind"
+			if place(base) < place(head) {
+				status = "ahead"
+			}
+			answer(map[string]string{"status": status})
 		case rest[0] == "commits":
 			if _, ok := r.Branches[strings.Join(rest[1:], "/")]; !ok {
 				http.NotFound(w, q)
@@ -188,13 +217,13 @@ func (h *Hub) serve(w http.ResponseWriter, q *http.Request) {
 			}
 			_, _ = w.Write([]byte(commit(r, strings.Join(rest[1:], "/"))))
 		case rest[0] == "git" && len(rest) == 3:
-			b, ok := r.at(rest[2])
+			files, ok := r.at(rest[2])
 			if !ok {
 				http.NotFound(w, q)
 				return
 			}
 			var tree []map[string]any
-			for p, f := range r.Branches[b] {
+			for p, f := range files {
 				mode, kind, size := f.Mode, f.Type, f.Size
 				if mode == "" {
 					mode = "100644"

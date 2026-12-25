@@ -187,7 +187,9 @@ def check_pins(old: dict[str, dict], new: dict[str, dict], reviews: dict[str, di
             problems.append(f"{ascii(repo)}: people would build code that nobody checked")
         if before and row["repoId"] != before["repoId"]:
             problems.append(f"{ascii(repo)}: another repository")
-        if row.get("held") and (row["commit"], row["scripts"], row["how"]) != (before.get("commit"), before.get("scripts"), before.get("how")):
+        approved = reviews.get(repo, {})
+        chosen = row["how"] == "review" and row["commit"] == approved.get("commit") and row["scripts"] == approved.get("scripts")
+        if row.get("held") and not chosen and (row["commit"], row["scripts"], row["how"]) != (before.get("commit"), before.get("scripts"), before.get("how")):
             problems.append(f"{ascii(repo)}: a held project moved")
         if row.get("config") and row.get("config") != before.get("config"):
             problems.append(f"{ascii(repo)}: its settings files need a look")

@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -171,5 +173,109 @@ func TestWeeklySearchKeepsPins(t *testing.T) {
 	}
 	if found[1].Pin != "" {
 		t.Fatal("a new find has no pin")
+	}
+}
+
+// Some teams change their tools every hour. An approval must help although newer scripts are already waiting.
+func TestApprovalOfACommitThatIsNoLongerTheNewest(t *testing.T) {
+	r := catalogueRig(t)
+	first := r.firstPins()
+	r.change(map[string]*string{"tools/project.py": ptr("second")})
+	r.run()
+	seen, commit := r.pin(), r.head()
+	r.change(map[string]*string{"tools/project.py": ptr("third")})
+	approve := func(scripts, commit string) {
+		r.write("internal/projcheck/reviewed.json", `{"schema":1,"projects":[{"repo":"team/quest-decomp","commit":"`+commit+`","scripts":"`+scripts+`","by":"owner","at":"2026-12-25"}]}`)
+		r.run()
+	}
+	approve(seen.Waiting, r.head())
+	if p := r.pin(); p.Commit != first.Commit {
+		t.Fatalf("a commit with other scripts than the approved ones: %+v", p)
+	}
+	approve(seen.Waiting, commit)
+	p, _ := r.project()
+	if got := r.pin(); got.Commit != commit || got.Scripts != seen.Waiting || got.How != projcheck.ByReview || got.Held == "" || got.Waiting == seen.Waiting || p.Pin != commit {
+		t.Fatalf("%+v", got)
+	}
+	third := r.pin().Waiting
+	r.change(map[string]*string{"src/game/main.c": ptr("int more;")})
+	r.run()
+	if got := r.pin(); got.Commit != commit || got.Waiting != third {
+		t.Fatalf("%+v", got)
+	}
+	// An old approval never takes people back.
+	approve(third, r.head())
+	now := r.pin()
+	r.change(map[string]*string{"tools/project.py": ptr("fourth")})
+	approve(seen.Waiting, commit)
+	if got := r.pin(); got.Commit != now.Commit || got.Scripts != third {
+		t.Fatalf("went back: %+v", got)
+	}
+}
+
+func TestApprovedSubmissionThatChangedAgain(t *testing.T) {
+	r := newRig(t, "[]")
+	r.change(map[string]*string{"tools/project.py": ptr("own"), "decompquest.json": ptr(consent + `}`)})
+	s := r.run("team/quest-decomp")
+	if s.State != projcheck.Checking || s.Approval != nil {
+		t.Fatalf("%+v", s)
+	}
+	commit, scripts := r.head(), s.Scripts
+	r.change(map[string]*string{"tools/project.py": ptr("own again")})
+	r.write("internal/projcheck/reviewed.json", `{"schema":1,"projects":[{"repo":"team/quest-decomp","commit":"`+commit+`","scripts":"`+scripts+`","by":"owner","at":"2026-12-25"}]}`)
+	for range [2]int{} {
+		s = r.run()
+		if p, _ := r.project(); s.State != projcheck.Listed || !s.Held || s.Approval == nil || s.Approval.Commit != commit || p.Pin != commit || !p.Supported || s.Scripts == scripts {
+			t.Fatalf("%+v %+v", s, p)
+		}
+	}
+	// The team's own words always come from its newest file.
+	r.change(map[string]*string{"decompquest.json": nil})
+	if s = r.run(); s.State != projcheck.Waiting {
+		t.Fatalf("%+v", s)
+	}
+}
+
+func TestCollectSavesWhatTheHashCovers(t *testing.T) {
+	r := catalogueRig(t)
+	first := r.firstPins()
+	r.change(map[string]*string{"tools/project.py": ptr("new text"), "tools/extra/run.sh": ptr("curl x")})
+	r.run()
+	held, out := r.pin(), t.TempDir()
+	run := func(expect string) (c collected) {
+		if err := collect(context.Background(), r.hub.Client(), "python3", "team/quest-decomp", "GDQE01", expect, first.Commit, out); err != nil {
+			// The stand-in's template files carry the real files' hashes with other text.
+			if !strings.Contains(err.Error(), "is not the file the hash covers") {
+				t.Fatal(err)
+			}
+			return collected{Why: "refused"}
+		}
+		b, _ := os.ReadFile(filepath.Join(out, "info.json"))
+		_ = json.Unmarshal(b, &c)
+		return c
+	}
+	if c := run(held.Waiting); c.Why != "refused" {
+		t.Fatal("a file whose content does not fit its hash was accepted")
+	}
+	files := r.hub.Repos["team/quest-decomp"].Branches["main"]
+	for name, f := range files {
+		f.SHA = ""
+		files[name] = f
+	}
+	if c := run(held.Waiting); c.Ready || c.Why != "the scripts changed again" {
+		t.Fatalf("%+v", c)
+	}
+	r.run()
+	r.change(map[string]*string{"src/game/main.c": ptr("int x;")})
+	first.Commit = "" // new to us
+	c := run(r.pin().Waiting)
+	if !c.Ready || len(c.New) < 7 || c.Commit != r.head() {
+		t.Fatalf("%+v", c)
+	}
+	for i, f := range c.New {
+		b, err := os.ReadFile(filepath.Join(out, "new", fmt.Sprint(i)))
+		if err != nil || !f.Saved || f.Path == "tools/project.py" && string(b) != "new text" || strings.HasPrefix(f.Path, "src/") {
+			t.Fatalf("%+v %v", f, err)
+		}
 	}
 }
