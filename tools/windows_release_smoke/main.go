@@ -91,6 +91,7 @@ func start(path string, args ...string) *exec.Cmd {
 }
 
 func main() {
+	os.Unsetenv("PSModulePath") // set by the hosted machine's PowerShell 7; breaks Windows PowerShell
 	if os.Getenv("CI") == "" {
 		check(fmt.Errorf("this changes the current user's profile; it is meant for a throwaway test machine"))
 	}

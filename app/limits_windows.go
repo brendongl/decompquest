@@ -1,8 +1,11 @@
 package main
 
 import (
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 	"unsafe"
@@ -72,6 +75,15 @@ func newJob() uintptr {
 
 func prepareCmdOS(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: belowNormalPriority | createNoWindow, HideWindow: true}
+	if cmd.Env == nil && strings.EqualFold(filepath.Base(cmd.Path), "powershell.exe") {
+		// Started from a PowerShell 7 window, we inherit its module list, and the built-in Windows
+		// PowerShell then cannot find its own basic commands. Without the variable it uses its own list.
+		for _, e := range os.Environ() {
+			if !strings.HasPrefix(strings.ToUpper(e), "PSMODULEPATH=") {
+				cmd.Env = append(cmd.Env, e)
+			}
+		}
+	}
 }
 
 // afterStart puts the new process (and its future children) into our limited job.

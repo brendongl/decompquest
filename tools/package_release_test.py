@@ -45,7 +45,7 @@ class ReleasePackagingTests(unittest.TestCase):
 
     def test_output_must_be_new_and_outside_checkout(self):
         with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
+            root = Path(temp).resolve()
             repo = root / "repo"
             repo.mkdir()
             for output in (repo, repo / "dist", root):

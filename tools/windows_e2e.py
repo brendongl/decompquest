@@ -108,8 +108,11 @@ def go_build(out, package, ldflags=""):
 
 
 def powershell(script):
-    return subprocess.run(["powershell", "-NoProfile", "-Command", script], check=True, capture_output=True,
-                          text=True).stdout.strip()
+    env = {k: v for k, v in os.environ.items() if k.upper() != "PSMODULEPATH"}  # the runner's shell is PowerShell 7
+    out = subprocess.run(["powershell", "-NoProfile", "-Command", script], capture_output=True, text=True, env=env)
+    if out.returncode:
+        raise AssertionError(f"PowerShell: {script[:200]}\n{out.stderr[-1500:]}")
+    return out.stdout.strip()
 
 
 class ConsoleWatch(threading.Thread):
@@ -152,8 +155,8 @@ def screenshot(path):
                    "$b=New-Object System.Drawing.Bitmap $s.Width,$s.Height;"
                    "[System.Drawing.Graphics]::FromImage($b).CopyFromScreen($s.Location,[System.Drawing.Point]::Empty,$s.Size);"
                    f"$b.Save('{path}')")
-    except subprocess.CalledProcessError as exc:
-        print("note: no screenshot:", exc.stderr[-300:])
+    except AssertionError as exc:
+        print("note: no screenshot:", str(exc)[-300:])
 
 
 def windows_named():
