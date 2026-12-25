@@ -133,7 +133,7 @@ func Decide(f *Facts, check ScriptCheck, config string, old Known) Verdict {
 		return stop(Checking, "It is not built with the usual GameCube and Wii tools, or the original file's checksum is missing.")
 	case f.Team.Claim == "issue":
 		return stop(Checking, "The team wants each file claimed in an issue first. DecompQuest cannot do that yet.")
-	case f.Team.ExtraCheck != "" || hasFile(f, "tools/gate.py"):
+	case f.Team.ExtraCheck != "":
 		return stop(Checking, "The team asks for an extra check. DecompQuest never runs a command it was sent, so a person has to add it first.")
 	}
 	var why []string
@@ -141,6 +141,9 @@ func Decide(f *Facts, check ScriptCheck, config string, old Known) Verdict {
 		why = append(why, p+" differs from the public template.")
 	}
 	why = append(why, f.Look.Strange...)
+	if _, own := f.Files.find("tools/gate.py"); own {
+		why = append(why, "tools/gate.py is a check of your own, which DecompQuest does not run yet.")
+	}
 	for _, p := range check.Problems {
 		why = append(why, "configure.py, "+p+".")
 	}
@@ -168,11 +171,6 @@ func Decide(f *Facts, check ScriptCheck, config string, old Known) Verdict {
 		return stop(Listed, "The build scripts changed. People keep working from the last checked version until a person has looked at the new ones.", why...)
 	}
 	return stop(Checking, "Being checked. This project has build scripts of its own, and we look at those before anybody's computer runs them.", why...)
-}
-
-func hasFile(f *Facts, p string) bool {
-	_, ok := f.Files.find(p)
-	return ok
 }
 
 // Outlook is what Decide would probably say once the team's file is there. The public service uses it: it does not
