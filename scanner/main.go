@@ -687,6 +687,18 @@ func applyReviewedCatalogueDetails(p *Project) {
 		p.Console, p.Supported = "Xbox 360", false
 		p.Game = "Halo: Combat Evolved Anniversary (research corpus)"
 		p.SupportNote = "This is a research reference, not a byte-matching game project. Its source is not intended to rebuild the original exactly, so DecompQuest cannot count verified matching work here."
+	case "freeqaz/rb3", "nkhoit/fzgx", "rayanht/fzgx", "zcanann/ffcc-decomp", "mitsevox/n100f", "natebag/sims2decomp",
+		"daftblazer/bustin-out-decomp", "sabishii-bit/gauntlet-dark-legacy-decompilation":
+		// Tried with the original discs on 2026-12-25 (Gauntlet: from reading its scripts). Each needs a
+		// step or tool of its own before "configure.py" and ninja work. Remove a line once it builds.
+		p.Supported = false
+		p.SupportNote = "This project needs an extra setup step that DecompQuest does not do yet."
+	case "grien25/sdwiidecomp", "jeejfaafq1-deu/shsm-decomp":
+		p.Supported = false
+		p.SupportNote = "This project's build scripts do not run at the moment."
+	case "persecom/fepor-decomp":
+		p.Supported = false
+		p.SupportNote = "This project's page on GitHub is gone."
 	case "scarface-decomp/scarface_decomp":
 		p.Console, p.Supported = "Xbox", false
 		p.SupportNote = "This project mainly targets PC, with Xbox and PS2 work alongside it. It needs your own compiler and game files, plus a custom local verification adapter that DecompQuest has not tested yet."

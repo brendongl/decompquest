@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -408,6 +409,27 @@ func gameReady(p Project) bool {
 
 // ---------- build + report (in a given folder) ----------
 
+// chooseVersion names the game version for projects that can build several. Without it they build
+// their own default, which may be another region or a prototype the player does not have.
+func chooseVersion(p Project, dir string, steps [][]string) [][]string {
+	if _, ours := recipes.Lookup(p.Repo); ours || p.OrigDir == "" {
+		return steps
+	}
+	version := path.Base(filepath.ToSlash(p.OrigDir))
+	b, err := os.ReadFile(filepath.Join(dir, "configure.py"))
+	if err != nil || !strings.Contains(string(b), `"--version"`) || !fileExists(filepath.Join(dir, "config", version, "config.yml")) {
+		return steps
+	}
+	out := make([][]string, len(steps))
+	for i, s := range steps {
+		if len(s) > 0 && s[len(s)-1] == "configure.py" {
+			s = append(append([]string(nil), s...), "--version", version)
+		}
+		out[i] = s
+	}
+	return out
+}
+
 func buildIn(ctx context.Context, p Project, dir string, full bool, log func(string)) error {
 	defer withState(func() { live.BuildStage = ""; live.BuildEstimate = 0; live.BuildStarted = time.Time{} })
 	if !codeChecked(p) {
@@ -428,6 +450,7 @@ func buildIn(ctx context.Context, p Project, dir string, full bool, log func(str
 			}
 		}
 	}
+	steps = chooseVersion(p, dir, steps)
 	for _, s := range steps {
 		key := p.ID + "|" + manifestCommit(p.ID) + "|" + fmt.Sprint(full) + "|" + filepath.Base(s[0]) + "|" + strings.Join(s[1:], "\x1f")
 		started := time.Now()
