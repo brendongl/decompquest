@@ -6,11 +6,13 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -27,24 +29,29 @@ func serviceBase() string {
 	return u.String()
 }
 
-// callService makes one request with nothing about this install in it beyond the given body.
-func callService(method, path string, in any) (int, []byte, error) {
+// callService makes one request with nothing about this install in it beyond the given body. connected is false when
+// no connection was made, which is the only case in which the service certainly received nothing.
+func callService(method, path string, in any) (code int, answer []byte, connected bool, err error) {
 	base := serviceBase()
 	if base == "" {
-		return 0, nil, fmt.Errorf("this build has no report service")
+		return 0, nil, false, fmt.Errorf("this build has no report service")
 	}
 	var body io.Reader
 	if in != nil {
 		b, err := json.Marshal(in)
 		if err != nil {
-			return 0, nil, err
+			return 0, nil, false, err
 		}
 		body = bytes.NewReader(b)
 	}
 	req, err := http.NewRequest(method, base+path, body)
 	if err != nil {
-		return 0, nil, err
+		return 0, nil, false, err
 	}
+	var reached atomic.Bool
+	req = req.WithContext(httptrace.WithClientTrace(req.Context(), &httptrace.ClientTrace{
+		GotConn: func(httptrace.GotConnInfo) { reached.Store(true) },
+	}))
 	req.Header.Set("User-Agent", "DecompQuest")
 	if in != nil {
 		req.Header.Set("Content-Type", "application/json")
@@ -52,11 +59,11 @@ func callService(method, path string, in any) (int, []byte, error) {
 	c := &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	resp, err := c.Do(req)
 	if err != nil {
-		return 0, nil, err
+		return 0, nil, reached.Load(), err
 	}
 	defer resp.Body.Close()
-	b, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	return resp.StatusCode, b, err
+	answer, err = io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	return resp.StatusCode, answer, true, err
 }
 
 // ---------- opt-in community counter ----------
@@ -140,9 +147,9 @@ func sendStats() bool {
 		if id == "" {
 			return false
 		}
-		code, b, err = callService(http.MethodPost, "/v1/counts", countMessage{ID: id, Projects: mine})
+		code, b, _, err = callService(http.MethodPost, "/v1/counts", countMessage{ID: id, Projects: mine})
 	} else {
-		code, b, err = callService(http.MethodGet, "/v1/totals", nil)
+		code, b, _, err = callService(http.MethodGet, "/v1/totals", nil)
 	}
 	if err != nil || code != http.StatusOK {
 		return false

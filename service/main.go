@@ -41,10 +41,13 @@ type service struct {
 	cfg      config
 	now      func() time.Time
 	projects map[string]bool
+	repos    []string // the projects' own repositories, the only ones a report may name
 
 	reportMu sync.Mutex
 	problems *journal[problem]
 	tickets  *journal[ticket]
+	taken    map[string]string // today's reports by sender and content -> ticket
+	takenDay string
 	wake     chan struct{}
 	tracker  *tracker // nil = reports only wait in the queue
 	stopMu   sync.Mutex
@@ -60,11 +63,11 @@ type service struct {
 	saltDay string
 }
 
-func newService(dir string, cfg config, projects map[string]bool) (*service, error) {
+func newService(dir string, cfg config, projects map[string]bool, repos []string) (*service, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	s := &service{cfg: cfg, now: time.Now, projects: projects, wake: make(chan struct{}, 1), limits: ratelimit.New()}
+	s := &service{cfg: cfg, now: time.Now, projects: projects, repos: repos, wake: make(chan struct{}, 1), limits: ratelimit.New()}
 	var err error
 	if s.problems, err = openJournal[problem](dir, "problems.jsonl"); err != nil {
 		return nil, err
@@ -84,10 +87,12 @@ func (s *service) visitor(r *http.Request) string {
 		host = r.RemoteAddr
 	}
 	if s.cfg.ipHeader != "" {
-		// The last entry is the one our own proxy added; anything before it is the sender's claim.
-		parts := strings.Split(r.Header.Get(s.cfg.ipHeader), ",")
+		// The last value of the last line is the one our own proxy added; everything before it is the sender's claim.
+		parts := strings.Split(strings.Join(r.Header.Values(s.cfg.ipHeader), ","), ",")
 		if v := strings.TrimSpace(parts[len(parts)-1]); v != "" {
-			host = v
+			if _, err := netip.ParseAddr(v); err == nil {
+				host = v
+			}
 		}
 	}
 	if ip, err := netip.ParseAddr(host); err == nil {
@@ -284,27 +289,29 @@ func (s *service) run(ctx context.Context) {
 	}
 }
 
-func loadProjects(path string) (map[string]bool, error) {
+func loadProjects(path string) (ids map[string]bool, repos []string, err error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var list []struct {
-		ID string `json:"id"`
+		ID   string `json:"id"`
+		Repo string `json:"repo"`
 	}
 	if err := json.Unmarshal(b, &list); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	out := map[string]bool{}
+	ids = map[string]bool{}
 	for _, p := range list {
 		if p.ID != "" {
-			out[p.ID] = true
+			ids[p.ID] = true
+			repos = append(repos, p.Repo)
 		}
 	}
-	if len(out) == 0 {
-		return nil, errors.New("the project list is empty")
+	if len(ids) == 0 {
+		return nil, nil, errors.New("the project list is empty")
 	}
-	return out, nil
+	return ids, repos, nil
 }
 
 func env(k, def string) string {
@@ -333,11 +340,14 @@ func main() {
 		log.Fatal("DQ_ISSUES_PER_DAY must be a number from 1 to 200")
 	}
 	cfg := config{repo: os.Getenv("DQ_REPO"), ipHeader: os.Getenv("DQ_CLIENT_IP_HEADER"), issuesPerDay: perDay}
-	projects, err := loadProjects(env("DQ_PROJECTS", "registry/projects.json"))
+	if h := cfg.ipHeader; h != "" && !strings.EqualFold(h, "CF-Connecting-IP") && !strings.EqualFold(h, "X-Forwarded-For") {
+		log.Fatal("DQ_CLIENT_IP_HEADER must be CF-Connecting-IP, X-Forwarded-For or empty")
+	}
+	projects, repos, err := loadProjects(env("DQ_PROJECTS", "registry/projects.json"))
 	if err != nil {
 		log.Fatalf("project list: %v", err)
 	}
-	s, err := newService(env("DQ_DATA", "data"), cfg, projects)
+	s, err := newService(env("DQ_DATA", "data"), cfg, projects, append(repos, cfg.repo))
 	if err != nil {
 		log.Fatal(err)
 	}

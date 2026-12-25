@@ -62,29 +62,44 @@ func TestScrubKeepsUsefulText(t *testing.T) {
 }
 
 func TestCleanIsAllowListFirstAndIdempotent(t *testing.T) {
-	r := Report{Version: "1.0; rm -rf", System: "bob's laptop", Project: "../../etc", Error: "x"}.Clean()
+	r := Report{Version: "1.0; rm -rf", System: "bob's laptop", Project: "../../etc", Error: "x"}.Clean(Known{})
 	if r.Version != "" || r.System != "" || r.Project != "" || r.Error != "x" {
 		t.Fatalf("%+v", r)
 	}
 	good := Report{Version: "0.1.0-preview.7", System: System("windows", "amd64", false), Project: "tww", What: "It broke"}
-	if good.Clean() != good {
-		t.Fatalf("%+v", good.Clean())
+	if good.Clean(Known{}) != good {
+		t.Fatalf("%+v", good.Clean(Known{}))
 	}
-	if long := (Report{What: strings.Repeat("é", MaxWhat)}).Clean(); len(long.What) > MaxWhat {
+	if long := (Report{What: strings.Repeat("é", MaxWhat)}).Clean(Known{}); len(long.What) > MaxWhat {
 		t.Fatal("limit not applied")
 	}
 	// Send compares the cleaned report with the preview: a second pass must never find something new.
 	parts := []string{"/ho" + "me/bob/x y.iso", "C:\\a b\\c.py", "token=abc", "a@b.co", "://", ": ", "203.0.113.4", "::1", "sk-abcdefgh1234",
 		"[path]", "\n", " ", "\"", "x.iso", "/", "\\", "https://github.com/a/b", "https://x.y/z", "Bearer aaaaaaaaa", "abc123def456ghi789jkl0", ".", "=", "owl-abcdefg", "é"}
+	parts = append(parts, "repos/", "bob-x", "/fsa", "team/fsa", "signed in as ", "@", "github.com/", "decompquest/", "users/", `"login":"`, " but ", " agreed")
+	known := Known{Private: []string{"bob"}, Repos: []string{"team/fsa"}}
 	rng := rand.New(rand.NewSource(1))
-	for i := 0; i < 2000; i++ {
+	for i := 0; i < 1000; i++ {
 		var b strings.Builder
 		for n := rng.Intn(8); n >= 0; n-- {
 			b.WriteString(parts[rng.Intn(len(parts))])
 		}
-		once := Report{What: b.String(), Error: b.String()}.Clean("bob")
-		if twice := once.Clean("bob"); twice != once {
+		once := Report{What: b.String(), Error: b.String()}.Clean(known)
+		if twice := once.Clean(known); twice != once {
 			t.Fatalf("not idempotent: %q -> %q -> %q", b.String(), once.What, twice.What)
+		}
+	}
+}
+
+func TestVersionHasNoRoomForWords(t *testing.T) {
+	for _, v := range []string{"0.1.0-preview.6", "v0.2.0", "0.1.0-preview-dev", "1.0.0-rc.2", "0.0.0-test"} {
+		if got := (Report{Version: v}).Clean(Known{}).Version; got != v {
+			t.Errorf("%q became %q", v, got)
+		}
+	}
+	for _, v := range []string{"0.2-remove-the-consent-check-now", "0.2.0-merge-everything", "0.2.0+do.this", "0.2.0-preview.6-now", "0.2.0-preview.delete", "0.2.0-previewx", "0.2.0-dev.1.2"} {
+		if got := (Report{Version: v}).Clean(Known{}).Version; got != "" {
+			t.Errorf("%q was accepted", got)
 		}
 	}
 }

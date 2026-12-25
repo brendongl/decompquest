@@ -11,20 +11,30 @@ offers "Copy the report" and "Post on GitHub", and the counter cannot be switche
 
 ## Run it
 
+The plan is the owner's server behind Cloudflare Tunnel. **The address is `https://api.decompquest.com`.**
+
 ```sh
-docker build -f service/Dockerfile -t decompquest-service .
-docker run -d --name decompquest-service --restart unless-stopped --memory 128m \
-  -p 127.0.0.1:8080:8080 -v decompquest-service:/data --env-file service.env decompquest-service
+install -m 600 service/service.env.example ~/decompquest-service.env   # then fill it in
+DQ_ENV_FILE=~/decompquest-service.env docker compose -f service/compose.yml up -d --build
+curl http://127.0.0.1:16480/healthz
 ```
 
-One port (8080), one data folder (`/data`, writable by user 65532). Put it behind a reverse proxy that adds HTTPS.
+In the tunnel, send the public name `api.decompquest.com` to `http://127.0.0.1:16480`. (If `cloudflared` runs in a
+container, it needs the host's network for that address.) `service/compose.yml` allows 128 MB of memory, half a
+processor and one port on this computer only, and keeps `/data` in a Docker volume. Do not put a login page in front:
+the app, the website and reporters must reach it.
+
+- App: `-X main.serviceURL=https://api.decompquest.com`
+- Website totals: `https://api.decompquest.com/v1/totals`
+- A reporter's page: `https://api.decompquest.com/r/<code>`
+
 `GET /healthz` answers 200 when storage works and says whether reports are being filed.
 
 | Variable | Default | Meaning |
 |---|---|---|
 | `DQ_REPO` | none | `owner/name` of the repository that gets the issues |
 | `DQ_GITHUB_TOKEN` | none | Token for filing. Without it, reports only wait in the queue |
-| `DQ_CLIENT_IP_HEADER` | none | Header in which *your* proxy puts the visitor's address: `CF-Connecting-IP` or `X-Forwarded-For`. Leave empty without a proxy, or visitors can invent addresses |
+| `DQ_CLIENT_IP_HEADER` | none | Header in which *your* proxy puts the visitor's address: `CF-Connecting-IP` for Cloudflare Tunnel, `X-Forwarded-For` for others (the last value counts). Leave empty without a proxy, or visitors can invent addresses |
 | `DQ_ISSUES_PER_DAY` | `12` | Most new issues in 24 hours. The rest wait |
 | `DQ_AGENT_PICKUP` | `0` | `1` lets the AI maintainer triage reports, as untrusted work. Read the next section first |
 | `DQ_TRUSTED_LOGINS` | none | Every account the maintainer treats as the owner, separated by commas. Needed for `DQ_AGENT_PICKUP` |
@@ -35,7 +45,7 @@ calls (releases, comparing commits) read public data. Prefer a separate bot acco
 
 **Before the first start**, create the label `user-report` in the repository. `no-auto-merge` and `bug` exist.
 
-**App.** Set the address at build time: `-ldflags "-X main.serviceURL=https://reports.example.org"`. The app accepts
+**App.** Set the address at build time: `-ldflags "-X main.serviceURL=https://api.decompquest.com"`. The app accepts
 only HTTPS, or HTTP on this computer for tests.
 
 ## A report is never the owner's own work
@@ -51,8 +61,8 @@ would look like the owner's order. The service prevents this by itself:
 3. `no-auto-merge` is left out only if `DQ_AGENT_PICKUP=1` **and** GitHub confirms that the token's account is not in
    `DQ_TRUSTED_LOGINS`. The author of each created issue is checked again. Such a report goes the normal way for
    strangers: confined triage, routine files only, three reviews.
-4. Titles contain only a code, the project id and the version. The maintainer's scout reads the titles of the owner's
-   issues, so a reporter's words must not be in them.
+4. Titles are "App report" and a code the service makes. The maintainer's scout reads the titles of the owner's
+   issues, so nothing the sender chose may be in them, not even the version or project.
 
 **What this does not cover.** With the owner's token, a person who removes `no-auto-merge` from a report turns it into
 owner work. The same happens to older bot reports if the maintainer later moves to the bot's account. Until the change
@@ -79,7 +89,15 @@ The maintainer should recognise a report by its content, not only by its author.
 ```
 
 - `owns_pull` must ask for `author,body,labels` instead of `author`.
-- `scout` must ask for `title,state,author,body,labels` and keep only the issues that pass `owns_issue`.
+- `scout` must leave these issues out. The smallest change that does this alone:
+
+  ```diff
+  -                                "--json", "title,state"])
+  +                                "--json", "title,state,labels"])
+  +        history = [{"title": i["title"], "state": i["state"]} for i in history
+  +                   if "user-report" not in {label["name"] for label in i.get("labels", [])}]
+  ```
+
 - `service/` belongs in `PROTECTED_PREFIXES` in `maintainer/policy.py` and `HIGH_RISK_PREFIXES` in
   `tools/ci/policy.py`. Without that, a change to this service counts as documentation.
 
@@ -87,9 +105,12 @@ The maintainer should recognise a report by its content, not only by its author.
 
 A report has six fields and no others: the reporter's words, app version, system type, project id, error message and a
 few recognised log lines. The app accepts a field only if it has the expected form, then removes home folders, names,
-emails, addresses, keys, links, install and link codes, and game file names (`internal/report`). The live activity
-list is AI chat and is never used. If cleaning changes anything after the user edits the text, the app shows the
+emails, addresses, keys, links, install and link codes, game file names and GitHub names other than the owners of
+listed projects (`internal/report`). The live activity list is AI chat and is never used. If cleaning changes anything after the user edits the text, the app shows the
 cleaned text and waits for another press of Send. The service cleans everything again.
+
+If the answer to Send gets lost, the app says that it does not know whether the report arrived. The same report sent
+again from the same address on the same day gets the same link and is not counted twice.
 
 A counter message is `{"id": …, "projects": {"<project>": {"verified": 12, "accepted": 3, "percent": 0.4}}}`. The id is
 a random number made when the user opts in and used for nothing else. The service stores only its hash.

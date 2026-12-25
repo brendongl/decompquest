@@ -21,7 +21,7 @@ import (
 //  2. If GitHub did not apply the labels, the issue is closed at once and filing stops until a person looks.
 //  3. holdLabel is left out only when agentPickup is on AND GitHub itself says the token belongs to an account that
 //     is not in the list of accounts the maintainer trusts. The report then takes the untrusted path.
-//  4. Titles contain no text from the report, because the maintainer reads titles of the owner's issues.
+//  4. Titles contain nothing from the report, because the maintainer reads titles of the owner's issues.
 const (
 	holdLabel   = "no-auto-merge"
 	reportLabel = "user-report"
@@ -142,22 +142,9 @@ func (t *tracker) find(p problem) (int, error) {
 	return 0, nil
 }
 
-// issueTitle is built only from values this program checked, never from words in the report.
-func issueTitle(p problem) string {
-	t := "App report " + p.ID[:8]
-	if p.Report.Error != "" {
-		t += ": error message"
-	} else {
-		t += ": problem"
-	}
-	if p.Report.Project != "" {
-		t += " in " + p.Report.Project
-	}
-	if p.Report.Version != "" {
-		t += " (" + p.Report.Version + ")"
-	}
-	return t
-}
+// issueTitle holds nothing the sender chose, not even the project: the maintainer's scout reads titles of the owner's
+// issues as trusted text. The code is made here.
+func issueTitle(p problem) string { return "App report " + p.ID[:8] }
 
 // fence wraps untrusted text so that nothing in it becomes a mention, a link, a closing keyword or the end of the block.
 func fence(text string) string {

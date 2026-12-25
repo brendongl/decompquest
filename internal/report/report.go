@@ -26,7 +26,8 @@ type Report struct {
 }
 
 var (
-	versionRe = regexp.MustCompile(`^v?[0-9]{1,4}\.[0-9]{1,4}(\.[0-9]{1,6})?([-+][A-Za-z0-9.-]{1,30})?$`)
+	// Only the shapes our releases and test builds have: free text here would be a way past the text boxes.
+	versionRe = regexp.MustCompile(`^v?[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,4}(-(alpha|beta|rc|preview)(\.[0-9]{1,4}|-dev)?|-(dev|test|store))?$`)
 	projectRe = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
 	systems   = map[string]string{"windows": "Windows", "linux": "Linux", "darwin": "macOS"}
 	arches    = map[string]string{"amd64": "64-bit", "arm64": "ARM 64-bit", "386": "32-bit"}
@@ -57,11 +58,13 @@ func validSystem(s string) bool {
 
 // Clean applies the allow-list first (a structured field that does not look right is dropped, never passed on)
 // and the scrubber second. It is idempotent: cleaning a cleaned report changes nothing.
-func (r Report) Clean(private ...string) Report {
+func (r Report) Clean(known Known) Report {
+	_, names := hideAccounts(r.What+"\n"+r.Error+"\n"+r.Log, known.Repos)
+	known.Private = append(append([]string(nil), known.Private...), names...)
 	out := Report{
-		What:  field(r.What, MaxWhat, private),
-		Error: field(r.Error, MaxError, private),
-		Log:   field(r.Log, MaxLog, private),
+		What:  field(r.What, MaxWhat, known),
+		Error: field(r.Error, MaxError, known),
+		Log:   field(r.Log, MaxLog, known),
 	}
 	if v := strings.TrimSpace(r.Version); versionRe.MatchString(v) {
 		out.Version = v
@@ -103,9 +106,10 @@ func (r Report) Text() string {
 }
 
 // field scrubs until nothing changes, because a replacement or a cut can bring two harmless halves together.
-func field(s string, max int, private []string) string {
+func field(s string, max int, known Known) string {
 	for i := 0; i < 8; i++ {
-		next := limit(Scrub(s, private...), max)
+		next, _ := hideAccounts(s, known.Repos)
+		next = limit(Scrub(next, known.Private...), max)
 		if next == s {
 			break
 		}

@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"regexp"
@@ -93,7 +94,7 @@ func (s *service) handleReport(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusRequestEntityTooLarge, "This report is too long. Shorten it and send it again.")
 		return
 	}
-	in = in.Clean() // the second scrub: never trust that the first one happened
+	in = in.Clean(report.Known{Repos: s.repos}) // the second scrub: never trust that the first one happened
 	if !s.projects[in.Project] {
 		in.Project = ""
 	}
@@ -102,6 +103,15 @@ func (s *service) handleReport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	who := s.visitor(r)
+	raw, _ := json.Marshal(in)
+	sum := sha256.Sum256(raw)
+	key := who + string(sum[:])
+	s.reportMu.Lock()
+	defer s.reportMu.Unlock()
+	if id := s.sameSender(key); id != "" { // a retry after a lost answer
+		reply(w, http.StatusCreated, map[string]string{"id": id, "path": "/r/" + id})
+		return
+	}
 	if !s.limits.Allow("hour|"+who, perAddressHour, time.Hour) || !s.limits.Allow("day|"+who, perAddressDay, 24*time.Hour) {
 		fail(w, http.StatusTooManyRequests, "You have sent several reports already. Try again later today.")
 		return
@@ -111,8 +121,6 @@ func (s *service) handleReport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.reportMu.Lock()
-	defer s.reportMu.Unlock()
 	now := s.now().UTC()
 	fp := fingerprint(in)
 	p, found := s.sameProblem(fp, in.Version)
@@ -140,6 +148,7 @@ func (s *service) handleReport(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusServiceUnavailable, "The report could not be saved. Try again later.")
 		return
 	}
+	s.taken[key] = id
 	if !found {
 		select {
 		case s.wake <- struct{}{}:
@@ -147,6 +156,15 @@ func (s *service) handleReport(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	reply(w, http.StatusCreated, map[string]string{"id": id, "path": "/r/" + id})
+}
+
+// sameSender returns the link already given for exactly this report from this address today. Like the address hash it
+// is kept in memory only and forgotten every day. The caller holds reportMu.
+func (s *service) sameSender(key string) string {
+	if day := s.now().UTC().Format("2006-01-02"); s.takenDay != day {
+		s.taken, s.takenDay = map[string]string{}, day
+	}
+	return s.taken[key]
 }
 
 // sameProblem finds the problem a new report belongs to. It counts as a new problem when the old one was fixed in a

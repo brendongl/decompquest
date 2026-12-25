@@ -39,7 +39,7 @@ func registerReportRoutes(get getRoute, post postRoute) {
 	// check runs on this computer only: it cleans the text and prepares the copy and GitHub versions.
 	post("/api/report/check", false, func(w http.ResponseWriter, r *http.Request) {
 		if in, ok := readReport(w, r); ok {
-			clean := in.Clean(privateStrings()...)
+			clean := in.Clean(reportContext())
 			writeJSON(w, map[string]any{"report": clean, "changed": clean != in, "text": clean.Text(), "github": githubReportLink(clean)})
 		}
 	})
@@ -48,7 +48,7 @@ func registerReportRoutes(get getRoute, post postRoute) {
 		if !ok {
 			return
 		}
-		clean := in.Clean(privateStrings()...)
+		clean := in.Clean(reportContext())
 		if clean != in { // never send something other than what is on the screen
 			writeJSON(w, map[string]any{"report": clean, "changed": true})
 			return
@@ -80,7 +80,7 @@ func readReport(w http.ResponseWriter, r *http.Request) (report.Report, bool) {
 
 func sendReport(r report.Report) (link, problem string) {
 	const fallback = " Your text is still here: you can copy the report or post it on GitHub instead."
-	code, b, err := callService(http.MethodPost, "/v1/reports", r)
+	code, b, connected, err := callService(http.MethodPost, "/v1/reports", r)
 	var out struct {
 		ID    string `json:"id"`
 		Error string `json:"error"`
@@ -89,11 +89,15 @@ func sendReport(r report.Report) (link, problem string) {
 		_ = json.Unmarshal(b, &out)
 	}
 	switch {
-	case err != nil:
+	case !connected:
 		return "", "The report service could not be reached, so nothing was sent." + fallback
+	case out.Error == "" && (err != nil || code >= 500 || code == http.StatusCreated && !reportIDRe.MatchString(out.ID)):
+		// It may have been saved before the answer got lost. The service recognises the same report from the same
+		// sender for the rest of the day.
+		return "", "The answer got lost, so it is not known whether your report arrived. You can press Try again: the same report is not counted twice."
 	case code == http.StatusTooManyRequests:
 		return "", "You have sent several reports already, so this one was not taken. Try again later today." + fallback
-	case code != http.StatusCreated || !reportIDRe.MatchString(out.ID):
+	case code != http.StatusCreated:
 		return "", "The report service did not take the report." + fallback
 	}
 	link = serviceBase() + "/r/" + out.ID
@@ -172,9 +176,9 @@ func draftReport(shown string) report.Report {
 		Version: version,
 		System:  report.System(runtime.GOOS, runtime.GOARCH, os.Getenv("SPARECYCLES_CONTAINER") == "1"),
 		Project: currentProject(),
-		Error:   dropAIText(shown),
+		Error:   shortHandIn(dropAIText(shown)),
 		Log:     log,
-	}.Clean(privateStrings()...)
+	}.Clean(reportContext())
 }
 
 func currentProject() string {
@@ -193,6 +197,16 @@ func currentProject() string {
 		return ""
 	}
 	return id
+}
+
+// reportContext is what the scrubber needs to know: this computer's private values, and which GitHub repositories
+// belong to a project and may therefore be named.
+func reportContext() report.Known {
+	k := report.Known{Private: privateStrings(), Repos: []string{strings.TrimPrefix(projectHome, "https://github.com/")}}
+	for _, p := range allProjects() {
+		k.Repos = append(k.Repos, p.Repo)
+	}
+	return k
 }
 
 // privateStrings are the exact values on this computer that must never appear in a report.
@@ -222,8 +236,21 @@ var (
 	// The log messages a report may quote. Anything else in the log is left out, because it was never checked for
 	// private content. The live activity shown on the dashboard is AI chat and is never used.
 	reportable = []string{"shift started", "shift stopped: ", "install ", "work error: ", "hand-in ", "update recovery: ",
-		"listen: ", "could not cap ", "open pull requests could not be read: "}
+		"listen: ", "could not cap "}
+	handInRe     = regexp.MustCompile(`(?s)hand-in (?:queue )?([a-z0-9][a-z0-9._-]*): .*`)
+	httpStatusRe = regexp.MustCompile(`: ([1-5][0-9][0-9])\b`)
 )
+
+// shortHandIn keeps only the project and GitHub's status code: hand-in errors are full of account names.
+func shortHandIn(s string) string {
+	return handInRe.ReplaceAllStringFunc(s, func(m string) string {
+		what := "did not finish"
+		if code := httpStatusRe.FindStringSubmatch(m); code != nil {
+			what = "GitHub answered " + code[1]
+		}
+		return "hand-in " + handInRe.FindStringSubmatch(m)[1] + ": " + what
+	})
+}
 
 // dropAIText cuts the AI's own words, which one message quotes at its end.
 func dropAIText(s string) string { return aiTextRe.ReplaceAllString(s, "$1.") }
@@ -263,7 +290,7 @@ func recentLog() (text, lastError string) {
 			}
 		}
 		if keep {
-			all = append(all, entry{at: m[1], first: tailCut(msg, 300)})
+			all = append(all, entry{at: m[1], first: tailCut(shortHandIn(msg), 300)})
 		}
 	}
 	var lines []string
