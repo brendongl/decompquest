@@ -168,6 +168,7 @@ func TestCodexLoginStatus(t *testing.T) {
 
 func TestClaudeRetriesFailedIsolationProbe(t *testing.T) {
 	isolateShift(t)
+	cfg.CPUPct, cfg.RAMPct = 50, 25
 	t.Setenv("HOME", dataDir)
 	flags := claudeIsolationFlags
 	claudeIsolationFlags = nil
