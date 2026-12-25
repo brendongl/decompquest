@@ -43,6 +43,8 @@ PROTECTED_FILES = {
     "app/handin_team.go",
     "app/projects.json",
     "registry/submissions.json",
+    "app/pins.go",
+    "registry/pins.json",
     "app/confine.go",
     "app/confine_run.go",
     "app/config.go",
