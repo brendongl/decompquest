@@ -196,7 +196,7 @@ def test_record() -> dict:
 
 def check_pages(out: Path) -> dict[str, PageParser]:
     pages = {path.name: parse(path) for path in out.glob("*.html")}
-    assert set(pages) == {"index.html", "faq.html", "how-its-built.html", "terms.html"}
+    assert set(pages) == {"index.html", "faq.html", "how-its-built.html", "terms.html", "add.html", "team-file.html"}
     for name, page in pages.items():
         raw = (out / name).read_text(encoding="utf-8")
         # Only the form for game projects may use a script, its own one, and it says how to do without.

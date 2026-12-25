@@ -205,7 +205,7 @@ func TestSubmissionRefusals(t *testing.T) {
 		"odd name":                 {text("src/a\u202eb.py", "x"), projcheck.Checking, "own"},
 		"download differs":         {text(".gitattributes", "tools/project.py export-subst"), projcheck.Checking, "own"},
 		"splits leave the project": {text("config/GDQE01/splits.txt", "../../../.bashrc:\n\t.text start:0x1 end:0x2\n"), projcheck.Checking, "own"},
-		"settings leave":           {text("config/GDQE01/config.yml", config+"extract:\n- header: /home/x/.bashrc\n"), projcheck.Checking, "own"},
+		"settings leave":           {text("config/GDQE01/config.yml", config+"extract:\n- header: /etc/x\n"), projcheck.Checking, "own"},
 		"own command":              {edit("config.reconfig_deps = []", `config.custom_build_rules = [{"name": "x", "command": "id"}]`), projcheck.Checking, "own"},
 		"extra import":             {edit("import argparse\n", "import argparse, os\n"), projcheck.Checking, "own"},
 		"tool from elsewhere":      {edit(`config.dtk_tag = "`, `config.dtk_tag = "../../../../evil/x/releases/download/`), projcheck.Checking, "own"},
