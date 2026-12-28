@@ -599,7 +599,7 @@ function gameCard(p) {
 
 function dashboard() {
   const c = S.config, I = liveInfo(), U = usageRows(), st = S.stats;
-  const mine = S.projects.filter(p => p.selected);
+  const mine = S.projects.filter(p => p.selected).sort((a, b) => b.enabled - a.enabled); // the game being worked on first
   const top = mine.slice().sort((a, b) => (st.myPct[b.id] || 0) - (st.myPct[a.id] || 0))[0];
   const myTop = top ? st.myPct[top.id] || 0 : 0;
   const pieces = S.pieces.slice(0, 12);
