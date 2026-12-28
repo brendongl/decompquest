@@ -75,7 +75,7 @@ its own review.
 The original Gex repository linking to an AI-assisted fork is not treated as permission to submit AI
 work back to the original repository.
 
-With `"workers": N` in the settings (up to 16), N functions are worked on at once, each in its own folder and
+With `"workers": N` in the settings (up to 32), N functions are worked on at once, each in its own folder and
 under its own name in the database. The AI never runs the compiler itself: the app compiles a copy of
 `attempt.c` in decompdecomp's sandbox and hands back the answer. With Codex the check script leaves a request in
 the folder, and Codex runs inside its own sandbox (no network; reads limited to its folder and the app's tools).

@@ -257,6 +257,30 @@ class ControllerTests(unittest.TestCase):
         controller.config["full_auto"] = False
         self.assertFalse(controller.owns_pull(mine))
 
+    @mock.patch("maintainer.controller.agent.review")
+    def test_low_findings_hold_up_outsiders_but_not_the_owner(self, review: mock.Mock) -> None:
+        sha = "9" * 40
+        review.return_value = {"verdict": "request_changes", "summary": "nit", "findings": [{"severity": "low"}]}
+        for trusted, merges in ((True, True), (False, False)):
+            controller, _ = self.make_controller()
+            controller.dry_run = True
+            controller.owns_pull = mock.Mock(return_value=trusted)
+            controller.changed_files = mock.Mock(return_value=[{"filename": "README.md", "changes": 1}])
+            controller.add_tree_modes = mock.Mock(side_effect=lambda _sha, files: files)
+            controller.required_check_passed = mock.Mock(return_value=True)
+            controller.checkout_sha = mock.Mock()
+            controller.auth_preflight = mock.Mock()
+            controller.agent_slot = mock.Mock()
+            controller.labels = mock.Mock()
+            controller.comment_once = mock.Mock()
+            controller.log = mock.Mock()
+            controller.gh_json = mock.Mock(return_value={
+                "headRefOid": sha, "baseRefOid": "a" * 40, "mergeStateStatus": "CLEAN"
+            })
+            controller.review_pr({"number": 3, "headRefOid": sha, "isDraft": False, "labels": [], "title": "t"})
+            events = [call.args[0] for call in controller.log.call_args_list]
+            self.assertEqual("dry_run_merge" in events, merges, events)
+
 
 if __name__ == "__main__":
     unittest.main()
