@@ -69,6 +69,7 @@ func ddTry(ctx context.Context, p Project, slug, name string, slot int) string {
 	if err != nil {
 		out = "the check could not run\n" + tail(out, 800)
 	}
+	noteCheck(p.ID, name, out)
 	return withoutPaths(p, out)
 }
 

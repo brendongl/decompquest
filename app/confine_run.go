@@ -309,7 +309,11 @@ func runConfined(ctx context.Context, p Project, base *Report, t FnInfo, prompt,
 		return RunResult{WeeklyPct: -1, Err: fmt.Errorf("a game file (%s) was found in the AI's folder, so the AI was not started", name)}
 	}
 	return runWorkbench(ctx, p, &workbench{root: src, mayWrite: func(rel string) bool { return adapterSourceAllowed(p, rel) },
-		check: func(ctx context.Context) string { return confinedCheck(ctx, p, base, t) }}, prompt, model, provider, onLine)
+		check: func(ctx context.Context) string {
+			answer := confinedCheck(ctx, p, base, t)
+			noteCheck(p.ID, t.Name, answer)
+			return answer
+		}}, prompt, model, provider, onLine)
 }
 
 // runWorkbench starts the chosen AI tool in an empty folder, with the workbench as its only way to do anything.

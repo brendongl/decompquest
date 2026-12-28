@@ -598,6 +598,7 @@ func buildState(r *http.Request) map[string]any {
 		"config":   c.public(),
 		"live":     lv,
 		"pieces":   pieces,
+		"fights":   currentFights(pieces),
 		"projects": views,
 		"stats": map[string]any{"finished": finished, "accepted": accepted, "waiting": waiting, "thisWeek": thisWeek,
 			"myPct": my},

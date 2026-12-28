@@ -454,6 +454,7 @@ type mapMark struct {
 	State  string `json:"s"` // tried | working | rebuilt | sent | accepted
 	Title  string `json:"t"`
 	Match  int    `json:"m"`
+	Piece  string `json:"p,omitempty"` // piece ID, so the fight scene knows which square it is about
 }
 
 var mapRank = map[string]int{"tried": 0, "working": 1, "rebuilt": 2, "sent": 3, "accepted": 4}
@@ -466,7 +467,7 @@ func mapPieces(id string, m *gameMap) (mapMine, []mapMark) {
 		if pc.Project != id {
 			continue
 		}
-		mark := mapMark{State: "tried", Title: pc.Title, Match: int(mapPercent(max(pc.Match, pc.BestMatch)))}
+		mark := mapMark{State: "tried", Piece: pc.ID, Title: pc.Title, Match: int(mapPercent(max(pc.Match, pc.BestMatch)))}
 		switch pc.Status {
 		case "working":
 			mark.State = "working"
