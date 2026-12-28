@@ -3,8 +3,11 @@
    - a creature is one function; a bigger function is a bigger creature
    - a landed combo is one real check by the AI, and squares turn green by the match % it measured
    - all green = byte-for-byte match, creature beaten; it runs away when the AI gives up on it
-   - the lit windows in the skyline are the functions of the same part of the game that are rebuilt
-   Between checks the fighters only circle and guard. Replays are labelled. Registers with DQ (see dq.js). */
+   - the lit windows in the skyline (floor tiles, in a place from the game) are the functions of the same part
+     of the game that are rebuilt
+   Between checks the fighters only circle and guard. Replays are labelled. Registers with DQ (see dq.js).
+   The characters and places come from the player's own copy of the game when the app can read them (api/art).
+   Without them, or for people watching through a link, the scene draws its own. */
 'use strict';
 (() => {
 const DARK = '#0c0d1c', GREEN = ['#7cf2c4', '#4fd3a2', '#2fae84'];
@@ -53,7 +56,7 @@ const POSE = {
 const blend = (a, b, t) => { const o = {}; for (const k in a) o[k] = Array.isArray(a[k]) ? a[k].map((v, i) => mix(v, b[k][i], t)) : mix(a[k], b[k], t); return o; };
 const reach = (x, y, deg, len) => { const r = deg * Math.PI / 180; return [x + Math.sin(r) * len, y + Math.cos(r) * len]; };
 
-function drawHero(c, x, ground, p, look, t) {
+function drawHero(c, x, ground, p, look, t, face) {
   const px = (color, a, b, w, h) => { c.fillStyle = color; c.fillRect(Math.round(a), Math.round(b), w, h); };
   const limb = (from, to, w, color) => {
     const n = Math.max(Math.abs(to[0] - from[0]), Math.abs(to[1] - from[1]), 1);
@@ -68,8 +71,8 @@ function drawHero(c, x, ground, p, look, t) {
     limb(ba[0], ba[1], 4 + o, k(look.shirt)); limb(ba[1], ba[2], 3 + o, k(look.skin)); limb(ba[2], ba[2], 6 + o, k(look.glove));
     for (const l of [bl, fl]) { limb(l[0], l[1], 5 + o, k(look.pants)); limb(l[1], l[2], 4 + o, k(look.pants)); px(k(look.glove), l[2][0] - 2 - o / 2, l[2][1] - 1 - o / 2, 7 + o, 3 + o); }
     limb(hip, neck, 8 + o, k(look.shirt));
-    px(k(look.skin), head[0] - 4 - o / 2, head[1] - 4 - o / 2, 9 + o, 9 + o);
-    if (!o) {
+    if (face) { if (!o) face(head[0], head[1]); } else px(k(look.skin), head[0] - 4 - o / 2, head[1] - 4 - o / 2, 9 + o, 9 + o);
+    if (!o && !face) {
       px(look.hair, head[0] - 5, head[1] - 6, 9, 4); px(look.hair, head[0] - 5, head[1] - 3, 3, 5);
       px(look.band, head[0] - 5, head[1] - 2, 10, 2); px(DARK, head[0] + 2, head[1] + 1, 2, 2);
       const wave = Math.sin(t / 140) * 1.5; px(look.band, head[0] - 9, head[1] - 2 + wave, 5, 2); px(look.band, head[0] - 12, head[1] - wave, 4, 2);
@@ -96,6 +99,86 @@ function breed(piece, boss) {
   return { cells, w, rows, size: boss ? 5 : 4, shade };
 }
 
+/* ---------- characters and places from the player's own disc ---------- */
+const art = {};
+function artOf(id) { // asks once per game, and again later when the game was not ready yet
+  if (!id || !S.canControl) return null;
+  const a = art[id] = art[id] || { at: -1e9 };
+  if (!a.set && !a.busy && performance.now() - a.at > 120000) {
+    a.busy = true; a.at = performance.now();
+    const q = '?p=' + encodeURIComponent(id);
+    fetch('api/art' + q).then(r => r.ok ? r.json() : null).then(set => set && new Promise((ok, no) => {
+      const img = new Image(); img.onload = () => ok({ set, img }); img.onerror = no; img.src = 'api/art/sheet' + q;
+    })).then(got => { if (got) { Object.assign(a, got); sky = null; } }).catch(() => {}).finally(() => { a.busy = false; });
+  }
+  return a.set ? a : null;
+}
+const BIG = 900; // bytes: a function this large sends in one of the game's bosses
+function cast(f) { // who plays this fight
+  if (f.cast) return f.cast;
+  const a = artOf(f.piece.project); if (!a) return null;
+  const { heroes, enemies, bosses } = a.set, pick = l => l.length ? l[hash(f.piece.function || f.id) % l.length] : null;
+  const size = f.piece.size || 0, big = f.boss || size >= BIG, foe = big && pick(bosses) || pick(enemies) || pick(bosses);
+  const grow = !foe || bosses.includes(foe) ? 1 : size < 120 ? 1 : size < 400 ? 1.5 : 2;
+  return f.cast = { a, hero: heroes.length ? heroes[f.look % heroes.length] : null, foe, grow, cells: foe && squaresOf(a, foe) };
+}
+// The squares that turn green lie over the creature's own shape.
+function squaresOf(a, foe) {
+  if (foe.squares) return foe.squares;
+  const z = Math.max(1, Math.round(4 / foe.scale)), seen = new Map(), cv = document.createElement('canvas'), c = cv.getContext('2d', { willReadFrequently: true });
+  for (const [x, y, w, h, ax, ay] of foe.frames.idle) {
+    cv.width = w; cv.height = h; c.drawImage(a.img, x, y, w, h, 0, 0, w, h);
+    const d = c.getImageData(0, 0, w, h).data;
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) if (d[(j * w + i) * 4 + 3] > 128) { const k = Math.floor((ax + i) / z) + ',' + Math.floor((ay + j) / z); seen.set(k, (seen.get(k) || 0) + 1); }
+  }
+  const list = [...seen].filter(([, n]) => n > z * z * .3).map(([k]) => { const [x, y] = k.split(',').map(Number), r = hash(k); return { x: x * z, y: y * z, tone: r % 3, order: x + r % 1000 / 1000 * 5 }; });
+  list.sort((p, q) => p.order - q.order); // the side facing the hero is rebuilt first
+  return foe.squares = { list, z };
+}
+const paper = document.createElement('canvas');
+function stamp(c, a, frame, scale, x, y, o = {}) { // one picture, standing with its feet at x, y
+  const [sx, sy, w, h, ax, ay] = frame, p = paper.getContext('2d');
+  let from = a.img, fx = sx, fy = sy;
+  if (o.green || o.white) {
+    paper.width = w; paper.height = h; p.drawImage(a.img, sx, sy, w, h, 0, 0, w, h); p.globalCompositeOperation = 'source-atop';
+    if (o.white) { p.fillStyle = '#fff'; p.fillRect(0, 0, w, h); } else {
+      const { list, z } = o.cells, gap = z > 2 ? 1 : 0; p.globalAlpha = .86;
+      for (let i = 0; i < o.green; i++) { p.fillStyle = GREEN[list[i].tone]; p.fillRect(list[i].x - ax, list[i].y - ay, z - gap, z - gap); }
+    }
+    from = paper; fx = fy = 0;
+  }
+  c.save(); c.translate(x, y); if (o.turn) c.rotate(o.turn * Math.PI / 180); c.scale(o.flip ? -scale : scale, scale); c.globalAlpha = o.alpha ?? 1;
+  c.imageSmoothingEnabled = !!o.smooth; c.imageSmoothingQuality = 'high'; c.drawImage(from, fx, fy, w, h, ax, ay, w, h); c.restore();
+}
+// Which of the game's own moves stands for each step of a combo, and how much of it is played.
+const MOVES = { wind: ['slash', 0, .2], jab: ['slash', .2, 1], cross: ['stab', 0, 1], kick: ['spin', 0, 1], duck: ['duck', 0, 1], upper: ['spin', 0, 1], win: ['win', 0, 2.5], rest: ['rest', 0, 1] };
+function drawLead(c, x, y, f, pose, t) {
+  const cs = f && cast(f), a = cs ? cs.a : artOf((project() || {}).id), h = cs ? cs.hero : a && a.set.heroes[0];
+  if (!h) return drawHero(c, x, y, pose, HEROES[f ? f.look % HEROES.length : 0], t);
+  if (h.head) return drawHero(c, x, y, pose, { ...HEROES[0], ...h.look }, t, (hx, hy) => stamp(c, a, h.head, h.scale, hx + 1, hy + h.head[3] * h.scale / 2 - 3, { flip: h.flip, smooth: h.smooth }));
+  const m = f && f.moves[0], name = f ? m ? m.name : f.running ? 'run' : 'idle' : 'rest', move = MOVES[name], list = h.frames[move ? move[0] : name] || h.frames.idle;
+  const part = m && move ? mix(move[1], move[2], clamp((f.clock || 0) / m.ms, 0, .999)) : 0;
+  const i = name === 'run' ? Math.floor(t / 95) % list.length : Math.min(list.length - 1, Math.floor(part * list.length));
+  const still = Object.keys(h.frames).length === 1; // one picture only: it moves like a paper figure
+  stamp(c, a, list[i], h.scale, x + pose.dx * (still ? 2 : 1), y - (still ? Math.max(0, pose.up) : name === 'upper' ? pose.up : 0), { turn: still ? pose.lean * .5 : 0, flip: h.flip, smooth: h.smooth });
+}
+function foeScale(f) { // as big as the function asks for, as long as it fits the stage
+  const { foe, grow } = f.cast, [, , w, h] = foe.frames.idle[0], s = foe.scale * grow, fit = Math.min(1, (ground - 24) / (h * s), slotWidth() * .62 / (w * s));
+  return s * fit;
+}
+function drawFoe(c, f) {
+  const { a, foe, cells } = f.cast, s = foeScale(f), b = enemyBox(f), at = place(f), dead = f.mode === 'beaten', fled = f.mode === 'fled', since = scene.t - (f.endAt || 0);
+  if (dead && (!foe.frames.dead || since > 700)) return;
+  const hurt = scene.t - (f.hurtAt ?? -1e9) < 320 && foe.frames.hurt, hit = f.attack && scene.t - f.attack < 420 && foe.frames.attack, list = dead ? foe.frames.dead : hurt || hit || foe.frames.idle;
+  const age = dead ? since / 700 : hurt ? (scene.t - f.hurtAt) / 320 : hit ? (scene.t - f.attack) / 420 : 0;
+  const i = dead || hurt || hit ? Math.min(list.length - 1, Math.floor(age * list.length)) : calm.matches ? 0 : Math.floor((scene.t + f.seed) / (list.length > 6 ? 90 : 170)) % list.length;
+  const bob = calm.matches ? 0 : fled ? -Math.abs(Math.sin(scene.t / 70)) * 9 : foe.fly ? Math.sin((scene.t + f.seed * 9) / 300) * 3 : 0;
+  const lunge = f.attack ? Math.sin(clamp((scene.t - f.attack) / 420, 0, 1) * Math.PI) * -13 : 0, x = Math.round(b.left + b.w / 2 + lunge + f.squash * 5), y = Math.round(at.y - (foe.fly || 0) + bob);
+  c.fillStyle = '#0006'; c.fillRect(Math.round(x - b.w * .35), at.y - 1, Math.round(b.w * .7), 3);
+  stamp(c, a, list[i], s, x, y, { white: f.white > 0 && !dead, green: Math.round(cells.list.length * (dead ? 1 : f.shown / 100)), cells, flip: fled !== !!foe.flip, smooth: foe.smooth, alpha: dead ? 1 - age : 1 });
+  if (f.boss && !dead) { c.fillStyle = '#ffd15c'; const y0 = Math.round(b.y - 4 + bob); c.fillRect(x - 8, y0 - 4, 16, 4); for (const d of [-8, -2, 4]) c.fillRect(x + d, y0 - 8, 4, 4); }
+}
+
 /* ---------- state shared by both views ---------- */
 const scene = { list: [], seen: {}, cam: 0, camTo: 0, bits: [], pops: [], shake: 0, stop: 0, replay: null, t: 0 };
 let box = null, canvas = null, view = null, last = 0, sky = null, squares = null;
@@ -120,16 +203,16 @@ function rebuilt(m, i) { const k = m.markAt.get(i); return m.match[i] === 100 ||
 function addFight(piece, hits) {
   const g = mapOf(S.projects.find(p => p.id === piece.project)), mark = markFor(g, piece.id);
   const boss = !!mark && g.m.units[g.m.unitOf[mark.i]].from === mark.i && piece.size > 200;
-  const used = scene.list.map(f => f.look), look = [0, 1, 2].find(k => !used.includes(k)) ?? scene.list.length % 3;
+  const used = scene.list.map(f => f.look), look = [0, 1, 2, 3].find(k => !used.includes(k)) ?? scene.list.length % 4;
   const f = { id: piece.id, piece, boss, look, beast: breed(piece, boss), pct: 0, shown: 0, hits: 0, come: 1, moves: [], pose: POSE.idle, from: POSE.idle, squash: 0, flash: 0, white: 0, mode: 'fight', born: scene.t, seed: hash(piece.id) % 1000 };
   if (hits) { f.hits = hits.n; f.pct = f.shown = Math.floor(hits.best); }
   scene.list.push(f);
   return f;
 }
-const play = (f, ...steps) => { for (const [pose, ms, on] of steps) f.moves.push({ pose: POSE[pose], ms, on }); };
+const play = (f, ...steps) => { for (const [pose, ms, on] of steps) f.moves.push({ name: pose, pose: POSE[pose], ms: cast(f) && f.cast.hero && !f.cast.hero.head && MOVES[pose] ? ms * 1.9 : ms, on }); }; // a sword swing needs a little longer than a punch
 
 function land(f, power) { // a blow arrives
-  f.squash = power; f.white = 90; scene.stop = power > 1 ? 90 : 45;
+  f.squash = power; f.white = 90; f.hurtAt = scene.t; scene.stop = power > 1 ? 90 : 45;
   if (!calm.matches) scene.shake = Math.max(scene.shake, power * 2);
   const at = enemyBox(f);
   for (let i = 0; i < 5 * power; i++) scene.bits.push({ x: at.x, y: at.y + at.h * .45, vx: 40 + Math.random() * 90, vy: -60 + Math.random() * 90, life: 260, c: i % 2 ? '#fff' : '#ffb547', z: 2 });
@@ -154,8 +237,11 @@ function flee(f) {
   play(f, ['block', 260, () => { f.mode = 'fled'; f.endAt = scene.t; pop(f, f.pct ? `Got away at ${pctWords(f.pct)}` : 'Got away', '#ffb547'); }], ['idle', 1500]);
 }
 function burst(f) { // its squares fly up to become a lit window
-  const at = enemyBox(f), z = f.beast.size;
-  for (const s of f.beast.cells) scene.bits.push({ x: at.left + s.x * z, y: at.y + s.y * z, vx: -50 + Math.random() * 170, vy: -150 + Math.random() * 90, life: 1100, c: GREEN[s.tone], z: z - 1, home: true });
+  const at = enemyBox(f), own = cast(f) && f.cast.foe, z = own ? 4 : f.beast.size;
+  if (own) {
+    const { list, z: side } = f.cast.cells, s = foeScale(f), mid = at.left + at.w / 2, foot = at.y + at.h, every = Math.ceil(list.length / 160);
+    list.forEach((q, i) => { if (i % every === 0) scene.bits.push({ x: mid + q.x * s, y: foot + q.y * s, vx: -50 + Math.random() * 170, vy: -150 + Math.random() * 90, life: 1100, c: GREEN[q.tone], z: Math.max(2, Math.round(side * s) - 1), home: true }); });
+  } else for (const s of f.beast.cells) scene.bits.push({ x: at.left + s.x * z, y: at.y + s.y * z, vx: -50 + Math.random() * 170, vy: -150 + Math.random() * 90, life: 1100, c: GREEN[s.tone], z: z - 1, home: true });
   while (scene.bits.length > 420) scene.bits.shift();
 }
 
@@ -203,16 +289,18 @@ const room = () => Math.max(1, Math.floor(W / 94));
 const shownFights = () => scene.list.slice(0, room());
 function place(f) { const list = shownFights(), i = list.indexOf(f), w = slotWidth(); return { x: Math.round(w * (i + .5)), y: ground + (i % 2 ? 7 : 0), i }; }
 function enemyBox(f) {
-  const at = place(f), z = f.beast.size, w = f.beast.w * z, h = f.beast.rows * z;
+  const at = place(f), z = f.beast.size, own = cast(f) && f.cast.foe, s = own && foeScale(f);
+  const w = own ? own.frames.idle[0][2] * s : f.beast.w * z, h = own ? own.frames.idle[0][3] * s + (own.fly || 0) : f.beast.rows * z;
   let left = at.x + 6 + f.come * 90, top = at.y - h;
   if (f.mode === 'fled') left += (scene.t - f.endAt) * .13;
   return { left, x: left + 2, y: top, w, h };
 }
 
 function drawSky() {
-  const a = area(), key = a ? [a.g.view.id, a.u, a.g.stamp, W, H].join() : 'none' + W + H;
+  const a = area(), own = artOf(a ? a.g.view.id : (project() || {}).id), key = [a ? [a.g.view.id, a.u, a.g.stamp] : 'none', W, H, !!own].join();
   if (sky && sky.key === key) return sky;
-  const look = STAGES[a ? hash(a.unit.name + a.u) % STAGES.length : 0], back = document.createElement('canvas'), far = document.createElement('canvas');
+  const pick = a ? hash(a.unit.name + a.u) : 0, scenes = own ? own.set.stages : [], stage = scenes.length ? scenes[pick % scenes.length] : null;
+  const look = STAGES[pick % STAGES.length].slice(), back = document.createElement('canvas'), far = document.createElement('canvas');
   back.width = Math.ceil(W); back.height = Math.ceil(H);
   let c = back.getContext('2d');
   const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)), A = rgb(look[0]), B = rgb(look[1]), bands = 9;
@@ -220,9 +308,18 @@ function drawSky() {
     const v = y / ground * bands, n = Math.min(bands, Math.floor(v) + (v % 1 > ((x / 2 + y / 2) % 2 ? .4 : .8) ? 1 : 0)) / bands;
     c.fillStyle = `rgb(${A.map((q, i) => Math.round(mix(q, B[i], n))).join()})`; c.fillRect(x, y, 2, 2);
   }
+  if (stage) { // a place from the game itself, cut to the shape of the stage
+    const [x, y, w, h] = stage.at, fit = Math.max(W / w, ground / h), cw = W / fit, ch = ground / fit; back.width = Math.ceil(W * 2); back.height = Math.ceil(H * 2); c = back.getContext('2d');
+    c.fillStyle = '#0a0b16'; c.fillRect(0, 0, back.width, back.height); c.imageSmoothingQuality = 'high'; c.drawImage(own.img, x + (w - cw) / 2, y + (h - ch) * stage.y, cw, ch, 0, 0, W * 2, ground * 2);
+    const dot = document.createElement('canvas'); dot.width = dot.height = 1; const d = dot.getContext('2d', { willReadFrequently: true }); d.imageSmoothingQuality = 'high';
+    d.drawImage(own.img, x, y + h * .7, w, h * .3, 0, 0, 1, 1); const q = [...d.getImageData(0, 0, 1, 1).data].slice(0, 3), tone = v => `rgb(${q.map(n => Math.round(clamp(n * v + 8, 0, 200))).join()})`;
+    look[4] = tone(.42); look[5] = tone(.95); look.tile = tone(.62); // the floor takes its colour from the place
+  } else if (own && own.set.banner && ground > 84) { // the disc's own small banner, as a sign in the sky
+    const [x, y, w, h] = own.set.banner, left = Math.round(W / 2 - w / 2), top = 7; c.fillStyle = DARK; c.fillRect(left - 3, top - 3, w + 6, h + 6); c.drawImage(own.img, x, y, w, h, left, top, w, h);
+  }
   // towers: each window is one function of this part of the game
   const r = dice(a ? 77 + a.u : 5), total = a ? a.unit.to - a.unit.from : 240; let i = 0, x = 6; const towers = [];
-  while (i < total && x < 4000) {
+  while (!stage && i < total && x < 4000) {
     const cols = 4 + Math.floor(r() * 5), max = Math.max(5, Math.floor((ground - 34) / 5)), rows = Math.min(Math.ceil((total - i) / cols), Math.floor(max * (.45 + r() * .55)));
     towers.push({ x, cols, rows, from: i }); i += cols * rows; x += cols * 5 + 7 + Math.floor(r() * 12);
   }
@@ -234,10 +331,19 @@ function drawSky() {
       c.fillStyle = mine ? '#7cf2c4' : on ? '#2f9f7c' : look[3]; c.fillRect(t.x + 2 + k % t.cols * 5, y + 4 + Math.floor(k / t.cols) * 5, 3, 3);
     }
   }
-  return sky = { key, back, far, look };
+  let floor = null;
+  if (stage) { // no town in someone else's world: the floor tiles are the functions instead
+    const rows = 3, cols = Math.max(1, Math.ceil(total / rows)); floor = document.createElement('canvas'); floor.width = cols * 6; floor.height = rows * 6; c = floor.getContext('2d');
+    for (let k = 0; k < cols * rows; k++) {
+      const s = a ? a.unit.from + k : 0, on = k < total && a && rebuilt(a.g.m, s), mine = on && a.g.m.markAt.has(s) && a.g.m.markAt.get(s).s !== 'tried';
+      c.fillStyle = mine ? '#7cf2c4' : on ? '#2f9f7c' : look.tile; c.fillRect(Math.floor(k / rows) * 6, k % rows * 6, 5, 5);
+    }
+  }
+  return sky = { key, back, far, floor, look };
 }
 
 function drawBeast(c, f) {
+  if (cast(f) && f.cast.foe) return drawFoe(c, f);
   const b = enemyBox(f), { cells, w, rows, size: z, shade } = f.beast, dead = f.mode === 'beaten';
   if (dead) return;
   const fled = f.mode === 'fled', bob = calm.matches ? 0 : fled ? -Math.abs(Math.sin(scene.t / 70)) * 9 : Math.sin((scene.t + f.seed * 9) / 260) * 1.6;
@@ -256,7 +362,7 @@ function drawBeast(c, f) {
 }
 
 function heroPose(f, dt) {
-  const m = f.moves[0];
+  const m = f.moves[0]; f.running = false;
   if (m) {
     f.clock = (f.clock || 0) + dt;
     const t = clamp(f.clock / Math.min(m.ms, 110), 0, 1);
@@ -265,7 +371,7 @@ function heroPose(f, dt) {
     if (f.clock >= m.ms) { f.from = pose; f.moves.shift(); f.clock = 0; }
     return pose;
   }
-  if (f.come > 0 || Math.abs(scene.camTo - scene.cam) > 2) { const k = scene.t / 85 % 4, set = [POSE.runA, POSE.runB, POSE.runC, POSE.runB]; f.from = POSE.idle; return calm.matches ? POSE.idle : blend(set[Math.floor(k)], set[(Math.floor(k) + 1) % 4], k % 1); }
+  if (f.come > 0 || Math.abs(scene.camTo - scene.cam) > 2) { f.running = !calm.matches; const k = scene.t / 85 % 4, set = [POSE.runA, POSE.runB, POSE.runC, POSE.runB]; f.from = POSE.idle; return calm.matches ? POSE.idle : blend(set[Math.floor(k)], set[(Math.floor(k) + 1) % 4], k % 1); }
   const wait = scene.t + f.seed * 13; // circling: guard up, and block when the creature lunges
   if (!calm.matches && f.mode === 'fight' && wait % 5200 < dt) { f.attack = scene.t; play(f, ['idle', 130], ['block', 330], ['idle', 160]); }
   f.from = calm.matches ? POSE.idle : blend(POSE.idle, POSE.low, .5 + .5 * Math.sin(wait / 210));
@@ -305,17 +411,18 @@ function draw(dt) {
   W = w / K; H = h / K; ground = Math.floor(H - 22);
   const c = canvas.getContext('2d'); c.setTransform(dpr * K, 0, 0, dpr * K, 0, 0); c.imageSmoothingEnabled = false;
   const s = drawSky(), shake = scene.shake > .2 ? Math.round((Math.random() - .5) * scene.shake) : 0;
-  c.drawImage(s.back, 0, 0);
-  const span = s.far.width; for (let x = -Math.floor(scene.cam * .35 % span); x < W; x += span) c.drawImage(s.far, x, 0);
+  c.drawImage(s.back, 0, 0, s.back.width > W + 1 ? W : s.back.width, s.back.width > W + 1 ? H : s.back.height);
+  const span = s.far.width; if (!s.floor) for (let x = -Math.floor(scene.cam * .35 % span); x < W; x += span) c.drawImage(s.far, x, 0);
   c.translate(shake, 0);
   c.fillStyle = s.look[4]; c.fillRect(-4, ground - 3, W + 8, H - ground + 3); c.fillStyle = s.look[5]; c.fillRect(-4, ground - 3, W + 8, 1);
-  c.fillStyle = s.look[3]; for (let x = -Math.floor(scene.cam % 34); x < W + 34; x += 34) { c.fillRect(x, ground + 3, 20, 1); c.fillRect(x + 15, ground + 10, 26, 1); c.fillRect(x + 4, ground + 17, 30, 1); }
+  if (s.floor) for (let x = -Math.floor(scene.cam % s.floor.width); x < W; x += s.floor.width) c.drawImage(s.floor, x, ground + 1);
+  else { c.fillStyle = s.look[3]; for (let x = -Math.floor(scene.cam % 34); x < W + 34; x += 34) { c.fillRect(x, ground + 3, 20, 1); c.fillRect(x + 15, ground + 10, 26, 1); c.fillRect(x + 4, ground + 17, 30, 1); } }
   const list = shownFights();
-  if (!list.length) { c.fillStyle = '#0006'; c.fillRect(W / 2 - 14, ground + 2, 34, 3); drawHero(c, Math.round(W / 2), ground + 3, POSE.rest, HEROES[0], calm.matches ? 0 : scene.t); }
+  if (!list.length) { c.fillStyle = '#0006'; c.fillRect(W / 2 - 14, ground + 2, 34, 3); drawLead(c, Math.round(W / 2), ground + 3, null, POSE.rest, calm.matches ? 0 : scene.t); }
   for (const f of list.slice().sort((a, b) => place(a).y - place(b).y)) {
     const at = place(f), pose = f.pose, run = f.come * -34;
     c.fillStyle = '#0006'; c.fillRect(at.x - 30 + run, at.y - 1, 26, 3);
-    drawBeast(c, f); drawHero(c, at.x - 17 + run, at.y, pose, HEROES[f.look], calm.matches ? 0 : scene.t);
+    drawBeast(c, f); drawLead(c, at.x - 17 + run, at.y, f, pose, calm.matches ? 0 : scene.t);
   }
   for (const b of scene.bits) { c.fillStyle = b.c; c.fillRect(Math.round(b.x), Math.round(b.y), b.z, b.z); }
   c.textAlign = 'center'; c.lineJoin = 'round';

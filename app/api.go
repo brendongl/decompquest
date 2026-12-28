@@ -259,6 +259,7 @@ func newMux() http.Handler {
 	registerSetupRoutes(post)
 	registerDemoRoutes(get, post)
 	registerMapRoutes(get, post)
+	registerArtRoutes(get)
 	registerHandInRoutes(get, post)
 	registerReportRoutes(get, post)
 	post("/api/folder/pick", true, func(w http.ResponseWriter, r *http.Request) {

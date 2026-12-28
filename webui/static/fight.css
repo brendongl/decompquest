@@ -5,6 +5,8 @@
 .fightstage{position:relative;height:264px;background:#0c0d1c;overflow:hidden}
 .fightstage canvas{display:block;width:100%;height:100%}
 .fighthud{position:absolute;inset:12px 14px auto;display:flex;justify-content:space-between;gap:12px;pointer-events:none;font-size:13px;line-height:1.35;text-shadow:0 1px 0 #0c0d1c,0 0 6px #0c0d1c}
+.fightstage::after{content:'';position:absolute;inset:0 0 auto;height:76px;background:linear-gradient(#0c0d1ccc,#0c0d1c00);pointer-events:none}
+.fighthud{z-index:1}
 .fighthud b{display:block;font-size:16px}
 .fighthud span{color:#c9cdf0}
 .fighthud>div:last-child{text-align:right}

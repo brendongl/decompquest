@@ -128,7 +128,7 @@ these are true. Until then it ships as a beta, and says so.
    or carries a plain "not tried yet" mark.
 6. **Seven days of beta** with outside users and no bug that loses work, leaks a file or blocks setup.
 
-### After 1.0: watch mode (owner's idea, 2026-12-25)
+### Watch mode, the fight scene (owner's idea, 2026-12-25; built 2026-12-28)
 
 A second way to watch a shift, next to the grid: a side-scrolling idle brawler that plays itself from what the AI
 really does. Nothing is invented for show.
@@ -138,9 +138,12 @@ really does. Nothing is invented for show.
   boss, and a folder is a world.
 - **On screen:** enemies defeated, enemies left in the stage, stage and world number, and the share of the game
   rebuilt.
-- **Art:** our own characters, drawn for DecompQuest. Art from the player's game is never put in the app, the
-  website, share pictures or links other people can watch. A later option may show the small banner picture from
-  the player's own GameCube disc, on that computer only. This needs a legal check first.
+- **Art:** the scene uses characters and places from the player's own copy of the game, read from the imported
+  disc on their computer while they watch (owner's decision, 2026-12-28; it replaces the earlier "own art only").
+  The app and this repository hold only a list of file names per game (`gameart/recipes.json`), never a picture.
+  Game art is shown to the owner of that DecompQuest alone: it is never saved, uploaded, put on the website, in
+  share pictures or problem reports, or sent to people watching through a link. They, and games with no readable
+  pictures, get our own characters, drawn for DecompQuest.
 - **Rules:** the grid stays, reduced-motion settings are respected, it must cost almost no processor time, and
   the AI never sees any picture.
 
