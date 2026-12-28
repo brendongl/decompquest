@@ -26,9 +26,10 @@ type Config struct {
 	MoneyCap    float64 `json:"moneyCap"` // USD per week, API keys only
 
 	// Leftover rules
-	IdleMinutes int `json:"idleMinutes"` // legacy setting; ignored, shifts are manually controlled
-	ReservePct  int `json:"reservePct"`  // keep this % of the week for the user
-	Workers     int `json:"workers"`     // functions worked on at once (decompdecomp projects); 0 = one
+	IdleMinutes int  `json:"idleMinutes"` // legacy setting; ignored, shifts are manually controlled
+	ReservePct  int  `json:"reservePct"`  // keep this % of the week for the user
+	PaceWeek    bool `json:"paceWeek"`    // spread the allowed share over the week instead of using it at once
+	Workers     int  `json:"workers"`     // functions worked on at once (decompdecomp projects); 0 = one
 
 	// Computer
 	WorkDir string `json:"workDir"`

@@ -234,6 +234,11 @@ func canWork() string {
 	if time.Now().Before(limit) {
 		return "Out of AI usage until " + limit.Format("Mon 15:04")
 	}
+	if c.PaceWeek && c.Provider != "api" && wk >= 0 && wk < float64(100-c.ReservePct) && time.Now().Before(reset) {
+		if next := paceWait(wk, float64(100-c.ReservePct), reset, time.Now()); !next.IsZero() {
+			return fmt.Sprintf("Spreading your week: %.0f%% is used, so the next piece starts around %s", wk, next.Local().Format("Mon 15:04"))
+		}
+	}
 	if c.Provider != "api" && wk >= 0 && wk >= float64(100-c.ReservePct) && (reset.IsZero() || time.Now().Before(reset)) {
 		return fmt.Sprintf("Keeping your last %d%% for you until the weekly reset", c.ReservePct)
 	}
