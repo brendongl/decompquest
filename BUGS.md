@@ -120,3 +120,10 @@
 - **Fix:** six-hour cooldown instead of permanent exclusion, show starting percentage and session count; provider errors pause immediately and three consecutive empty sessions pause to protect quota. Explicit Start resets the empty-session guard.
 - **Verified:** Go race/unit tests cover cooldown expiry, interruption exceptions and the empty-session guard. Desktop/mobile browser tests cover cooldown labels, baseline copy and removal of the fixed two-try text.
 - **Remaining:** partial source recovery and real-provider retry testing are not implemented/proven by this change. A cooldown does not guarantee a solution.
+
+## 2026-12-28: Shift stopped itself although the AI was working
+- **Symptom:** Four Swords Adventures paused after three "The AI didn't change anything" pieces. Two of the answers said the workspace was read-only.
+- **Cause:** (1) Codex tells its model that the sandbox is read-only. That is true for Codex itself, but the app's own edit tools do write, and some sessions gave up. (2) `pickTargets` preferred functions at 99.97%, where one constant's place is left and nobody has found a fix. (3) An honest "no change helps" counted as an empty session.
+- **Fix:** The prompt says the edit tools work; functions at 99.9% or more wait for easier ones; a session that tested its work no longer counts as empty.
+- **Verified:** Unit and race tests. Live result: see the pull request.
+- **Watch for:** A session with no checks at all still counts, so a broken sign-in still pauses after three.

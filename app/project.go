@@ -279,11 +279,15 @@ func pickTargets(r *Report, src string, skip map[string]bool, n int) []FnInfo {
 		}
 		c = append(c, f)
 	}
-	sort.Slice(c, func(i, j int) bool {
-		si := (100 - c[i].Match) * float64(c[i].Size)
-		sj := (100 - c[j].Match) * float64(c[j].Size)
-		return si < sj
-	})
+	// A function at 99.9% or more usually has one difference left that people already failed to remove, such
+	// as the order of the compiler's constants. Those wait until easier ones are done.
+	effort := func(f FnInfo) float64 {
+		if f.Match >= 99.9 {
+			return 30 * float64(f.Size)
+		}
+		return (100 - f.Match) * float64(f.Size)
+	}
+	sort.SliceStable(c, func(i, j int) bool { return effort(c[i]) < effort(c[j]) })
 	if len(c) > n {
 		c = c[:n]
 	}

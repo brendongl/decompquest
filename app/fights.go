@@ -51,6 +51,13 @@ func noteCheck(project, function, answer string) {
 	fights[id] = f
 }
 
+// checksOf is how often the AI has tested this piece in its current try.
+func checksOf(id string) int {
+	fightMu.Lock()
+	defer fightMu.Unlock()
+	return fights[id].Checks
+}
+
 // currentFights returns the checks of pieces that are still being worked on and forgets the rest.
 func currentFights(pieces []Piece) map[string]fight {
 	working := map[string]bool{}

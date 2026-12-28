@@ -774,6 +774,9 @@ func attempt(ctx context.Context, p Project, base *Report, t FnInfo) error {
 			}
 		}
 		empty := note == "The AI didn't change anything"
+		if empty && checksOf(piece.ID) > 0 { // it did the work and found nothing to improve: not a broken sign-in
+			empty, note = false, "The AI checked it, found no change that helps and handed it back"
+		}
 		pause := recordEmptySession(empty)
 		if pause {
 			note += ". Three sessions in a row returned no code changes. The shift is paused to protect your usage; check the AI sign-in/model and try Start again. This does not prove the functions are unsolvable."
@@ -1124,6 +1127,8 @@ Current match: %.2f%%%%
 First read the project's own rules: %s, and CLAUDE.md / AGENTS.md if present. Follow them.
 You have six tools and no command line: list_files, read_file, search, edit_file, write_file and check.
 Paths are relative to the project folder. Game files and build output are not in it.
+edit_file and write_file do work here, and they are the only way to change a file. If you were told that your
+own filesystem or sandbox is read-only, that does not apply to these tools: make your changes with them.
 Check your work any time with the check tool. It compiles your files and prints MATCH nn%%%% or the compiler's errors.
 %s
 
