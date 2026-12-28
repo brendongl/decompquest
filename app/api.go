@@ -381,16 +381,14 @@ func newMux() http.Handler {
 			for i := range c.Projects {
 				if c.Projects[i].ID == in.ID {
 					c.Projects[i].Enabled = in.Enabled
-				} else if in.Enabled {
-					c.Projects[i].Enabled = false // one game at a time
 				}
 			}
 		})
-		stMu.Lock()
-		if !in.Enabled && live.Project == in.ID && shCancel != nil {
-			shCancel()
+		if in.Enabled {
+			wakeShift()
+		} else {
+			stopRunner(in.ID)
 		}
-		stMu.Unlock()
 		writeJSON(w, map[string]bool{"ok": true})
 	})
 	post("/api/piece/retry", false, func(w http.ResponseWriter, r *http.Request) {
@@ -523,6 +521,8 @@ type ProjectView struct {
 	NowPct   float64 `json:"nowPct"`
 	MyPct    float64 `json:"myPct"`
 	Working  bool    `json:"working"`
+	Mode     string  `json:"mode,omitempty"` // what its own line says while a shift is on
+	Reason   string  `json:"reason,omitempty"`
 	// Available projects run on this computer; the others say why not in plain words.
 	Available bool   `json:"available"`
 	Later     string `json:"later,omitempty"`
@@ -537,8 +537,13 @@ func buildState(r *http.Request) map[string]any {
 		pieces[len(pieces)-1].Branch = "" // names the GitHub account
 	}
 	lv := live
+	modes := map[string]Live{}
+	for id, l := range lives {
+		modes[id] = *l
+	}
 	lv.Log = append([]string(nil), live.Log...)
 	wk, reset, spend, shiftEnd, shiftStart := st.WeeklyPct, st.ResetAt, st.SpendWeek, st.ShiftEnd, st.ShiftStart
+	pace := st.Pace
 	usageAt, usageProvider := st.UsageAt, st.UsageProvider
 	if usageProvider != c.Provider {
 		wk = -1
@@ -579,7 +584,8 @@ func buildState(r *http.Request) map[string]any {
 		if x, ok := pp[p.ID]; ok && x > 0 {
 			v.NowPct = x
 		}
-		v.Working = lv.Project == p.ID && (lv.Mode == "working" || lv.Mode == "verifying" || lv.Mode == "setup")
+		v.Mode, v.Reason = modes[p.ID].Mode, modes[p.ID].Reason
+		v.Working = liveRank[v.Mode] > 1
 		views = append(views, v)
 	}
 	sort.SliceStable(views, func(i, j int) bool { return views[i].Selected && !views[j].Selected })
@@ -599,6 +605,7 @@ func buildState(r *http.Request) map[string]any {
 		"live":     lv,
 		"pieces":   pieces,
 		"fights":   currentFights(pieces),
+		"pace":     pace,
 		"projects": views,
 		"stats": map[string]any{"finished": finished, "accepted": accepted, "waiting": waiting, "thisWeek": thisWeek,
 			"myPct": my},

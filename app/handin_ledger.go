@@ -51,7 +51,7 @@ var (
 		if err := syncTree(p.ID, verifyDir(p.ID), desired(p.ID)); err != nil {
 			return nil, err
 		}
-		if err := buildIn(ctx, p, verifyDir(p.ID), full, liveLog); err != nil {
+		if err := buildIn(ctx, p, verifyDir(p.ID), full, liveLogFor(p.ID)); err != nil {
 			return nil, err
 		}
 		return readReportIn(p, verifyDir(p.ID))
@@ -477,7 +477,7 @@ func checkWaitingWork(ctx context.Context, p Project) error {
 	if p.Pin != "" && parkedOn[p.ID] == p.Pin { // nothing new to try since the last look
 		return errParked
 	}
-	setLive("setup", "Checking your waiting pieces against the newest code of "+p.Game)
+	setLiveFor(p.ID, "setup", "Checking your waiting pieces against the newest code of "+p.Game)
 	if time.Since(recheckAt[p.ID]) > time.Hour { // not again on every retry when the project does not build
 		if err := newestCode(ctx, p); err != nil {
 			return err
@@ -667,11 +667,11 @@ func replayOn(p Project, there, steps []ledgerStep, ready map[string]*Piece) (ke
 
 // projectsToCheck lists projects other than current whose finished pieces wait for a check: the user
 // switched to another game, or that game needs no more work.
-func projectsToCheck(current string) []Project {
+func projectsToCheck(skip map[string]bool) []Project {
 	var ids []string
 	stMu.Lock()
 	for _, pc := range st.Pieces {
-		if pc.Status == "ready" && pc.Project != current && !slices.Contains(ids, pc.Project) {
+		if pc.Status == "ready" && !skip[pc.Project] && !slices.Contains(ids, pc.Project) {
 			ids = append(ids, pc.Project)
 		}
 	}
@@ -701,9 +701,6 @@ func checkOthers(ctx context.Context, list []Project) {
 		if ctx.Err() != nil {
 			return
 		}
-		stMu.Lock()
-		live.Project = p.ID
-		stMu.Unlock()
 		if err := checkWaitingWork(ctx, p); err != nil && ctx.Err() == nil {
 			logf("%s: waiting pieces could not be checked: %v", p.ID, err)
 			recheckNext[p.ID] = time.Now().Add(30 * time.Minute)

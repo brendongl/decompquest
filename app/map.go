@@ -321,8 +321,8 @@ func mapFileKey(path string) (string, time.Time, bool) {
 func (s *mapStore) refresh(p Project) {
 	stMu.Lock()
 	mode := ""
-	if live.Project == p.ID {
-		mode = live.Mode
+	if l := lives[p.ID]; l != nil {
+		mode = l.Mode
 	}
 	stMu.Unlock()
 

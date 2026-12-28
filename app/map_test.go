@@ -133,11 +133,11 @@ func TestMapSendsSmallUpdatesAsPiecesMatch(t *testing.T) {
 	fns[1].match = 100
 	mapPut(t, report, mapTestReport(fns))
 	version := v.Layout + "-" + v.Rev
-	live.Project, live.Mode = "demo", "verifying"
+	liveOf("demo").Mode = "verifying"
 	if same := mapPoll(t, "demo:"+version); same.Rev != v.Rev {
 		t.Fatal("a report written while a candidate is being checked must not be shown")
 	}
-	live.Mode = "working"
+	liveOf("demo").Mode = "working"
 	next := mapPoll(t, "demo:"+version)
 	if next.Layout != v.Layout || next.Rev == v.Rev || len(next.Changes) != 1 || next.Changes[0] != [2]int{m.index["game/Enemy/boss|b"], 100} {
 		t.Fatalf("update = %+v", next)

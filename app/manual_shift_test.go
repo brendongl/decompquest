@@ -13,17 +13,17 @@ import (
 
 func isolateShift(t *testing.T) {
 	t.Helper()
-	oldCfg, oldData, oldState, oldLive, oldCancel, oldDisk := getConfig(), dataDir, st, live, shCancel, diskUsed
+	oldCfg, oldData, oldState, oldLive, oldLives, oldDisk := getConfig(), dataDir, st, live, lives, diskUsed
 	dataDir = t.TempDir()
 	cfgMu.Lock() // a request that just ended may still be reading the settings
 	cfg = Config{SetupDone: true, ConsentAt: "2026-01-01T00:00:00Z", Provider: "api", MoneyCap: 5, IdleMinutes: 30, WorkDir: dataDir, ReservePct: 25}
 	cfgMu.Unlock()
-	st, live, shCancel, diskUsed = State{WeeklyPct: -1}, Live{}, nil, 0
+	st, live, lives, diskUsed = State{WeeklyPct: -1}, Live{}, map[string]*Live{}, 0
 	t.Cleanup(func() {
 		cfgMu.Lock()
 		cfg = oldCfg
 		cfgMu.Unlock()
-		dataDir, st, live, shCancel, diskUsed = oldData, oldState, oldLive, oldCancel, oldDisk
+		dataDir, st, live, lives, diskUsed = oldData, oldState, oldLive, oldLives, oldDisk
 		select {
 		case <-shiftWake:
 		default:

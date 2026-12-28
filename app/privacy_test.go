@@ -153,9 +153,9 @@ func TestStopShiftClearsDeadlineButKeepsDuration(t *testing.T) {
 	cfgMu.Unlock()
 	stMu.Lock()
 	originalState := st
-	originalCancel := shCancel
+	originalLives := lives
 	st = State{ShiftEnd: time.Now().Add(30 * time.Minute)}
-	shCancel = nil
+	lives = map[string]*Live{}
 	stMu.Unlock()
 	dataDir = t.TempDir()
 	t.Cleanup(func() {
@@ -166,7 +166,7 @@ func TestStopShiftClearsDeadlineButKeepsDuration(t *testing.T) {
 		cfgMu.Unlock()
 		stMu.Lock()
 		st = originalState
-		shCancel = originalCancel
+		lives = originalLives
 		stMu.Unlock()
 	})
 

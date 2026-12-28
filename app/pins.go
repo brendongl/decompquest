@@ -119,7 +119,7 @@ func checkedCodeLags(p Project, steps []ledgerStep, lost []string) bool {
 
 // waitParked keeps the shift alive without trying again every minute.
 func waitParked(ctx context.Context, p Project) {
-	setLive("waiting", "Paused for "+p.Game+": "+errParked.Error()+". You can pick another game meanwhile.")
+	setLiveFor(p.ID, "waiting", "Paused for "+p.Game+": "+errParked.Error()+". You can pick another game meanwhile.")
 	select {
 	case <-ctx.Done():
 	case <-time.After(10 * time.Minute):

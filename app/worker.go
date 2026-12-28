@@ -60,6 +60,7 @@ type State struct {
 	ResetAt       time.Time          `json:"resetAt"`
 	LimitUntil    time.Time          `json:"limitUntil"`
 	LimitProvider string             `json:"limitProvider"`
+	Pace          paceBase           `json:"pace"` // starting point of wait mode
 	SpendWeek     float64            `json:"spendWeek"`
 	SpendSince    time.Time          `json:"spendSince"`
 	ShiftStart    time.Time          `json:"shiftStart"`
@@ -89,8 +90,6 @@ var (
 	stMu      sync.Mutex
 	st        State
 	live      Live
-	shCtx     context.Context
-	shCancel  context.CancelFunc
 	shiftWake = make(chan struct{}, 1)
 )
 
@@ -133,26 +132,26 @@ func withState(f func()) {
 	saveStateLocked()
 }
 
+// setLive is for what concerns every game: paused, or out of usage.
 func setLive(mode, reason string) {
 	stMu.Lock()
+	defer stMu.Unlock()
 	if live.Mode != mode || live.Reason != reason {
 		live.Since = time.Now()
 	}
-	live.Mode, live.Reason = mode, reason
-	stMu.Unlock()
+	lives = map[string]*Live{}
+	live.Mode, live.Reason, live.PieceID, live.BuildStage = mode, reason, "", ""
 }
 
-func liveLog(s string) {
-	stMu.Lock()
-	defer stMu.Unlock()
+// addLog keeps the last lines. It returns a new list, because the dashboard may still be reading the old one.
+func addLog(log []string, s string) []string {
+	out := append([]string(nil), log...)
 	for _, ln := range strings.Split(strings.TrimSpace(s), "\n") {
 		if ln = strings.TrimSpace(ln); ln != "" {
-			live.Log = append(live.Log, ln)
+			out = append(out, ln)
 		}
 	}
-	if len(live.Log) > 60 {
-		live.Log = live.Log[len(live.Log)-60:]
-	}
+	return out[max(0, len(out)-60):]
 }
 
 // ---------- shift control ----------
@@ -186,10 +185,8 @@ func stopShift(reason string) {
 	withConfig(func(c *Config) { c.ShiftActive = false })
 	stMu.Lock()
 	st.ShiftEnd = time.Time{}
-	if shCancel != nil {
-		shCancel()
-	}
 	stMu.Unlock()
+	stopRunner("")
 	setLive("off", reason)
 	logf("shift stopped: %s", reason)
 }
@@ -234,10 +231,8 @@ func canWork() string {
 	if time.Now().Before(limit) {
 		return "Out of AI usage until " + limit.Format("Mon 15:04")
 	}
-	if c.PaceWeek && c.Provider != "api" && wk >= 0 && wk < float64(100-c.ReservePct) && time.Now().Before(reset) {
-		if next := paceWait(wk, float64(100-c.ReservePct), reset, time.Now()); !next.IsZero() {
-			return fmt.Sprintf("Spreading your week: %.0f%% is used, so the next piece starts around %s", wk, next.Local().Format("Mon 15:04"))
-		}
+	if why := paceReason(c.PaceWeek && c.Provider != "api", wk, float64(100-c.ReservePct), reset, time.Now()); why != "" {
+		return why
 	}
 	if c.Provider != "api" && wk >= 0 && wk >= float64(100-c.ReservePct) && (reset.IsZero() || time.Now().Before(reset)) {
 		return fmt.Sprintf("Keeping your last %d%% for you until the weekly reset", c.ReservePct)
@@ -282,7 +277,9 @@ func stopReason() string {
 
 func tick() {
 	for _, p := range allProjects() {
-		maybeHandIn(p)
+		if !running(p.ID) { // a game that is being worked on sends its own work, between its pieces
+			maybeHandIn(p)
+		}
 	}
 	// spend window resets weekly
 	withState(func() {
@@ -291,84 +288,90 @@ func tick() {
 		}
 	})
 	if reason := canWork(); reason != "" {
-		if getConfig().ShiftActive {
-			setLive("waiting", reason)
-		} else {
+		if !getConfig().ShiftActive {
 			setLive("off", reason)
+		} else if !anyRunning() { // otherwise the last pieces are still being finished
+			setLive("waiting", reason)
 		}
 		return
 	}
-	c := getConfig()
-	var p Project
-	found := false
-	for _, ch := range c.Projects {
+	var games []Project
+	on := map[string]bool{}
+	for _, ch := range getConfig().Projects {
 		if ch.Enabled && ch.GameOK {
-			if pp, ok := projectByID(ch.ID); ok && projectAvailable(pp) {
-				p, found = pp, true
-				break
+			if p, ok := projectByID(ch.ID); ok && projectAvailable(p) {
+				games, on[p.ID] = append(games, p), true
 			}
 		}
 	}
-	checks := projectsToCheck(p.ID)
-	if !found && len(checks) == 0 {
-		setLive("waiting", noGameReason())
-		return
+	var checks []Project
+	if checkMu.TryLock() { // busy means a check is running already
+		checks = projectsToCheck(on)
+		checkMu.Unlock()
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	stMu.Lock()
-	shCtx, shCancel = ctx, cancel
-	live.Project = p.ID
-	stMu.Unlock()
-	defer cancel()
-	if !getConfig().ShiftActive { // paused between the check above and now
-		return
-	}
-	go func() { // watchdog: stop mid-attempt when a limit is hit
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-time.After(15 * time.Second):
-				if r := stopReason(); r != "" {
-					liveLog("Stopping: " + r)
-					cancel()
-					return
-				}
-			}
+	if len(games)+len(checks) == 0 {
+		if !anyRunning() {
+			setLive("waiting", noGameReason())
 		}
-	}()
-	if !beginUpdateActivity() {
-		return
-	}
-	defer endUpdateActivity()
-	work := workOnce
-	if isDD(p) {
-		work = ddWorkOnce
-	}
-	checkOthers(ctx, checks)
-	if !found || ctx.Err() != nil {
 		return
 	}
 	stMu.Lock()
-	live.Project = p.ID
+	for id := range lives { // a game that was stopped no longer has a line
+		if !on[id] && runners[id] == nil {
+			delete(lives, id)
+		}
+	}
+	headline()
 	stMu.Unlock()
-	err := checkWaitingWork(ctx, p)
+	for _, p := range checks {
+		p := p
+		launch(p.ID, func(ctx context.Context) {
+			checkMu.Lock()
+			defer checkMu.Unlock()
+			checkOthers(ctx, []Project{p})
+		})
+	}
+	for _, p := range games {
+		p := p
+		launch(p.ID, func(ctx context.Context) { workOn(ctx, p) })
+	}
+}
+
+// workOn does one round for a game: one piece, or for a decompdecomp game up to an hour of pieces.
+func workOn(ctx context.Context, p Project) {
+	maybeHandIn(p)
+	checkMu.Lock()
+	err := ctx.Err()
 	if err == nil {
-		err = work(ctx, p)
+		err = checkWaitingWork(ctx, p)
+	}
+	checkMu.Unlock()
+	if err == nil {
+		if isDD(p) {
+			err = ddWorkOnce(ctx, p)
+		} else {
+			err = workOnce(ctx, p)
+		}
+	}
+	if ctx.Err() != nil {
+		return
 	}
 	if errors.Is(err, errParked) {
 		waitParked(ctx, p)
 		return
 	}
 	if err != nil {
-		liveLog("Problem: " + err.Error())
-		logf("work error: %v", err)
+		liveLogFor(p.ID)("Problem: " + err.Error())
+		logf("%s: work error: %v", p.ID, err)
 		if why := blockedByWindows(err.Error(), smartAppControlOn()); why != "" {
 			stopShift(why)
 			return
 		}
-		setLive("waiting", "DecompQuest could not finish this piece. Nothing was handed in. It will try again in one minute. You do not need to do anything unless this message keeps returning.")
-		time.Sleep(60 * time.Second)
+		setLiveFor(p.ID, "waiting", "DecompQuest could not finish this piece. Nothing was handed in. It will try again in one minute. You do not need to do anything unless this message keeps returning.")
+		select {
+		case <-ctx.Done():
+		case <-time.After(60 * time.Second):
+		}
 	}
 }
 
@@ -380,7 +383,10 @@ func finishPiece(pc *Piece, status string, match float64, note string) {
 	}
 	withState(func() {
 		pc.Status, pc.Match, pc.Note, pc.Updated = status, match, note, time.Now()
-		live.PieceID = ""
+		if l := lives[pc.Project]; l != nil && l.PieceID == pc.ID {
+			l.PieceID = ""
+			headline()
+		}
 	})
 }
 

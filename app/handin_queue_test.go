@@ -305,14 +305,14 @@ func TestWaitingWorkIsCheckedWithoutTheGameBeingOn(t *testing.T) {
 	_, _, p := waitingFour(t)
 	disableHandIn = true // only the check matters here
 	cfg.ShiftActive, cfg.Projects = true, []ProjectChoice{{ID: "game", Enabled: false, GameOK: true}}
-	tick()
+	tickAndWait(t)
 	if loadLedger("game").Recheck {
 		t.Error("still waiting for a check")
 	}
 	wantStatus(t, map[*Piece]string{p[0]: "ready", p[3]: "ready"})
 	markRecheck("game")
 	cfg.ShiftActive = false
-	tick()
+	tickAndWait(t)
 	if !loadLedger("game").Recheck {
 		t.Error("nothing may be built outside a shift")
 	}
@@ -438,4 +438,16 @@ func TestHeldHeaderStopsOnlyItsUsers(t *testing.T) {
 	three.Updated = time.Now().Add(-13 * time.Hour)
 	f.tick()
 	wantStatus(t, map[*Piece]string{one: "ready", two: "ready", three: "sent"})
+}
+
+// tickAndWait lets the work a tick starts in the background finish.
+func tickAndWait(t *testing.T) {
+	t.Helper()
+	tick()
+	for i := 0; anyRunning(); i++ {
+		if i > 2000 {
+			t.Fatal("the work did not end")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
 }

@@ -101,16 +101,18 @@ const scene = { list: [], seen: {}, cam: 0, camTo: 0, bits: [], pops: [], shake:
 let box = null, canvas = null, view = null, last = 0, sky = null, squares = null;
 
 const project = () => { const l = S.live || {}; return S.projects.find(p => p.selected && p.id === l.project) || S.projects.find(p => p.selected && p.enabled) || S.projects.find(p => p.selected); };
+const games = () => S.projects.filter(p => p.selected && (p.working || S.pieces.some(x => x.status === 'working' && x.project === p.id)));
+const nameOf = id => (S.projects.find(p => p.id === id) || {}).game || '';
 const mapOf = p => { const g = p && DQ.map && DQ.map.store[p.id]; return g && g.m ? g : null; };
 const markFor = (g, id) => g && g.m.marks.find(k => k.p === id);
 
 // The part of the game the fights are in: where the newest working piece is, else where the last one was.
 function area() {
-  const p = project(), g = mapOf(p);
+  const piece = (scene.list[scene.list.length - 1] || {}).piece, p = piece ? S.projects.find(x => x.id === piece.project) : project(), g = mapOf(p);
   if (!g) return null;
-  const id = (scene.replay || S.pieces.find(x => x.status === 'working' && x.project === p.id) || {}).id, mark = markFor(g, id);
-  if (mark) scene.unit = g.m.unitOf[mark.i];
-  const u = g.m.units[scene.unit] ? scene.unit : 0;
+  const mark = piece && markFor(g, piece.id), units = scene.units = scene.units || {};
+  if (mark) units[p.id] = g.m.unitOf[mark.i];
+  const u = g.m.units[units[p.id]] ? units[p.id] : 0;
   return { g, u, unit: g.m.units[u] };
 }
 function rebuilt(m, i) { const k = m.markAt.get(i); return m.match[i] === 100 || !!k && ['rebuilt', 'sent', 'accepted'].includes(k.s); }
@@ -160,10 +162,9 @@ function burst(f) { // its squares fly up to become a lit window
 // Compare the newest answer from the app with what is on stage.
 function sync() {
   if (!S || !S.pieces) return;
+  const working = S.pieces.filter(x => x.status === 'working').reverse(), hits = S.fights || {};
+  if (scene.replay && scene.auto && working.length) { scene.replay = null; scene.auto = false; scene.list = []; } // live work always comes first
   if (scene.replay) return;
-  const p = project();
-  if (scene.game !== (p && p.id)) { scene.game = p && p.id; scene.list = []; scene.unit = 0; }
-  const working = S.pieces.filter(x => x.status === 'working' && p && x.project === p.id).reverse(), hits = S.fights || {};
   for (const piece of working) {
     const h = hits[piece.id]; let f = scene.list.find(x => x.id === piece.id);
     if (!f) { f = addFight(piece, h); continue; }
@@ -180,15 +181,16 @@ function sync() {
 }
 
 /* ---------- replay of finished work ---------- */
-const finished = () => { const p = project(); return p ? S.pieces.filter(x => x.project === p.id && DONE.includes(x.status)) : []; };
+const finished = () => S.pieces.filter(x => DONE.includes(x.status));
 DQ.actions.fightreplay = () => {
-  if (scene.replay) { scene.replay = null; scene.list = []; sync(); words(); return; }
+  if (scene.replay && !scene.auto) { scene.replay = null; scene.list = []; sync(); words(); return; }
+  scene.auto = false;
   scene.queue = finished().slice(0, 12).reverse(); scene.list = [];
   nextReplay(); words();
 };
 function nextReplay() {
   const piece = scene.replay = (scene.queue || []).shift() || null;
-  if (!piece) { scene.list = []; sync(); words(); return; }
+  if (!piece) { scene.list = []; scene.auto = false; scene.idle = 0; sync(); words(); return; }
   sky = null;
   const f = addFight(piece);
   play(f, ['idle', 900]); beat(f); words();
@@ -278,6 +280,10 @@ function step(dt) {
     f.come = Math.max(0, f.come - dt / 900); f.squash = Math.max(0, f.squash - dt / 130); f.white = Math.max(0, f.white - dt);
     f.pose = heroPose(f, dt); // also for fights that do not fit on a narrow screen, so they end too
   }
+  // Nothing to fight for a while: show earlier wins, marked as a replay, until real work comes back.
+  if (scene.list.length || calm.matches) scene.idle = 0; else if ((scene.idle = (scene.idle || 0) + dt) > 4000 && finished().length) {
+    scene.idle = 0; scene.auto = true; scene.queue = finished().slice(0, 12).reverse(); nextReplay();
+  }
   const gone = scene.list.filter(f => f.endAt && scene.t - f.endAt > 2000 && !f.moves.length);
   if (gone.length) {
     scene.list = scene.list.filter(f => !gone.includes(f)); scene.camTo += 70 * gone.length;
@@ -335,23 +341,25 @@ function frame(now) {
 /* ---------- words around the picture ---------- */
 function words() {
   if (!box || !S) return;
-  const p = project(), a = area(), live = S.live || {}, today = new Date().toDateString(), mine = p ? S.pieces.filter(x => x.project === p.id && new Date(x.updated).toDateString() === today) : [];
+  const now = games(), many = now.length > 1 && !scene.replay, a = area(), live = S.live || {}, today = new Date().toDateString(), mine = S.pieces.filter(x => new Date(x.updated).toDateString() === today);
+  const front = scene.list[scene.list.length - 1], p = front ? S.projects.find(x => x.id === front.piece.project) : project();
   const won = mine.filter(x => DONE.includes(x.status)).length, away = mine.filter(x => x.status === 'tricky' && /handed it back|tried|change/i.test(x.note || '')).length;
   let place = p ? p.game : 'No game picked yet', under = '';
   if (a) {
     let done = 0; for (let i = a.unit.from; i < a.unit.to; i++) if (rebuilt(a.g.m, i)) done++;
-    place = a.unit.name; under = `${num(done)} of ${num(a.unit.to - a.unit.from)} beaten here`;
+    under = `${a.unit.name}: ${num(done)} of ${num(a.unit.to - a.unit.from)} beaten`;
   }
-  const hud = `<div><b>${esc(place)}</b><span>${esc(under)}</span></div><div><b>${scene.replay ? 'Replay' : `${num(won)} beaten today`}</b><span>${scene.replay ? 'Not happening now' : `${num(away)} got away`}</span></div>`;
+  const hud = `<div><b>${esc(place)}</b><span>${esc(under)}</span></div><div><b>${scene.replay ? 'Replay' : `${num(won)} beaten today`}</b><span>${scene.replay ? (scene.auto ? 'Earlier wins, until the next piece' : 'Not happening now') : `${num(away)} got away`}</span></div>`;
   set('.fighthud', hud);
   const cards = scene.list.map(f => {
     const x = f.piece, done = f.mode === 'beaten' || f.mode === 'ending' && f.pct === 100;
     const how = scene.replay ? 'Already rebuilt' : done ? 'Rebuilt, every byte the same' : f.mode === 'fled' || f.mode === 'ending' ? `Got away${f.pct ? ' at ' + pctWords(f.pct) : ''}. It can be tried again later` : f.hits ? `${f.hits} ${f.hits === 1 ? 'check' : 'checks'}, best match ${pctWords(f.pct)}` : 'First look, not checked yet';
-    return `<div><b>${esc(x.emoji || '')} ${esc(x.title)}${f.boss ? ' (boss)' : ''}</b><small>${num(x.size)} bytes. ${how}.</small></div>`;
+    return `<div><b>${esc(x.emoji || '')} ${esc(x.title)}${f.boss ? ' (boss)' : ''}</b><small>${many ? esc(nameOf(x.project)) + '. ' : ''}${num(x.size)} bytes. ${how}.</small></div>`;
   }).join('') || `<div><b>${live.mode === 'off' ? 'Resting' : 'Waiting for the next one'}</b><small>${esc(live.reason || 'Start a shift to send in the next piece.')}</small></div>`;
-  set('.fightcards', cards);
+  const soon = now.filter(g => g.mode === 'setup' && !S.pieces.some(x => x.status === 'working' && x.project === g.id)).map(g => `<div><b>${esc(g.game)}</b><small>Getting ready. ${esc(g.reason || '')}</small></div>`).join('');
+  set('.fightcards', cards + (scene.list.length ? soon : ''));
   set('.fightfoot', `<small>Each creature is one piece of the game. A combo is a real check, and squares turn green as the code matches.</small>
-    ${finished().length ? `<button class="btn ghost sm" id="fight-replay" data-act="fightreplay">${scene.replay ? 'Back to live' : 'Replay last wins'}</button>` : ''}<button class="btn sm" id="fight-open" data-act="fightopen">Watch full screen</button>`);
+    ${finished().length ? `<button class="btn ghost sm" id="fight-replay" data-act="fightreplay">${scene.replay && !scene.auto ? 'Back to live' : 'Replay last wins'}</button>` : ''}<button class="btn sm" id="fight-open" data-act="fightopen">Watch full screen</button>`);
   canvas.setAttribute('aria-label', scene.list.length ? `Fighting ${scene.list.map(f => f.piece.title).join(', ')}` : 'The fighter is resting');
 }
 const old = {};
@@ -361,7 +369,7 @@ function set(sel, html) { const el = box.querySelector(sel); if (old[sel] === ht
 DQ.actions.fightopen = () => {
   const d = document.createElement('dialog');
   d.id = 'fightview'; d.setAttribute('aria-label', 'Fight scene');
-  d.innerHTML = `<div class="fv"><button class="fv-close" data-act="fightclose" aria-label="Close">×</button><div class="squares"><canvas role="img" aria-label="Every piece of the game as a square. Brighter green is closer to a match."></canvas></div><div class="squareinfo"></div></div>`;
+  d.innerHTML = `<div class="fv"><button class="fv-close" data-act="fightclose" aria-label="Close">×</button><div class="squares"><div class="squaretabs"></div><canvas role="img" aria-label="Every piece of the game as a square. Brighter green is closer to a match."></canvas></div><div class="squareinfo"></div></div>`;
   document.body.append(d); view = { el: d, at: 0 };
   d.querySelector('.fv').prepend(box);
   d.addEventListener('close', () => { view = null; squares = null; d.remove(); attach(); const b = document.getElementById('fight-open'); if (b) b.focus(); });
@@ -372,10 +380,15 @@ DQ.actions.fightopen = () => {
 };
 DQ.actions.fightclose = () => view && view.el.close();
 
+const withMap = () => S.projects.filter(p => p.selected && mapOf(p));
+const shownGame = () => withMap().find(p => view && p.id === view.game) || withMap().find(p => p.working) || project();
+DQ.actions.fightgame = el => { if (view) { view.game = el.dataset.id; drawSquares(); } };
 const SQUARE = { none: '#232743', done: '#2f9f7c', mine: '#7cf2c4', now: '#ffffff' };
 const partly = p => { const t = clamp(p, 0, 99) / 100; return `rgb(${Math.round(mix(35, 45, t))},${Math.round(mix(52, 112, t))},${Math.round(mix(72, 92, t))})`; };
 function drawSquares() {
-  const cv = view.el.querySelector('.squares canvas'), g = mapOf(project()), w = cv.clientWidth, h = cv.clientHeight, dpr = Math.min(2, devicePixelRatio || 1);
+  const cv = view.el.querySelector('.squares canvas'), g = mapOf(shownGame()), tabs = withMap(), bar = view.el.querySelector('.squaretabs'), w = cv.clientWidth, h = cv.clientHeight, dpr = Math.min(2, devicePixelRatio || 1);
+  const row = tabs.length > 1 ? tabs.map(p => `<button class="pill ${p === shownGame() ? 'ok' : ''}" data-act="fightgame" data-id="${esc(p.id)}" aria-pressed="${p === shownGame()}">${esc(p.game)}</button>`).join('') : '';
+  if (view.tabs !== row) { view.tabs = row; bar.innerHTML = row; }
   if (!g || !w || !h) { view.el.querySelector('.squareinfo').textContent = g ? '' : 'The squares appear here once the map of this game is ready.'; return; }
   const n = g.m.sizes.length, key = [g.view.id, w, h, n].join();
   if (!squares || squares.key !== key) { let z = Math.floor(Math.sqrt(w * h / n)); while (z > 2 && Math.ceil(n / Math.floor(w / z)) * z > h) z--; z = clamp(z, 2, 26); squares = { key, z, cols: Math.floor(w / z), n, sel: null }; }
@@ -391,8 +404,8 @@ function drawSquares() {
   legend();
 }
 function legend() {
-  const g = mapOf(project()), el = view && view.el.querySelector('.squareinfo'); if (!g || !el || !squares) return;
-  const i = squares.sel, k = i != null && g.m.markAt.get(i); let text = `${num(g.m.sizes.length)} pieces in ${project().game}. Point at a square to see what it is.`;
+  const g = mapOf(shownGame()), el = view && view.el.querySelector('.squareinfo'); if (!g || !el || !squares) return;
+  const i = squares.sel, k = i != null && g.m.markAt.get(i); let text = `${num(g.m.sizes.length)} pieces in ${shownGame().game}. Point at a square to see what it is.`;
   if (i != null) {
     const state = k && k.s === 'working' ? 'being fought now' : k && k.s !== 'tried' ? 'rebuilt by your AI' : g.m.match[i] === 100 ? 'rebuilt by the community' : k && k.m ? `your AI got it to ${k.m}%` : g.m.match[i] > 100 ? 'started' : g.m.match[i] ? `${g.m.match[i]}% matching` : 'not rebuilt yet';
     text = `${k ? k.t : g.names ? g.names.names[i] : 'Piece ' + num(i + 1)}: ${num(g.m.sizes[i])} bytes in ${g.m.units[g.m.unitOf[i]].name}, ${state}.`;
@@ -416,7 +429,7 @@ function attach() {
   if (box.parentNode !== slot) slot.append(box);
 }
 const section = () => S.projects.some(p => p.selected) ? '<section class="fight" aria-label="Fight scene"></section>' : '';
-DQ.on('dashboard', section);
+DQ.on('dashboardTop', section);
 DQ.on('phoneShift', section);
 DQ.on('bind', () => { attach(); if (box) { sync(); words(); } });
 DQ.fight = { scene, POSE };

@@ -411,7 +411,7 @@ function wDone() {
   const imp = (W.library || {}).import || {}, failed = (imp.items || []).some(i => i.status === 'failed');
   const again = failed && !imp.running ? '<button class="btn ghost" data-act="addgame">Choose another game</button>' : '';
   if (W.forceWizard) return `<h1>${imp.running ? 'Adding your games' : failed ? 'Some games were not added' : 'Your games are ready'}</h1>
-    <p class="sub">${imp.running ? 'DecompQuest copies what it needs and checks it again. You can leave this page; it carries on.' : 'DecompQuest works on one game at a time. Choose which on the dashboard.'}</p>${importRows()}
+    <p class="sub">${imp.running ? 'DecompQuest copies what it needs and checks it again. You can leave this page; it carries on.' : 'Start one or more of them on the dashboard. They share your AI workers.'}</p>${importRows()}
     <div class="foot">${again || '<span></span>'}<button class="btn" data-act="endwiz">Open dashboard</button></div>`;
   const full = S.remote.fullLink || S.remote.link;
   return `<div class="done"><div>${LOGO(56)}<h1>You're on shift!</h1>
@@ -562,6 +562,8 @@ function liveInfo() {
     const remaining = Math.ceil((L.buildEstimate || 0) - elapsed);
     sub = `${L.buildStage === 'python' || L.buildStage === 'python.exe' ? 'Configuring build' : 'Building and checking'} · ${elapsed}s elapsed. ` + (remaining > 0 ? `About ${remaining}s remaining for this stage, based on its previous successful run. Estimates can change.` : L.buildEstimate > 0 ? 'Taking longer than the previous run; still working. Updated estimate unavailable.' : 'First timed run of this stage; measuring its duration for future estimates.');
   }
+  const busy = S.projects.filter(p => p.selected && p.working);
+  if (sh.active && busy.length > 1) { dot = ''; label = 'On shift'; title = `Working on ${busy.length} games`; sub = busy.map(p => p.game + (p.mode === 'setup' ? ' (getting ready)' : '')).join(', ') + '.'; }
   const since = sh.start ? formatClock(sh.start) : '';
   return { title, sub, dot, label, since, cur };
 }
@@ -587,13 +589,14 @@ function usageRows() {
 
 function gameCard(p) {
   const my = S.stats.myPct[p.id] || 0;
-  const status = p.working ? '<span class="pill ok">● Working</span>' : p.enabled ? '<span class="pill">○ Up next</span>' : '<span class="pill">Paused</span>';
+  const on = S.shift.active && p.enabled, status = on && p.mode === 'setup' ? '<span class="pill ok">● Getting ready</span>' : on && p.working ? '<span class="pill ok">● Working</span>' : on ? '<span class="pill warn">● Waiting</span>' : p.enabled ? '<span class="pill">Starts with the shift</span>' : '<span class="pill">Stopped</span>';
+  const doing = on && p.reason && (p.mode === 'setup' || p.mode === 'waiting') ? `<small style="display:block;margin-top:12px;line-height:1.45">${esc(p.reason)}</small>` : '';
   const now = p.nowPct || 0;
   return `<div class="card"><div style="display:flex;gap:14px;align-items:center"><div class="cover" style="background:${col(p.color)}">${esc(p.emoji)}</div>
     <div style="flex:1"><h2 style="font-size:17px">${esc(p.game)} <span class="pill">${esc(p.console)}</span></h2><small>Whole game rebuilt: <b class="mono" style="color:var(--ink)">${now.toFixed(1)}%</b></small></div>${status}</div>
     <div class="bar" style="margin-top:14px;height:10px"><u style="width:${now}%"></u><b style="left:${Math.max(0, now - Math.max(my, .4))}%;width:${Math.max(my, .4)}%;background:var(--acc)"></b></div>
     <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--mute);margin-top:6px"><span>community</span><span style="color:var(--acc)">▮ your ${pct(my)}</span></div>
-    <div class="row" style="margin-top:14px">${p.enabled ? `<button class="btn ghost sm" data-act="gametoggle" data-id="${esc(p.id)}" data-on="0">⏸ Stop this game</button>` : `<button class="btn sm" data-act="gametoggle" data-id="${esc(p.id)}" data-on="1">▶ Start this game</button>`}
+    ${doing}<div class="row" style="margin-top:14px">${p.enabled ? `<button class="btn ghost sm" data-act="gametoggle" data-id="${esc(p.id)}" data-on="0">⏸ Stop this game</button>` : `<button class="btn sm" data-act="gametoggle" data-id="${esc(p.id)}" data-on="1">▶ Start this game</button>`}
     <a class="btn ghost sm" href="https://github.com/${esc(p.repo)}" target="_blank" rel="noopener">↗ Project page</a></div>${DQ.slot('gameCard', p)}</div>`;
 }
 
@@ -612,10 +615,11 @@ function dashboard() {
   const d = `<div class="dash d">
   <div class="top">${LOGO(26)}<b class="brand">DecompQuest</b><button class="pill mono" style="margin-left:6px" data-act="share">${link}</button><span style="flex:1"></span>
     ${S.canConfigure ? `<button class="who" data-act="settings">Hi, ${esc(c.githubUser || c.nickname)} ⚙</button>` : `<span class="who">Hi, ${esc(c.githubUser || c.nickname)}</span>`}</div>
+  ${DQ.slot('dashboardTop')}
   <div class="sec">
     <div class="card hero"><div style="display:flex;align-items:center;gap:10px"><span class="dot ${I.dot}"></span><b style="color:${I.dot === 'off' ? 'var(--mute)' : I.dot === 'wait' ? 'var(--acc)' : 'var(--acc2)'}">${I.label}</b>${S.shift.active && I.since ? `<small>· since ${I.since}</small>` : ''}</div>
       <h1 style="font-size:34px;margin:12px 0 4px">${esc(I.title)}</h1><p class="sub" style="margin-bottom:18px">${esc(I.sub)}</p>
-      <div class="row">${shiftBtn}${ctl ? `<button class="btn ghost" data-act="schedule">${S.shift.timeLeft ? '⏱ ' + esc(left) : 'Schedule'}</button>` : ''}</div></div>
+      <div class="row">${shiftBtn}${S.canConfigure && S.shift.active && /^Wait mode/.test(S.live.reason || '') ? '<button class="btn ghost" data-act="nowait">Turn off wait mode</button>' : ''}${ctl ? `<button class="btn ghost" data-act="schedule">${S.shift.timeLeft ? '⏱ ' + esc(left) : 'Schedule'}</button>` : ''}</div></div>
     <div class="card" style="padding:22px"><h2 style="margin-bottom:14px">Your AI this week</h2>
       <div class="kv"><span>${c.provider === 'api' ? 'Money cap used' : 'Account weekly usage · last reported'}</span><b class="mono">${c.provider !== 'api' && S.usage.weeklyPct < 0 ? 'Unknown' : U.used.toFixed(0) + '%'}</b></div><div class="bar" style="height:12px;margin-bottom:16px"><b style="width:${U.used}%"></b></div>
       ${U.rows.map(([k, v, col], i) => `<div class="kv" style="margin-top:${i ? 10 : 0}px;margin-bottom:0"><span>${k}</span><b class="mono" style="${col ? 'color:' + col : ''}">${v}</b></div>`).join('')}
@@ -673,6 +677,15 @@ function phone(I, U, myTop, top, pieces, shiftBtn) {
 
 /* ---------- modals ---------- */
 const REMOTE_MODES = [['relay', 'DecompQuest link (recommended)'], ['tunnel', 'Cloudflare quick tunnel'], ['off', 'Off (this network only)']];
+// The sum behind wait mode, with the user's own numbers.
+function paceWords() {
+  const c = S.config, u = S.usage, top = 100 - c.reservePct, P = S.pace || {}, ok = c.paceWeek && P.reset && !P.reset.startsWith('0001');
+  const reset = new Date(u.resetAt), from = ok ? P.used : u.weeklyPct, since = ok ? new Date(P.since) : new Date();
+  if (u.weeklyPct < 0 || !(reset > new Date())) return 'Wait mode counts from what is used when you switch it on. The numbers appear after the first usage reading.';
+  if (from >= top) return `Your limit is ${top}% and ${from}% is already used, so there is nothing left to spread this week.`;
+  const days = (reset - since) / 864e5, each = (top - from) / days;
+  return `Wait mode started at ${from}% used. Up to your limit of ${top}% that leaves ${top - from}% for ${days.toFixed(1)} days: about ${each.toFixed(1)}% a day, then it waits for the next day's share.`.replace('Wait mode started at', ok ? 'Wait mode started at' : 'Wait mode would start at');
+}
 function settingsModal() {
   const c = S.config, rm = typed.s_remoteMode || c.remoteMode;
   const update = W.update || {message: 'Open Settings to check update availability.'};
@@ -692,7 +705,9 @@ function settingsModal() {
       <div><label class="lbl">When it runs</label><p>Only when you press Start. You can keep using your computer.</p></div>
       <div><label class="lbl" for="s_timeFormat">Time format</label><select id="s_timeFormat" class="field"><option value="24h" ${c.timeFormat !== '12h' ? 'selected' : ''}>24-hour (23:10)</option><option value="12h" ${c.timeFormat === '12h' ? 'selected' : ''}>AM/PM (11:10 PM)</option></select></div>
       ${c.provider === 'api' ? `<div><label class="lbl">Weekly money cap (USD)</label><input id="s_moneyCap" class="field mono" type="number" min="1" value="${c.moneyCap}"></div>`
-      : `<div><label class="lbl">Keep for myself (% of week)</label><input id="s_reservePct" class="field mono" type="number" min="0" max="95" value="${c.reservePct}"></div>`}
+      : `<div><label class="lbl">Keep for myself (% of week)</label><input id="s_reservePct" class="field mono" type="number" min="0" max="95" value="${c.reservePct}"></div>
+        <div style="grid-column:1/-1"><label class="lbl" for="s_paceWeek">How it uses its share</label><select id="s_paceWeek" class="field"><option value="0" ${c.paceWeek ? '' : 'selected'}>Keep going until the limit</option><option value="1" ${c.paceWeek ? 'selected' : ''}>Wait mode: spread it over the week</option></select><small style="display:block;margin-top:6px;line-height:1.45">${esc(paceWords())}</small></div>`}
+      <div><label class="lbl" for="s_workers">AI workers at once</label><input id="s_workers" class="field mono" type="number" min="1" max="32" value="${Math.max(1, c.workers || 1)}" ${c.provider === 'api' ? 'disabled' : ''}><small style="display:block;margin-top:6px;line-height:1.45">Shared by all games you start.</small></div>
       <div><label class="lbl" for="s_remoteMode">Online link</label><div class="selwrap"><div class="field">${esc(remoteModes.find(([v]) => v === rm)?.[1] || remoteModes[0][1])} ▾</div><select id="s_remoteMode">
         ${remoteModes.map(([v, n]) => `<option value="${v}" ${rm === v ? 'selected' : ''}>${n}</option>`).join('')}</select></div></div>
     </div>
@@ -840,11 +855,13 @@ document.addEventListener('click', async e => {
       case 'closemodal': if (e.target === el || el.tagName === 'BUTTON') { modal = null; render(); } break;
       case 'settimer': await api('api/shift', { action: 'timer', hours: +el.dataset.h }); await refresh(); break;
       case 'settimercustom': { const h = parseFloat($('#customh').value); if (h > 0) { await api('api/shift', { action: 'timer', hours: h }); await refresh(); } break; }
+      case 'nowait': await setCfg({ paceWeek: false }); await refresh(); break;
       case 'savesettings': {
         const p = {};
-        for (const k of ['cpuPct', 'ramPct', 'diskGB', 'reservePct', 'moneyCap']) { const el2 = $('#s_' + k); if (el2) p[k] = +el2.value; }
+        for (const k of ['cpuPct', 'ramPct', 'diskGB', 'reservePct', 'moneyCap', 'workers']) { const el2 = $('#s_' + k); if (el2) p[k] = +el2.value; }
         p.remoteMode = $('#s_remoteMode').value;
         p.timeFormat = $('#s_timeFormat').value;
+        const pace = $('#s_paceWeek'); if (pace) p.paceWeek = pace.value === '1';
         const model = $('#s_aiModel'); if (model) p[model.dataset.key] = model.value;
         await setCfg(p); modal = null; await refresh(); break;
       }

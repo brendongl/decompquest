@@ -147,7 +147,7 @@ func maybeHandIn(p Project) {
 		setWait(p.ID, wait, nil)
 	default:
 		logf("hand-in %s: %v", p.ID, err)
-		liveLog("Hand-in failed, will retry later: " + tail(err.Error(), 160))
+		liveLogFor(p.ID)("Hand-in failed, will retry later: " + tail(err.Error(), 160))
 		setWait(p.ID, &waitError{Code: "check", Text: "Waiting: sending did not work this time. Your work is safe and it will be tried again in half an hour.", Retry: 30 * time.Minute}, nil)
 	}
 }

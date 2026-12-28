@@ -431,7 +431,11 @@ func chooseVersion(p Project, dir string, steps [][]string) [][]string {
 }
 
 func buildIn(ctx context.Context, p Project, dir string, full bool, log func(string)) error {
-	defer withState(func() { live.BuildStage = ""; live.BuildEstimate = 0; live.BuildStarted = time.Time{} })
+	defer withState(func() {
+		l := liveOf(p.ID)
+		l.BuildStage, l.BuildEstimate, l.BuildStarted = "", 0, time.Time{}
+		headline()
+	})
 	if !codeChecked(p) {
 		return uncheckedError(p)
 	}
@@ -455,9 +459,9 @@ func buildIn(ctx context.Context, p Project, dir string, full bool, log func(str
 		key := p.ID + "|" + manifestCommit(p.ID) + "|" + fmt.Sprint(full) + "|" + filepath.Base(s[0]) + "|" + strings.Join(s[1:], "\x1f")
 		started := time.Now()
 		withState(func() {
-			live.BuildStage = filepath.Base(s[0])
-			live.BuildStarted = started
-			live.BuildEstimate = st.BuildSeconds[key]
+			l := liveOf(p.ID)
+			l.BuildStage, l.BuildStarted, l.BuildEstimate = filepath.Base(s[0]), started, st.BuildSeconds[key]
+			headline()
 		})
 		cmd := limitedCmd(ctx, dir, append(adapterEnv(p), certEnv()...), s[0], s[1:]...)
 		out, err := runCaptured(cmd)
@@ -562,11 +566,14 @@ func readReportIn(p Project, dir string) (*Report, error) {
 // ---------- one round of work ----------
 
 func workOnce(ctx context.Context, p Project) error {
-	setLive("setup", "Getting build tools ready")
-	if err := ensureBuildTools(); err != nil {
-		return err
+	setLiveFor(p.ID, "setup", "Getting build tools ready")
+	toolsMu.Lock()
+	err := ensureBuildTools()
+	if err == nil {
+		err = ensureAdapterTools(ctx, p)
 	}
-	if err := ensureAdapterTools(ctx, p); err != nil {
+	toolsMu.Unlock()
+	if err != nil {
 		return err
 	}
 	recipe, adapted := recipes.Lookup(p.Repo)
@@ -575,7 +582,7 @@ func workOnce(ctx context.Context, p Project) error {
 		needsFetch = manifestCommit(p.ID) != recipe.Commit
 	}
 	if needsFetch {
-		setLive("setup", "Downloading "+p.Game)
+		setLiveFor(p.ID, "setup", "Downloading "+p.Game)
 		if _, err := fetchProject(ctx, p); err != nil {
 			return err
 		}
@@ -606,9 +613,9 @@ func workOnce(ctx context.Context, p Project) error {
 	if err := syncTree(p.ID, verifyDir(p.ID), desired(p.ID)); err != nil {
 		return err
 	}
-	setLive("setup", "Preparing a clean build of "+p.Game+" for the next attempt")
+	setLiveFor(p.ID, "setup", "Preparing a clean build of "+p.Game+" for the next attempt")
 	stopWatching := watchFirstBuild("proj:"+p.ID, verifyDir(p.ID))
-	err := buildIn(ctx, p, verifyDir(p.ID), adapted, liveLog)
+	err = buildIn(ctx, p, verifyDir(p.ID), adapted, liveLogFor(p.ID))
 	stopWatching()
 	if err != nil {
 		return err
@@ -638,11 +645,19 @@ func workOnce(ctx context.Context, p Project) error {
 		break
 	}
 	if target == nil {
-		setLive("waiting", "No open pieces right now for "+p.Game)
+		setLiveFor(p.ID, "waiting", "No open pieces right now for "+p.Game)
 		select {
 		case <-ctx.Done():
 		case <-time.After(10 * time.Minute):
 		}
+		return nil
+	}
+	setLiveFor(p.ID, "waiting", "Waiting for a free AI worker")
+	if !takeSeat(ctx) {
+		return nil
+	}
+	defer freeSeat()
+	if canWork() != "" { // a limit was reached while waiting
 		return nil
 	}
 	return attempt(ctx, p, base, *target)
@@ -674,8 +689,9 @@ func attempt(ctx context.Context, p Project, base *Report, t FnInfo) error {
 		if !reused {
 			st.Pieces = append(st.Pieces, piece)
 		}
-		live.PieceID = piece.ID
-		live.Log = nil
+		l := liveOf(p.ID)
+		l.PieceID, l.Log = piece.ID, nil
+		headline()
 	})
 	if err := resetSrc(p.ID); err != nil {
 		return err
@@ -703,8 +719,8 @@ func attempt(ctx context.Context, p Project, base *Report, t FnInfo) error {
 	stMu.Unlock()
 	model, why := chooseModel(c, t.Size, piece.Attempts, used)
 	withState(func() { piece.Model, piece.ModelReason = model, why })
-	setLive("working", "AI is working on: "+piece.Title)
-	res := runConfined(ctx, p, base, t, buildPrompt(p, t, listing)+resume, model, c.Provider, func(ln string) { liveLog(summarizeEvent(ln)) })
+	setLiveFor(p.ID, "working", "AI is working on: "+piece.Title)
+	res := runConfined(ctx, p, base, t, buildPrompt(p, t, listing)+resume, model, c.Provider, func(ln string) { liveLogFor(p.ID)(summarizeEvent(ln)) })
 	noteUsage(c, piece, res)
 	if title, emoji := readTitle(src); title != "" {
 		withState(func() { piece.Title, piece.Emoji = title, emoji })
@@ -718,7 +734,7 @@ func attempt(ctx context.Context, p Project, base *Report, t FnInfo) error {
 		finishPiece(piece, "tricky", t.Match, note)
 		return nil
 	}
-	setLive("verifying", "Double-checking the AI's work with a clean rebuild")
+	setLiveFor(p.ID, "verifying", "Double-checking the AI's work with a clean rebuild")
 	if res.Blocked {
 		skipBlocked(piece, key)
 		return nil
@@ -892,7 +908,7 @@ func verifyCandidate(ctx context.Context, p Project, base *Report, t FnInfo) (bo
 	if err := syncTree(p.ID, vd, cand); err != nil {
 		return false, t.Match, err.Error(), nil, nil
 	}
-	if err := buildIn(ctx, p, vd, false, liveLog); err != nil {
+	if err := buildIn(ctx, p, vd, false, liveLogFor(p.ID)); err != nil {
 		return false, t.Match, "The project no longer builds", nil, nil
 	}
 	after, err := readReportIn(p, vd)
@@ -934,7 +950,7 @@ func verifyCandidate(ctx context.Context, p Project, base *Report, t FnInfo) (bo
 				}
 			}
 		}
-		if err := buildIn(ctx, p, vd, true, liveLog); err != nil {
+		if err := buildIn(ctx, p, vd, true, liveLogFor(p.ID)); err != nil {
 			return false, f.Match, "The whole game did not pass its exact-byte check: " + tail(err.Error(), 600), nil, nil
 		}
 		withState(func() { st.ProjectPct[p.ID] = after.MatchedCodePct })
@@ -944,7 +960,7 @@ func verifyCandidate(ctx context.Context, p Project, base *Report, t FnInfo) (bo
 	// (which links and checks the game's checksum) still passes.
 	if unitComplete(after, t.Unit) {
 		if cfgFile, ok := tryFlipMatching(p, vd, t.Source); ok {
-			if err := buildIn(ctx, p, vd, true, liveLog); err == nil {
+			if err := buildIn(ctx, p, vd, true, liveLogFor(p.ID)); err == nil {
 				files["configure.py"] = cfgFile
 			} else {
 				_ = copyFile(cand["configure.py"], filepath.Join(vd, "configure.py"))

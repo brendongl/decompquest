@@ -507,8 +507,8 @@ func gnuListing(lines []string, fn string) string {
 
 // confinedCheck builds the AI's current files in the app's own copy and returns only the result.
 func confinedCheck(ctx context.Context, p Project, base *Report, t FnInfo) string {
-	setLive("working", "Checking the AI's latest try")
-	defer setLive("working", "AI is working on: "+friendlyName(t.Pretty))
+	setLiveFor(p.ID, "working", "Checking the AI's latest try")
+	defer setLiveFor(p.ID, "working", "AI is working on: "+friendlyName(t.Pretty))
 	ok, match, note, _, _ := verifyCandidate(ctx, p, base, t)
 	if ctx.Err() != nil {
 		return "the check was stopped"

@@ -258,7 +258,7 @@ func ddRestoreHeaders(p Project, commit string) (bool, error) {
 func ddPrepare(ctx context.Context, p Project) (ddState, error) {
 	s := ddLoadState(p.ID)
 	if !fileExists(manifestPath(p.ID)) || !fileExists(filepath.Join(baseDir(p.ID), "decompdecomp.json")) {
-		setLive("setup", "Downloading "+p.Game)
+		setLiveFor(p.ID, "setup", "Downloading "+p.Game)
 		if _, err := fetchProject(ctx, p); err != nil {
 			return s, err
 		}
@@ -280,7 +280,7 @@ func ddPrepare(ctx context.Context, p Project) (ddState, error) {
 		if !fileExists(disc) {
 			return s, fmt.Errorf("your game file for %s is missing, add it again", p.Game)
 		}
-		setLive("setup", "First run: reading your disc and loading the project's saved work")
+		setLiveFor(p.ID, "setup", "First run: reading your disc and loading the project's saved work")
 		_ = os.RemoveAll(ddHome(p.ID))
 		err = ddRun(ctx, p, &res, "setup", "--home", ddHome(p.ID), "--save", baseDir(p.ID), "--game", disc)
 		s.Slug = res.Slug
@@ -288,7 +288,7 @@ func ddPrepare(ctx context.Context, p Project) (ddState, error) {
 			_ = os.Remove(disc) // our own copy; the import keeps what it needs
 		}
 	} else {
-		setLive("setup", "Catching up with the project's latest work")
+		setLiveFor(p.ID, "setup", "Catching up with the project's latest work")
 		err = ddRun(ctx, p, &res, "sync", "--home", ddHome(p.ID), "--slug", s.Slug, "--save", baseDir(p.ID))
 	}
 	if err != nil {
@@ -312,8 +312,11 @@ func ddClaimed(p Project) map[string]bool {
 }
 
 func ddWorkOnce(ctx context.Context, p Project) error {
-	setLive("setup", "Getting build tools ready")
-	if err := ddTools(ctx, p); err != nil {
+	setLiveFor(p.ID, "setup", "Getting build tools ready")
+	toolsMu.Lock()
+	err := ddTools(ctx, p)
+	toolsMu.Unlock()
+	if err != nil {
 		return err
 	}
 	s, err := ddPrepare(ctx, p)
@@ -407,7 +410,9 @@ func ddAttempt(ctx context.Context, p Project, s ddState, t ddTarget, slot int) 
 		if !reused {
 			st.Pieces = append(st.Pieces, piece)
 		}
-		live.PieceID, live.Log = piece.ID, nil
+		l := liveOf(p.ID)
+		l.PieceID, l.Log = piece.ID, nil
+		headline()
 	})
 	defer func() { // however this ends, the function must not stay marked as being worked on
 		stMu.Lock()
@@ -430,11 +435,11 @@ func ddAttempt(ctx context.Context, p Project, s ddState, t ddTarget, slot int) 
 	stMu.Unlock()
 	model, why := chooseModel(c, size, piece.Attempts, used)
 	withState(func() { piece.Model, piece.ModelReason = model, why })
-	setLive("working", "AI is working on: "+piece.Title)
+	setLiveFor(p.ID, "working", "AI is working on: "+piece.Title)
 	serve, stopServing := context.WithCancel(ctx)
 	served := make(chan struct{})
 	go func() { defer close(served); ddServeChecks(serve, p, s.Slug, name, slot) }()
-	onLine := func(ln string) { liveLog(summarizeEvent(ln)) }
+	onLine := func(ln string) { liveLogFor(p.ID)(summarizeEvent(ln)) }
 	session := func(effort, note string) RunResult {
 		if c.Provider == "codex" {
 			return runCodexConfined(ctx, work, ddPrompt(p, name, check)+note, model, effort, scDir(p.ID), onLine)
@@ -472,7 +477,7 @@ func ddAttempt(ctx context.Context, p Project, s ddState, t ddTarget, slot int) 
 		return fmt.Errorf("the AI session failed. Check sign-in and model access in Settings: %s", tail(res.Text, 200))
 	}
 
-	setLive("verifying", "Double-checking the AI's work")
+	setLiveFor(p.ID, "verifying", "Double-checking the AI's work")
 	source, err := ddSource(work)
 	if err != nil || len(strings.TrimSpace(string(source))) == 0 {
 		finishPiece(piece, "tricky", 0, "The AI didn't change anything")
@@ -505,7 +510,7 @@ func ddAttempt(ctx context.Context, p Project, s ddState, t ddTarget, slot int) 
 	}
 	// Close but not there: one more session with more thought, keeping whichever file scores higher.
 	if c.Provider == "codex" && !v.Matched && v.Percent >= ddNearMiss && ctx.Err() == nil && canWork() == "" {
-		setLive("working", "AI is taking a second, harder look at: "+piece.Title)
+		setLiveFor(p.ID, "working", "AI is taking a second, harder look at: "+piece.Title)
 		second := session("xhigh", fmt.Sprintf("\nAn earlier worker got this to %s; attempt.c holds that file. Keep a copy, work out why the remaining instructions differ, and improve on it.\n", pctText(v.Percent)))
 		noteUsage(c, piece, second)
 		if better, err := ddSource(work); err == nil && second.Err == nil && !bytes.Equal(better, source) {

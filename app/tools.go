@@ -149,9 +149,12 @@ func setupProgress(key, step string) {
 	}
 	stMu.Lock()
 	defer stMu.Unlock()
-	if live.Mode == "setup" {
-		live.Reason = step
+	for id, l := range lives {
+		if l.Mode == "setup" && (key == "buildtools" || key == "proj:"+id) {
+			l.Reason = step
+		}
 	}
+	headline()
 }
 
 func getInstall(key string) InstallState {

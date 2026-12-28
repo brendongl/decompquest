@@ -113,7 +113,11 @@ func ddPool(ctx context.Context, p Project, s ddState, claimed map[string]bool) 
 		case <-time.After(15 * time.Second):
 			continue
 		}
+		if !takeSeat(ctx) {
+			break
+		}
 		if canWork() != "" || ctx.Err() != nil {
+			freeSeat()
 			break
 		}
 		mu.Lock()
@@ -127,15 +131,18 @@ func ddPool(ctx context.Context, p Project, s ddState, claimed map[string]bool) 
 		}
 		mu.Unlock()
 		if broken {
+			freeSeat()
 			return why
 		}
 		t, err := ddPick(ctx, p, s, slot, skip)
 		if err != nil {
+			freeSeat()
 			return err
 		}
 		if t.Name == "" {
+			freeSeat()
 			free <- slot
-			setLive("waiting", "No open pieces right now for "+p.Game)
+			setLiveFor(p.ID, "waiting", "No open pieces right now for "+p.Game)
 			select {
 			case <-ctx.Done():
 			case <-time.After(10 * time.Minute):
@@ -149,6 +156,7 @@ func ddPool(ctx context.Context, p Project, s ddState, claimed map[string]bool) 
 		go func() {
 			defer wg.Done()
 			err := ddAttempt(ctx, p, s, t, slot)
+			freeSeat()
 			mu.Lock()
 			delete(busy, t.Name)
 			if err != nil && ctx.Err() == nil {
