@@ -8,8 +8,8 @@
 [Website](https://decompquest.com/) · [Questions and answers](docs/FAQ.md) ·
 [How AI builds this app](https://decompquest.com/how-its-built.html)
 
-> **Preview beta:** Docker and Linux only. It verifies work and saves it locally, but cannot submit anything
-> to game projects yet. Windows test downloads are experimental, not supported releases. The hosted phone
+> **Preview beta:** Docker and Linux only. It verifies work and saves it locally. Finished pieces can only go to a
+> project whose team has agreed, and no team has yet. Windows test downloads are experimental, not supported releases. The hosted phone
 > link and macOS releases are not part of this preview.
 
 **Put your leftover AI time to work.**
@@ -32,6 +32,20 @@ that are rebuilding classic games, so they can be preserved and run anywhere, fo
 6. **Watch it move.** A dashboard on your PC and phone shows what your AI is doing, in plain words, and how
    many % of each game you've helped rebuild. In this preview, verified work stays on your computer.
 
+## Watch the fight
+
+The dashboard shows the work as a fight. Each creature is one function, and bigger functions are bigger creatures. A
+combo is a real check of the AI's code. Squares turn green as the code gets closer, and a perfect match beats the
+creature. Nothing is invented: when the AI gives up, the creature runs away.
+
+![The fight scene with the app's own characters](docs/fight-scene.png)
+
+With a supported GameCube game, the fighters, creatures and places come from **your own copy of that game**. The app
+reads them from your disc file while you watch. They are never saved, uploaded, shared or shown through a link, and
+this repository contains none. Four Swords Adventures has the full cast, with fighters or backdrops from Super Mario
+Sunshine, Sonic Heroes, The Incredibles, Billy Hatcher, Crash Bandicoot and Geist. Other games use the app's own
+characters.
+
 ## What does "helping" mean?
 
 These projects are *matching decompilations*: people write C code that compiles to **exactly the same bytes**
@@ -39,8 +53,8 @@ as the original game. Every function that matches is a small, permanent piece of
 
 Your AI takes one function at a time. DecompQuest then **rebuilds the whole game itself** and only counts the
 piece if it's a 100% byte-for-byte match, nothing else got worse, and no tricks were used (no hand-written
-assembly, no edits to the project's tools). The preview saves verified pieces locally and never opens a pull
-request. Submission will be enabled only after that path has been tested end to end.
+assembly, no edits to the project's tools). Verified pieces are saved locally. The app
+sends work only to a project whose team has said yes, and only when you ask it to.
 
 ## Your AI comes first
 

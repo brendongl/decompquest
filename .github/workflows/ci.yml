@@ -28,7 +28,7 @@ jobs:
           go-version-file: go.mod
           cache: true
       - name: Formatting
-        run: test -z "$(gofmt -l app registry scanner relay service internal webui)"
+        run: test -z "$(gofmt -l app gameart registry scanner relay service internal webui)"
       - name: Unit tests
         run: go test ./...
       - name: Race tests
