@@ -179,7 +179,7 @@
       "scripts": "d729780f3808f10132deadca0943836c68f1bd0890af4754293e5e3a7050dc52",
       "how": "starting point, not read by a person",
       "held": "The build scripts changed.",
-      "waiting": "3a2c77fe379623c0696b86c27084ef4cb489fe525eb1b9806fd3086fc1330a06",
+      "waiting": "c905cc550fb793ce084ccc2208ed94a817eb2d9b9cea155013cbaf5aacb698f9",
       "look": [
         "tools/download_tool.py differs from the public template.",
         "tools/project.py differs from the public template.",
@@ -267,7 +267,7 @@
       "scripts": "c9519391a9bc026f404692fa9b89d1ee96024470f15b5ab06fad6c09f77dbdc0",
       "how": "starting point, not read by a person",
       "held": "The build scripts changed.",
-      "waiting": "5db6eed02d272fef8bc34a125636f8ae33bd2c2b5b68dffc7b31ba53b72d2178",
+      "waiting": "8b69f6a520439f55406f363fe6627ecccaea250e5d308ac68d93e0ff204df87e",
       "look": [
         "tools/project.py differs from the public template.",
         "configure.py, line 349: the function 'load_ref_libs' does more than return settings.",
