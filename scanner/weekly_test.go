@@ -50,7 +50,7 @@ func TestWeeklyListKeepsWhatIsListed(t *testing.T) {
 
 	g := &ghClient{http: &http.Client{Transport: hub}}
 	entry := func(id, repo string) *Project {
-		return &Project{ID: id, Repo: repo, Game: "Listed " + id, Console: "GameCube", AIPolicy: "assisted", Supported: true, Pin: strings.Repeat("a", 40)}
+		return &Project{ID: id, Repo: repo, Game: "Listed " + id, Console: "GameCube", Version: "GQSE01", Region: "USA", AIPolicy: "assisted", Supported: true, Pin: strings.Repeat("a", 40)}
 	}
 	var results []scanResult
 	var listed []*Project
@@ -82,8 +82,8 @@ func TestWeeklyListKeepsWhatIsListed(t *testing.T) {
 	if p := got["renamed"]; p.Repo != "team/new-name-decomp" || p.Pin == "" {
 		t.Errorf("renamed: %+v", p)
 	}
-	if p := got["quest"]; p.Repo != "team/fork-decomp" || p.Pin == "" {
-		t.Errorf("a listed fork keeps its id and pin: %+v", p)
+	if p := got["quest"]; p.Repo != "team/fork-decomp" || p.Pin == "" || p.Game != "Listed quest" || p.Version != "GQSE01" || p.Region != "USA" || p.Branch != "main" {
+		t.Errorf("a listed fork keeps its id, name, version and pin: %+v", p)
 	}
 	if p := got["other-quest"]; p.Repo != "other/quest-decomp" || p.Pin != "" {
 		t.Errorf("a new project must not take a listed id: %+v", got)

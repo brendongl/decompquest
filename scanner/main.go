@@ -455,6 +455,10 @@ func settle(r scanResult, old Project) (*Project, string) {
 	case r.P != nil:
 		p := *r.P
 		p.ID = old.ID // people's settings and saved work use it, also after a rename
+		p.Game, p.Emoji, p.Color = old.Game, old.Emoji, old.Color // names on the list were put right by hand
+		if p.Version == "" {
+			p.Version, p.Region = old.Version, old.Region
+		}
 		if p.Template == old.Template {
 			p.Pin = old.Pin // only the hourly listing job moves or removes pins
 		}
@@ -699,7 +703,7 @@ func (g *ghClient) scan(r repoInfo, isSeed bool) scanResult {
 	if !p.Supported {
 		switch p.Console {
 		case "GameCube", "Wii":
-			p.SupportNote = "This project uses a different build or checking setup. Spare Cycles cannot safely verify its work yet."
+			p.SupportNote = "This project uses a different build or checking setup. DecompQuest cannot safely verify its work yet."
 		default:
 			p.SupportNote = p.Console + " build and checking support has not been added yet."
 		}
