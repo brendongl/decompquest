@@ -13,6 +13,7 @@ from typing import Any
 BOT = "github-actions[bot]"  # who the workflow's own token acts as
 REQUIRED_CHECK = "Required PR checks"
 LISTING_SUCCESS = "Passed for this commit in the checks the listing job started"
+REQUEST_SUCCESS = "Passed for this commit in the checks the review request job started"
 STOP = "no-auto-merge"
 PERSON = "human-review-required"
 
@@ -126,11 +127,18 @@ class Hub:
         if not self.ci_runs(sha):
             self.call("POST", "actions/workflows/ci.yml/dispatches", {"ref": branch})
 
-    def count_checks(self, sha: str) -> None:
+    def count_checks(self, sha: str, why: str = LISTING_SUCCESS) -> None:
         """Tell GitHub's merge rule that the required check passed. It does not count checks a workflow was started for
         by hand, so the merge would be refused. Call this only after check_state said "passed" for this commit."""
         self.call("POST", f"statuses/{sha}", {"state": "success", "context": REQUIRED_CHECK,
-                                              "description": LISTING_SUCCESS})
+                                              "description": why})
+
+    def counted(self, sha: str) -> bool:
+        """The merge rule already has a success from this job. Statuses are newest first."""
+        for status in self.pages(f"commits/{sha}/statuses"):
+            if status["context"] == REQUIRED_CHECK:
+                return status["state"] == "success" and (status.get("creator") or {}).get("login") == BOT
+        return False
 
     def withdraw_checks(self, sha: str) -> None:
         self.call("POST", f"statuses/{sha}", {"state": "error", "context": REQUIRED_CHECK,
