@@ -417,6 +417,17 @@ def main():
                             S.live = oldLive; S.shift = oldShift; return result;
                         }""")
                         assert 'remaining for this stage' in eta and 'previous successful run' in eta
+                        # Two workers on one game: the title counts both, and a retried old piece is not hidden by history.
+                        title, first = page.evaluate("""() => {
+                            const old = [S.live, S.shift, S.pieces];
+                            const piece = (id, status) => ({id, status, title:id, function:id, match:0, gainPct:0, attempts:1, project:'', updated:new Date().toISOString()});
+                            S.shift = {...S.shift, active:true};
+                            S.live = {mode:'working', pieceId:'new', project:''};
+                            S.pieces = [piece('new','working'), ...Array.from({length:20}, (_, i) => piece('past' + i,'sent')), piece('retried','working')];
+                            const result = [liveInfo().title, workFirst().slice(0, 3).map(p => p.id).join()];
+                            [S.live, S.shift, S.pieces] = old; return result;
+                        }""")
+                        assert title == 'Working on 2 pieces' and first == 'new,retried,past0', (title, first)
                         assert 'Attempt interrupted' in page.evaluate("statusPill({status:'tricky', note:'Paused before it finished'})")
                         page.evaluate("S.usage.weeklyPct = 16; S.usage.observedAt = new Date().toISOString(); render()")
                         assert '84% · last reported' in page.locator('#app').inner_text()
