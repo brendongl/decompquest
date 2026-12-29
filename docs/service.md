@@ -117,7 +117,8 @@ checks and runs `tools/ci/listing_merge.py`. That merges the pull request only i
   lists are equal; people can only build a commit that is approved by the template check, by `reviewed.json` or by an
   unchanged earlier approval; every agreement links to the project's own `decompquest.json`; limits are in range; no id
   changed; at most 5 projects are new and 25 changed.
-- `Required PR checks` passed for exactly this commit.
+- `Required PR checks` passed for exactly this commit. The job starts that check itself, and GitHub's merge rule does not
+  count checks started that way, so the job then reports the passed result as a commit status of the same name.
 - All of the above still holds a moment before the merge, and the public comment with the passed rules is posted.
 
 Both scripts come from `main`, never from the pull request, whose files are only read. If anything is missing or
