@@ -11,7 +11,9 @@ person, protected paths included. Failed reviews and failed CI are repaired, up 
 and a branch that conflicts with main is merged with it and the conflict resolved.
 `"scout": true` files the next bug or improvement when nothing is queued. `"engine": "codex"` runs the workers on
 Codex in its own sandbox. Everyone else's issues and pull requests follow the rules below. It is off by default.
-On the owner's work, findings that reviewers rate low are logged and do not block; anything higher does.
+On the owner's work, findings that reviewers rate low are logged and do not block; anything higher does. After two
+repairs of a pull request (`repairs_before_only_high_blocks`) only findings rated high still block it, because fresh
+reviewers keep finding another medium remark and the rounds would never end. The public record then says `accepted`.
 `no-auto-merge`, `agent:blocked` and `agent:failed` stop the automation on any item.
 
 ## Trust split

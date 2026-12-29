@@ -750,10 +750,13 @@ class Controller:
         blocking = [review for review in reviews if review.get("verdict") != "approve"]
         if trusted:
             # The owner's work is not held up by remarks every reviewer rates low. A rejection that names
-            # nothing still blocks.
+            # nothing still blocks. Fresh reviewers always find another medium remark, so without an end the rounds
+            # never converge: after some repairs only high findings block. The rest goes into the public record.
+            repaired = int(self.state.get("repairs", {}).get(str(number), 0))
+            minor = {"low"} if repaired < int(self.config.get("repairs_before_only_high_blocks", 2)) else {"low", "medium"}
             blocking = [review for review in blocking
                         if not review.get("findings")
-                        or any(finding.get("severity") != "low" for finding in review["findings"])]
+                        or any(finding.get("severity") not in minor for finding in review["findings"])]
         if blocking:
             self.state.setdefault("rejected_revisions", {})[str(number)] = sha
             self.save()

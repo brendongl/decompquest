@@ -284,11 +284,16 @@ class ControllerTests(unittest.TestCase):
         self.assertFalse(controller.owns_pull(mine))
 
     @mock.patch("maintainer.controller.agent.review")
-    def test_low_findings_hold_up_outsiders_but_not_the_owner(self, review: mock.Mock) -> None:
+    def test_small_findings_hold_up_outsiders_but_not_the_owner_for_ever(self, review: mock.Mock) -> None:
         sha = "9" * 40
-        review.return_value = {"verdict": "request_changes", "summary": "nit", "findings": [{"severity": "low"}]}
-        for trusted, merges in ((True, True), (False, False)):
+        for trusted, severity, repaired, merges in (
+                (True, "low", 0, True), (False, "low", 0, False),
+                # Rounds have to end: after two repairs a medium remark no longer blocks the owner's work. High always does.
+                (True, "medium", 1, False), (True, "medium", 2, True), (True, "high", 3, False), (False, "medium", 3, False)):
+            review.return_value = {"verdict": "request_changes", "summary": "nit", "findings": [{"severity": severity}]}
             controller, _ = self.make_controller()
+            controller.state["repairs"] = {"3": repaired}
+            controller.repair_agent_pull = mock.Mock(return_value=True)
             controller.dry_run = True
             controller.owns_pull = mock.Mock(return_value=trusted)
             controller.changed_files = mock.Mock(return_value=[{"filename": "README.md", "changes": 1}])
