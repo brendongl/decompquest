@@ -349,14 +349,12 @@ class ControllerTests(unittest.TestCase):
                       "GIT_CONFIG_VALUE_0": "https://github.com/example/spare-cycles.git"}
 
     def dirty_pull(self, controller: Controller, head: str, name: str = "README.md", *, root: Path | None = None) -> dict:
-        origin = (root or controller.state_dir) / "origin.git"
-        main = subprocess.check_output(["git", "rev-parse", "main"], cwd=origin, text=True).strip() if origin.exists() else ""
         pull = {"number": 5, "headRefOid": head, "headRefName": "agent/issue-5", "isDraft": False,
                 "isCrossRepository": False, "labels": [{"name": "agent:auto-merge"}]}
         controller.changed_files = mock.Mock(return_value=[{"filename": name, "changes": 1}])
         controller.add_tree_modes = mock.Mock(side_effect=lambda _sha, files: files)
         controller.gh_json = mock.Mock(return_value={**pull, "state": "OPEN", "mergeStateStatus": "DIRTY",
-                                                     "baseRefName": "main", "baseRefOid": main})
+                                                     "baseRefName": "main", "baseRefOid": "7" * 40})  # an old main, like the real answer
         controller.required_check_passed = mock.Mock(side_effect=AssertionError("no checks run on a conflict"))
         controller.auth_preflight = mock.Mock()
         controller.remove_labels = mock.Mock()
@@ -533,7 +531,7 @@ class ControllerTests(unittest.TestCase):
 
     def test_conflict_push_requires_fresh_eligibility(self) -> None:
         for change in ({"state": "CLOSED"}, {"isDraft": True}, {"isCrossRepository": True}, {"headRefName": "other"},
-                       {"headRefOid": "0" * 40}, {"baseRefName": "release"}, {"baseRefOid": "1" * 40}, {"labels": []},
+                       {"headRefOid": "0" * 40}, {"baseRefName": "release"}, {"labels": []}, "main moved",
                        *({"labels": [{"name": "agent:auto-merge"}, {"name": label}]} for label in
                          ("agent:failed", "no-auto-merge", "agent:blocked", "human-review-required"))):
             with self.subTest(change=change):
@@ -541,7 +539,10 @@ class ControllerTests(unittest.TestCase):
                 head, env = self.conflicted_repository(root, main_change="clean")
                 pull = self.dirty_pull(controller, head)
                 initial = controller.gh_json.return_value
-                controller.gh_json.side_effect = [initial, {**initial, **change}]
+                if change == "main moved":
+                    controller.main_sha = mock.Mock(return_value="1" * 40)
+                else:
+                    controller.gh_json.side_effect = [initial, {**initial, **change}]
                 with mock.patch.dict("os.environ", env), mock.patch("maintainer.controller.agent.revise") as worker:
                     self.assertTrue(controller.review_pr(pull))
                 worker.assert_not_called()
