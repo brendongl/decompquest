@@ -61,6 +61,7 @@ jobs:
 
   listing:
     name: Open the listing pull request, and merge it if the rules allow
+    if: github.ref == 'refs/heads/main'
     needs: read
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -72,6 +73,8 @@ jobs:
       checks: read
       statuses: write # reports the passed check to the merge rule, which does not count checks started this way
     steps:
+      # Actions string comparisons ignore case. Check the exact ref before loading any code.
+      - run: test "$GITHUB_REF" = refs/heads/main
       # The judge and everything else that runs here comes from main. The pull request's files are only read.
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:

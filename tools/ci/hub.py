@@ -12,6 +12,7 @@ from typing import Any
 
 BOT = "github-actions[bot]"  # who the workflow's own token acts as
 REQUIRED_CHECK = "Required PR checks"
+LISTING_SUCCESS = "Passed for this commit in the checks the listing job started"
 STOP = "no-auto-merge"
 PERSON = "human-review-required"
 
@@ -84,28 +85,65 @@ class Hub:
         return self.call("POST", f"issues/{number}/comments", {"body": text})["id"]
 
     # The checks have to be started by hand: GitHub starts no workflow for what a workflow's own token pushed.
+    def ci_runs(self, sha: str) -> list[dict[str, Any]]:
+        return self.get(f"actions/workflows/ci.yml/runs?head_sha={sha}&per_page=100")["workflow_runs"]
+
     def check_state(self, sha: str) -> str:
         """"passed", "failed", "running" or "missing". Only GitHub Actions' own result counts, and only the newest."""
+        # The aggregate job may not exist yet while its prerequisites are running.
+        workflows = self.ci_runs(sha)
+        if not workflows:
+            return "missing"
+        latest = max(workflows, key=lambda run: (run["id"], run["run_attempt"]))
+        if latest["head_sha"] != sha:
+            return "missing"
+        if latest["status"] != "completed":
+            return "running"
+        if latest["conclusion"] != "success":
+            return "failed"
         runs = [run for run in self.get(f"commits/{sha}/check-runs?per_page=100")["check_runs"]
                 if run["name"] == REQUIRED_CHECK and (run.get("app") or {}).get("slug") == "github-actions"]
         if not runs:
             return "missing"
         newest = max(runs, key=lambda run: run["id"])
+        if newest["head_sha"] != sha or not newest.get("url"):
+            return "missing"
         if newest["status"] != "completed":
             return "running"
-        return "passed" if newest["conclusion"] == "success" else "failed"
+        if newest["conclusion"] != "success":
+            return "failed"
+        # A rerun keeps the run ID. Only accept the check linked from this attempt's job.
+        jobs = self.get(f"actions/runs/{latest['id']}/attempts/{latest['run_attempt']}/jobs?per_page=100")["jobs"]
+        for job in jobs:
+            if job["name"] == REQUIRED_CHECK and job["head_sha"] == sha and job["check_run_url"] == newest["url"]:
+                if job["status"] != "completed":
+                    return "running"
+                return "passed" if job["conclusion"] == "success" else "failed"
+        return "missing"
 
     def start_checks(self, branch: str, sha: str) -> None:
         """Start them unless this exact commit already has a run."""
-        runs = self.get(f"actions/workflows/ci.yml/runs?head_sha={sha}&per_page=20")["workflow_runs"]
-        if not runs:
+        if not self.ci_runs(sha):
             self.call("POST", "actions/workflows/ci.yml/dispatches", {"ref": branch})
 
     def count_checks(self, sha: str) -> None:
         """Tell GitHub's merge rule that the required check passed. It does not count checks a workflow was started for
         by hand, so the merge would be refused. Call this only after check_state said "passed" for this commit."""
         self.call("POST", f"statuses/{sha}", {"state": "success", "context": REQUIRED_CHECK,
-                                              "description": "Passed for this commit in the checks the listing job started"})
+                                              "description": LISTING_SUCCESS})
+
+    def withdraw_checks(self, sha: str) -> None:
+        self.call("POST", f"statuses/{sha}", {"state": "error", "context": REQUIRED_CHECK,
+                                              "description": "Listing merge stopped. Fresh verification is required."})
+
+    def clear_stale_success(self, sha: str) -> None:
+        """Recover if an earlier run stopped after posting success. Statuses are newest first."""
+        for status in self.pages(f"commits/{sha}/statuses"):
+            if status["context"] == REQUIRED_CHECK:
+                if (status["state"] == "success" and status["description"] == LISTING_SUCCESS
+                        and (status.get("creator") or {}).get("login") == BOT):
+                    self.withdraw_checks(sha)
+                break
 
     def wait_for_checks(self, sha: str, minutes: float, pause: float = 20) -> str:
         end = time.monotonic() + minutes * 60

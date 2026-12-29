@@ -31,7 +31,9 @@ class FakeHub:
         self.writes: list[str] = []
         self.actor = BOT
         self.refuse_merge = 0
+        self.statuses: dict[str, list[dict[str, Any]]] = {}
         self.counted: set[str] = set()  # commits whose required check GitHub's merge rule has seen
+        self.after_success = lambda: None
         self.before_merge = lambda: None
         self.fail: set[str] = set()  # "METHOD path-prefix" answers 500
         hub = self
@@ -86,6 +88,11 @@ class FakeHub:
         self.objects[sha] = value
         return sha
 
+    def check(self, sha: str) -> dict[str, Any]:
+        state = self.checks[sha]
+        return {"head_sha": sha, "status": "in_progress" if state == "running" else "completed",
+                "conclusion": None if state == "running" else state}
+
     def answer(self, method: str, path: str, query: dict[str, str], body: Any) -> tuple[int, Any]:
         def match(want: str, pattern: str) -> re.Match[str] | None:
             return re.fullmatch(pattern, path) if method == want else None
@@ -100,7 +107,8 @@ class FakeHub:
             pull = self.open(body["head"], self.refs[body["head"]], title=body["title"], body=body["body"])
             return 201, pull
         if found := match("GET", r"pulls/(\d+)"):
-            return 200, self.pulls[int(found[1])]
+            pull = self.pulls[int(found[1])]
+            return 200, {**pull, "base": {"sha": self.main, **pull["base"]}}
         if found := match("GET", r"pulls/(\d+)/files"):
             made = self.objects.get(self.pulls[int(found[1])]["head"]["sha"])
             files = self.objects[made["tree"]]["tree"] if made else []
@@ -144,16 +152,31 @@ class FakeHub:
             pull["labels"] = [label for label in pull["labels"] if label["name"] != found[2]]
             return 200, []
         if found := match("GET", r"commits/([0-9a-f]+)/check-runs"):
-            state = self.checks.get(found[1])
-            return 200, {"check_runs": [] if state is None else [{
-                "id": 1, "name": "Required PR checks", "app": {"slug": self.check_app},
-                "status": "in_progress" if state == "running" else "completed", "conclusion": None if state == "running" else state}]}
+            sha = found[1]
+            return 200, {"check_runs": [] if sha not in self.checks else [{
+                **self.check(sha), "id": 1, "name": "Required PR checks", "app": {"slug": self.check_app},
+                "url": f"{self.url}/repos/{REPO}/check-runs/1"}]}
+        if found := match("GET", r"commits/([0-9a-f]+)/statuses"):
+            return 200, self.statuses.get(found[1], [])[100 * (page - 1):100 * page]
         if found := match("POST", r"statuses/([0-9a-f]+)"):
-            if (body["context"], body["state"]) == ("Required PR checks", "success"):
-                self.counted.add(found[1])
+            self.statuses.setdefault(found[1], []).insert(0, {**body, "creator": {"login": self.actor}})
+            if body["context"] == "Required PR checks":
+                if body["state"] == "success":
+                    self.counted.add(found[1])
+                    self.after_success()
+                else:
+                    self.counted.discard(found[1])
             return 201, {}
         if match("GET", "actions/workflows/ci.yml/runs"):
-            return 200, {"workflow_runs": [{}] if query["head_sha"] in self.checks else []}
+            sha = query["head_sha"]
+            return 200, {"workflow_runs": [] if sha not in self.checks else [{
+                **self.check(sha), "id": list(self.checks).index(sha) + 1, "run_attempt": 1}]}
+        if found := match("GET", r"actions/runs/(\d+)/attempts/(\d+)/jobs"):
+            run = int(found[1])
+            if not 1 <= run <= len(self.checks) or found[2] != "1":
+                return 200, {"jobs": []}
+            return 200, {"jobs": [{**self.check(list(self.checks)[run - 1]), "name": "Required PR checks",
+                                   "check_run_url": f"{self.url}/repos/{REPO}/check-runs/1"}]}
         if match("POST", "actions/workflows/ci.yml/dispatches"):
             self.started.append(body["ref"])
             for pull in self.pulls.values():

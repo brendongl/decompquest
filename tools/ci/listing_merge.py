@@ -62,10 +62,12 @@ def git(root: Path, *arguments: str) -> str:
     return done.stdout.decode("utf-8", "surrogateescape")
 
 
-def ready(hub: Hub, main: str) -> dict[str, Any]:
+def ready(hub: Hub, main: str, expected: tuple[int, str] | None = None) -> dict[str, Any]:
     """The pull request as it is right now, or why it must not be merged."""
+    if hub.main() != main:
+        raise Wait("main moved on while the check ran")
     pull = hub.pull_for(BRANCH)
-    if pull is None:
+    if pull is None or pull["state"] != "open":
         raise Wait("there is no open listing pull request")
     labels = {label["name"] for label in pull["labels"]}
     head = pull["head"]
@@ -75,8 +77,10 @@ def ready(hub: Hub, main: str) -> dict[str, Any]:
         raise Refuse("it is a draft or does not go to main")
     if STOP in labels:
         raise Refuse(f"somebody put the label \"{STOP}\" on it")
-    if hub.main() != main:
+    if pull["base"]["sha"] != main:
         raise Wait("main moved on while the check ran")
+    if expected is not None and (pull["number"], head["sha"]) != expected:
+        raise Wait("the pull request changed while its checks ran")
     return pull
 
 
@@ -138,6 +142,7 @@ def run(hub: Hub, root: Path, again: Path, switch: str, minutes: float, pause: f
         if not re.fullmatch(r"[0-9a-f]{40}", head):
             raise Refuse("its commit could not be read")
         verdict = compare(root, main, head, again)
+        hub.clear_stale_success(head)
         hub.start_checks(BRANCH, head)
         if not verdict["safe"]:
             raise Refuse("; ".join(str(problem) for problem in verdict["problems"][:8]))
@@ -148,31 +153,36 @@ def run(hub: Hub, root: Path, again: Path, switch: str, minutes: float, pause: f
             return "off"
         require_passed(hub.wait_for_checks(head, minutes, pause))
         # Everything again, right before the merge: minutes have passed.
-        if ready(hub, main)["head"]["sha"] != head:
-            raise Wait("the pull request changed while its checks ran")
+        ready(hub, main, (number, head))
         rules = ["judge-from-main", "only-job-files", "only-allowed-projects", "checked-code", "required-checks",
                  "stops" if verdict["stops_only"] else "same"]
         # The public record comes first: a merge nobody can read about must not happen.
         comment = hub.say(number, RECORD, record(number, head, main, rules))
+        reporting = False
         try:
             # A newer run for the same commit may have started while we wrote the record.
             require_passed(hub.check_state(head))
+            reporting = True  # Even a lost response can leave a public success.
             hub.count_checks(head)
+            require_passed(hub.check_state(head))
+            ready(hub, main, (number, head))
+            try:
+                done = hub.call("PUT", f"pulls/{number}/merge", {
+                    "merge_method": "squash", "sha": head, "commit_title": f"Update submitted projects (#{number})",
+                    "commit_message": "Merged by the listing job after its fixed checks passed."})
+                merged = bool(done.get("merged"))
+            except HubError as error:
+                merged, done = bool(hub.get(f"pulls/{number}").get("merged")), {"message": str(error)}
+            if not merged:
+                raise Refuse(f"GitHub did not accept the merge ({done.get('message', 'no reason given')})")
         except (Wait, Refuse, HubError) as reason:
-            hub.call("PATCH", f"issues/comments/{comment}", {
-                "body": f"Not merged at commit `{head}` because {reason}.\n\n{RECORD}\n"})
+            try:
+                if reporting:
+                    hub.withdraw_checks(head)
+            finally:
+                hub.call("PATCH", f"issues/comments/{comment}", {
+                    "body": f"Not merged at commit `{head}` because {reason}.\n\n{RECORD}\n"})
             raise
-        try:
-            done = hub.call("PUT", f"pulls/{number}/merge", {
-                "merge_method": "squash", "sha": head, "commit_title": f"Update submitted projects (#{number})",
-                "commit_message": "Merged by the listing job after its fixed checks passed."})
-            merged = bool(done.get("merged"))
-        except HubError as error:
-            merged, done = bool(hub.get(f"pulls/{number}").get("merged")), {"message": str(error)}
-        if not merged:
-            hub.call("PATCH", f"issues/comments/{comment}", {
-                "body": f"Not merged: the rules allowed commit `{head}`, but GitHub did not accept the merge.\n\n{RECORD}\n"})
-            raise Refuse(f"GitHub did not accept the merge ({done.get('message', 'no reason given')})")
         hub.drop_label(number, PERSON)
         return "merged"
     except Wait as reason:

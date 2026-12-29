@@ -23,6 +23,16 @@ def paused(data: dict) -> None:
     data["rules"][1].update(paused=True, pauseReason="Holiday")
 
 
+class WorkflowTest(unittest.TestCase):
+    def test_only_main_can_run_the_privileged_listing_job(self) -> None:
+        workflow = (Path(__file__).resolve().parents[2] / ".github/workflows/submissions.yml").read_text()
+        listing, steps = workflow.split("\n  listing:\n", 1)[1].split("\n    steps:", 1)
+        self.assertIn("    if: github.ref == 'refs/heads/main'", listing.splitlines())
+        self.assertIn('      - run: test "$GITHUB_REF" = refs/heads/main', steps.split("      - uses:", 1)[0].splitlines())
+        self.assertEqual(workflow.count("statuses: write"), 1)
+        self.assertTrue(any(line.startswith("      statuses: write") for line in listing.splitlines()))
+
+
 class Test(unittest.TestCase):
     def setUp(self) -> None:
         self.root = Path(tempfile.mkdtemp())
@@ -167,6 +177,7 @@ class Test(unittest.TestCase):
         self.hub.checks[pull["head"]["sha"]], self.hub.check_app = "success", "someone-else"
         self.refused(pull, "is missing", "waiting")
         self.assertEqual(self.hub.counted, set(), "a check that did not pass must never be reported as passed")
+        self.assertFalse(self.hub.statuses)
 
     def test_the_merge_rule_sees_the_check(self) -> None:
         pull = self.propose(paused)
@@ -197,6 +208,69 @@ class Test(unittest.TestCase):
         self.refused(pull, "is running", "waiting")
         self.assertNotIn(f"POST statuses/{head}", self.hub.writes)
         self.assertNotIn("Merged by the listing job", self.hub.said(1))
+
+    def test_newer_workflow_has_no_required_job_yet(self) -> None:
+        pull = self.propose(paused)
+        answer = self.hub.answer
+
+        def rerun(method, path, query, body):
+            status, data = answer(method, path, query, body)
+            if path == "actions/workflows/ci.yml/runs" and job.RECORD in self.hub.said(1):
+                runs = data["workflow_runs"]
+                runs.append(dict(runs[0], id=2, status="in_progress", conclusion=None))
+            return status, data
+
+        self.hub.answer = rerun
+        self.refused(pull, "is running", "waiting")
+        self.assertFalse(self.hub.statuses)
+        self.assertNotIn("Merged by the listing job", self.hub.said(1))
+
+    def test_required_check_must_belong_to_latest_attempt(self) -> None:
+        pull = self.propose(paused)
+        answer = self.hub.answer
+
+        def rerun(method, path, query, body):
+            status, data = answer(method, path, query, body)
+            if path == "actions/workflows/ci.yml/runs" and data["workflow_runs"]:
+                data["workflow_runs"][0]["run_attempt"] = 2
+            if path == "actions/runs/1/attempts/2/jobs":
+                _, data = answer(method, "actions/runs/1/attempts/1/jobs", query, body)
+                data["jobs"][0]["check_run_url"] = f"{self.hub.url}/repos/{fake_hub.REPO}/check-runs/2"
+            return status, data
+
+        self.hub.answer = rerun
+        self.refused(pull, "is missing", "waiting")
+        self.assertFalse(self.hub.statuses)
+
+    def test_stop_during_status_submission(self) -> None:
+        pull = self.propose(paused)
+        head = pull["head"]["sha"]
+        self.hub.after_success = lambda: pull["labels"].append({"name": job.STOP})
+        self.refused(pull, job.STOP)
+        self.assertNotIn("Merged by the listing job", self.hub.said(1))
+        self.assertNotIn(head, self.hub.counted)
+        self.assertEqual([s["state"] for s in self.hub.statuses[head]], ["error", "success"])
+
+    def test_failed_rerun_during_status_submission(self) -> None:
+        pull = self.propose(paused)
+        head = pull["head"]["sha"]
+        self.hub.after_success = lambda: self.hub.checks.update({head: "failure"})
+        self.refused(pull, "is failed")
+        self.assertNotIn(head, self.hub.counted)
+
+    def test_replacement_pull_with_same_head_cannot_authorize_merge(self) -> None:
+        pull = self.propose(paused)
+        head = pull["head"]["sha"]
+
+        def replace():
+            pull["state"] = "closed"
+            self.hub.open(job.BRANCH, head)
+
+        self.hub.after_success = replace
+        self.assertEqual(self.run_job(), "waiting")
+        self.assertNotIn(head, self.hub.counted)
+        self.assertNotIn('"event":"listed"', self.hub.said(1))
+        self.assertFalse(any(write.startswith("PUT pulls/") for write in self.hub.writes))
 
     def test_main_moved(self) -> None:
         pull = self.propose(paused)
@@ -233,11 +307,30 @@ class Test(unittest.TestCase):
 
     def test_github_refuses_the_merge(self) -> None:
         pull = self.propose(paused)
+        head = pull["head"]["sha"]
         self.hub.refuse_merge = 405
         self.assertEqual(self.run_job(), "refused")
         self.assertFalse(pull["merged"])
         self.assertNotIn("Merged by the listing job", self.hub.said(1))
         self.assertIn("did not accept the merge", self.hub.said(1))
+        self.assertNotIn(head, self.hub.counted)
+        self.assertEqual([s["state"] for s in self.hub.statuses[head]], ["error", "success"])
+
+        self.hub.refuse_merge = 0
+        self.hub.checks[head] = "failure"
+        self.assertEqual(self.run_job(), "refused")
+        self.assertIn("is failed", self.hub.said(1))
+        self.assertEqual(self.hub.writes.count("PUT pulls/1/merge"), 1)
+        self.assertNotIn(head, self.hub.counted)
+
+    def test_running_rerun_invalidates_success_left_by_interrupted_job(self) -> None:
+        pull = self.propose(paused)
+        head = pull["head"]["sha"]
+        Hub(fake_hub.REPO, "t", self.hub.url).count_checks(head)
+        self.assertIn(head, self.hub.counted)
+        self.hub.checks[head] = "running"
+        self.refused(pull, "is running", "waiting")
+        self.assertNotIn(head, self.hub.counted)
 
     def test_nothing_open(self) -> None:
         self.assertEqual(self.run_job(), "waiting")
