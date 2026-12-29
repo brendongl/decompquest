@@ -50,6 +50,11 @@ class Refuse(Exception):
     """Not merged; a person has to look."""
 
 
+def require_passed(state: str) -> None:
+    if state != "passed":
+        raise (Refuse if state == "failed" else Wait)(f"\"{REQUIRED_CHECK}\" is {state}")
+
+
 def git(root: Path, *arguments: str) -> str:
     done = subprocess.run(["git", "-C", str(root), *arguments], capture_output=True, check=False)
     if done.returncode:
@@ -141,9 +146,7 @@ def run(hub: Hub, root: Path, again: Path, switch: str, minutes: float, pause: f
             hub.say(number, STATUS, "The fixed rules allow this change, but automatic merging is switched off "
                                     "(repository variable `AUTO_LISTING`). A person can merge it.")
             return "off"
-        state = hub.wait_for_checks(head, minutes, pause)
-        if state != "passed":
-            raise (Refuse if state == "failed" else Wait)(f"\"{REQUIRED_CHECK}\" is {state}")
+        require_passed(hub.wait_for_checks(head, minutes, pause))
         # Everything again, right before the merge: minutes have passed.
         if ready(hub, main)["head"]["sha"] != head:
             raise Wait("the pull request changed while its checks ran")
@@ -151,7 +154,14 @@ def run(hub: Hub, root: Path, again: Path, switch: str, minutes: float, pause: f
                  "stops" if verdict["stops_only"] else "same"]
         # The public record comes first: a merge nobody can read about must not happen.
         comment = hub.say(number, RECORD, record(number, head, main, rules))
-        hub.count_checks(head)
+        try:
+            # A newer run for the same commit may have started while we wrote the record.
+            require_passed(hub.check_state(head))
+            hub.count_checks(head)
+        except (Wait, Refuse, HubError) as reason:
+            hub.call("PATCH", f"issues/comments/{comment}", {
+                "body": f"Not merged at commit `{head}` because {reason}.\n\n{RECORD}\n"})
+            raise
         try:
             done = hub.call("PUT", f"pulls/{number}/merge", {
                 "merge_method": "squash", "sha": head, "commit_title": f"Update submitted projects (#{number})",

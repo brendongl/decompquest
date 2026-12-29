@@ -174,6 +174,30 @@ class Test(unittest.TestCase):
         self.assertEqual(self.hub.counted, {pull["head"]["sha"]})
         self.assertLess(self.hub.writes.index(f"POST statuses/{pull['head']['sha']}"), self.hub.writes.index("PUT pulls/1/merge"))
 
+    def test_status_submission_fails(self) -> None:
+        pull = self.propose(paused)
+        self.hub.fail = {"POST statuses/"}
+        self.refused(pull, "500 to POST statuses/")
+        self.assertNotIn("Merged by the listing job", self.hub.said(1))
+        self.assertFalse(self.hub.counted)
+
+    def test_newer_check_starts_while_recording(self) -> None:
+        pull = self.propose(paused)
+        head = pull["head"]["sha"]
+        answer = self.hub.answer
+
+        def rerun(method, path, query, body):
+            status, data = answer(method, path, query, body)
+            if path == f"commits/{head}/check-runs" and job.RECORD in self.hub.said(1):
+                runs = data["check_runs"]
+                runs.append(dict(runs[0], id=2, status="in_progress", conclusion=None))
+            return status, data
+
+        self.hub.answer = rerun
+        self.refused(pull, "is running", "waiting")
+        self.assertNotIn(f"POST statuses/{head}", self.hub.writes)
+        self.assertNotIn("Merged by the listing job", self.hub.said(1))
+
     def test_main_moved(self) -> None:
         pull = self.propose(paused)
         self.hub.main = "2" * 40
