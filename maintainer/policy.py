@@ -167,7 +167,8 @@ def classify(files: list[dict[str, object]] | list[str], *, trusted: bool = Fals
 # can influence, so a marker anywhere else in a comment proves nothing.
 RECORD = re.compile(
     r"\A(?:\d confined reviews ran against commit `[0-9a-f]{40}`\. (?:Approved|Accepted with open remarks)\.|"
-    r"Merged by the agent controller at commit `[0-9a-f]{40}`\.)\n"
+    r"Merged by the agent controller at commit `[0-9a-f]{40}`\.|"
+    r"Updated this branch with main at commit `[0-9a-f]{40}`\.)\n"
     r"<!-- decompquest-record (\{[^\n]*\}) -->(?:\n|\Z)"
 )
 REVIEW_ROLES = ("correctness", "security", "tests")  # the order review_pr() runs them in
@@ -210,15 +211,23 @@ def public_reason(text: object, private: tuple[str, ...] = ()) -> str:
 
 
 def record_comment(event: str, number: int, head: str, base: str, *, at: str, engine: str = "",
-                   reviews: list[dict[str, object]] | None = None, private: tuple[str, ...] = ()) -> str:
-    """The public comment for one review round or one finished merge ("merged").
+                   reviews: list[dict[str, object]] | None = None, private: tuple[str, ...] = (),
+                   previous: str = "") -> str:
+    """The public comment for a review round, branch update or finished merge.
 
     A round is "approved" when every reviewer approved, and "accepted" when it goes ahead although one did not.
     """
-    if event not in {"approved", "accepted", "merged"} or not all(re.fullmatch(r"[0-9a-f]{40}", sha) for sha in (head, base)):
+    if event not in {"approved", "accepted", "merged", "conflict_resolved"} or not all(
+            re.fullmatch(r"[0-9a-f]{40}", sha) for sha in (head, base)):
         raise ValueError("a public record needs a known event and two exact commits")
     record: dict[str, object] = {"v": 1, "event": event, "pull": number, "head": head, "base": base, "at": at}
-    if event == "merged":
+    if event == "conflict_resolved":
+        if not re.fullmatch(r"[0-9a-f]{40}", previous):
+            raise ValueError("a branch update needs the previous head")
+        record["previous"] = previous
+        title = f"Updated this branch with main at commit `{head}`."
+        text = f"The controller automatically merged main (`{base}`) into the previous head (`{previous}`)."
+    elif event == "merged":
         title = f"Merged by the agent controller at commit `{head}`."
         text = f"Base commit: `{base}`. The automation made this merge, using the account that posted this comment."
     else:

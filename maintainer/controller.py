@@ -24,18 +24,21 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
+from dataclasses import dataclass
+from io import StringIO
+from itertools import chain
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable, Iterable
 
 if __package__:
     from . import agent, script_reader
-    from .policy import classify, record_comment, record_id
+    from .policy import classify, public_reason, record_comment, record_id
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import agent
     import script_reader
-    from policy import classify, record_comment, record_id
+    from policy import classify, public_reason, record_comment, record_id
 
 
 class ControllerError(RuntimeError):
@@ -48,6 +51,25 @@ class AuthError(ControllerError):
 
 # Things that must never reach a public issue written by an agent.
 PERSONAL = re.compile(r"/home/|/Users/|[\w.+-]+@[\w-]+\.\w+|\b(?:\d{1,3}\.){3}(?!0\b)\d{1,3}\b")
+STOP_LABELS = {"no-auto-merge", "agent:blocked", "agent:failed"}
+MAX_PULL_PAGES = 2  # 30 pulls per page, including those still waiting for CI.
+
+
+@dataclass(frozen=True)
+class Conflict:
+    mode: str
+    width: int
+    originals: tuple[str, str]
+
+
+def public_text(text: object) -> str:
+    return public_reason(text, private=(Path.home().name, os.uname().nodename))
+
+
+def public_risks(reasons: tuple[str, ...]) -> str:
+    # Keep the fixed policy categories readable. Only the path comes from the checkout.
+    return "\n- ".join(category + separator + public_text(path)
+                       for category, separator, path in (reason.partition(": ") for reason in reasons))
 
 
 def utcnow() -> str:
@@ -200,14 +222,15 @@ class Controller:
         comments.append(marker)
         self.save()
 
-    def record(self, event: str, number: int, head: str, base: str, reviews: list[dict[str, Any]] | None = None) -> None:
+    def record(self, event: str, number: int, head: str, base: str, reviews: list[dict[str, Any]] | None = None,
+               *, previous: str = "") -> None:
         """Say in public what just happened. Queued first, so a comment that fails is tried again next run."""
         if self.dry_run:
             self.log("dry_run_public_record", number=number, record=event, sha=head)
             return
         try:
             body = record_comment(event, number, head, base, at=utcnow(), engine=agent.ENGINE["name"], reviews=reviews,
-                                  private=(Path.home().name, os.uname().nodename))
+                                  previous=previous, private=(Path.home().name, os.uname().nodename))
         except ValueError as error:
             self.log("public_record_refused", number=number, record=event, sha=head, reason=str(error))
             return
@@ -292,7 +315,7 @@ class Controller:
     @staticmethod
     def restore_git_metadata(checkout: Path, source: Path) -> None:
         git_dir = checkout / ".git"
-        if git_dir.exists() or not source.is_dir():
+        if checkout.is_symlink() or git_dir.is_symlink() or git_dir.exists() or not source.is_dir():
             raise ControllerError("worker attempted to create repository metadata")
         shutil.move(str(source), str(git_dir))
 
@@ -304,23 +327,191 @@ class Controller:
     def safe_branch(branch: str) -> bool:
         return bool(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,199}", branch)) and ".." not in branch
 
-    def repair_agent_pull(self, pull: dict[str, Any], sha: str, reviews: list[dict[str, Any]]) -> bool:
+    @staticmethod
+    def git_records(checkout: Path, *args: str, paths: list[str] | None = None) -> list[str]:
+        """Preserve literal filenames, including tabs and newlines, without Git quoting or text conversion."""
+        command = ["git", "--literal-pathspecs", *args, "-z"]
+        if paths is not None:
+            command.extend(["--", *paths])
+        result = subprocess.run(command, cwd=checkout, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        if result.returncode:
+            raise ControllerError(f"git {args[0]} failed: {os.fsdecode(result.stderr[-600:])}")
+        return [os.fsdecode(record) for record in result.stdout.split(b"\0") if record]
+
+    def worker_changes(self, checkout: Path, *, include_ignored: bool = False) -> list[dict[str, str]]:
+        modified = self.git_records(checkout, "diff", "--name-only", "--no-renames")
+        exclusions = [] if include_ignored else ["--exclude-standard"]
+        untracked = self.git_records(checkout, "ls-files", "--others", *exclusions)
+        return [
+            {"filename": name, "status": "symlink" if self.has_symlink(checkout, name) else "modified"}
+            for name in sorted(set(modified + untracked))
+        ]
+
+    @staticmethod
+    def has_symlink(checkout: Path, name: str) -> bool:
+        # Walk from the root, stopping before even inspecting a child of a symlink.
+        path = checkout
+        for part in Path(name).parts:
+            path = path / part
+            if path.is_symlink():
+                return True
+        return False
+
+    def merge_main(self, checkout: Path) -> dict[str, Conflict] | None:
+        """Return conflict metadata (width zero if unsupported), or None if no merge is pending."""
+        completed = subprocess.run(["git", "merge", "--no-commit", "--no-ff", "origin/main"], cwd=checkout,
+                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        stages: dict[str, dict[str, tuple[str, str]]] = {}
+        for record in self.git_records(checkout, "ls-files", "--unmerged"):
+            info, name = record.split("\t", 1)
+            mode, blob, stage = info.split()
+            stages.setdefault(name, {})[stage] = mode, blob
+        if completed.returncode and (completed.returncode != 1 or not stages):
+            raise ControllerError(f"merging main failed: {os.fsdecode((completed.stderr or completed.stdout)[-600:])}")
+        if not (checkout / ".git/MERGE_HEAD").is_file():
+            return None
+        conflicts = {}
+        for name, entries in stages.items():
+            conflicts[name] = Conflict("", 0, ("", ""))
+            # Both sides must have the same regular file mode. Never implicitly resolve a deletion,
+            # mode change or binary conflict by staging whatever Git left on disk.
+            modes = {mode for mode, _ in entries.values()}
+            if not {"2", "3"} <= entries.keys() or modes not in ({"100644"}, {"100755"}):
+                continue
+            path = checkout / name
+            if self.has_symlink(checkout, name) or not path.is_file():
+                continue
+            # Learn the actual marker width before the worker can change the file or its attributes.
+            data = path.read_bytes()
+            if b"\0" not in data:
+                opening = {len(m) for m in re.findall(rb"^(<+) ", data, re.M)}
+                middle = {len(m) for m in re.findall(rb"^(=+)\r?$", data, re.M)}
+                closing = {len(m) for m in re.findall(rb"^(>+) ", data, re.M)}
+                widths = opening & middle & closing
+                if len(widths) == 1:
+                    mode, ours = entries["2"]
+                    conflicts[name] = Conflict(mode, widths.pop(), (ours, entries["3"][1]))
+        return conflicts
+
+    @staticmethod
+    def has_conflict_markers(checkout: Path, name: str, conflict: Conflict) -> bool:
+        # A separator occupies the entire line. A longer Setext heading is ordinary text.
+        widths = {conflict.width, 7}
+        separators = {"=" * width for width in widths}
+        labelled = {c * width for c in "<>|" for width in widths}
+
+        def marker(line: str) -> bool:
+            return line in separators or bool(line and line.split(None, 1)[0] in labelled)
+
+        def contexts(lines: Iterable[str]) -> set | None:
+            # Match both position and neighbours so repeated text cannot disguise a moved separator.
+            found = set()
+            before = line = None
+            for number, after in enumerate(chain(lines, [None])):
+                if line is not None:
+                    if "\0" in line:
+                        return None
+                    if marker(line.strip()):
+                        found.add((number, before, line, after))
+                before, line = line, after
+            return found
+
+        with (checkout / name).open(encoding="utf-8", errors="surrogateescape") as proposed:
+            remaining = contexts(proposed)
+        if remaining is None:
+            return True
+        if not remaining:
+            return False
+        for blob in conflict.originals:
+            original = subprocess.check_output(["git", "cat-file", "blob", blob], cwd=checkout)
+            allowed = contexts(StringIO(original.decode("utf-8", "surrogateescape"), newline=None))
+            if allowed is None or not remaining <= allowed:
+                return True
+        return False
+
+    def conflict_current(self, number: int, branch: str, sha: str, trusted: bool, main: str) -> bool:
+        self.auth_preflight()
+        latest = self.gh_json(["pr", "view", str(number), "--json",
+                               "state,isDraft,labels,author,isCrossRepository,headRefName,headRefOid,baseRefName,baseRefOid"])
+        if (latest.get("state") != "OPEN" or latest.get("isDraft") is not False
+                or latest.get("isCrossRepository") is not False or latest.get("headRefName") != branch
+                or latest.get("headRefOid") != sha or latest.get("baseRefName") != "main" or latest.get("baseRefOid") != main
+                or {label["name"] for label in latest["labels"]} & (STOP_LABELS | {"human-review-required"})
+                or not (self.owns_pull(latest) if trusted else self.is_agent_pull(latest))):
+            self.log("pr_conflict_changed", number=number, sha=sha)
+            return False
+        return True
+
+    def push_conflict(self, checkout: Path, number: int, branch: str, sha: str, trusted: bool, names: list[str]) -> bool:
+        if self.dry_run:
+            self.log("dry_run_pr_repair", number=number, sha=sha, files=names)
+            return False
+        self.run(["git", "commit", "-m", f"Merge main into #{number}"], cwd=checkout)
+        new, previous, main = self.run(["git", "show", "-s", "--format=%H %P", "HEAD"], cwd=checkout).split()
+        if previous != sha:
+            self.log("pr_conflict_changed", number=number, sha=sha)
+            return False
+        if not self.conflict_current(number, branch, sha, trusted, main):
+            return False
+        ref = f"refs/heads/{branch}"
+        try:
+            self.run(["git", "push", f"--force-with-lease={ref}:{sha}", "origin", f"HEAD:{ref}"], cwd=checkout)
+        except ControllerError:
+            remote = self.run(["git", "ls-remote", "--refs", "origin", ref], cwd=checkout)
+            actual = [oid for oid, name in (line.split() for line in remote.splitlines()) if name == ref]
+            if actual == [sha]:
+                raise
+            if actual != [new]:
+                self.log("pr_repair_stale", number=number, expected=sha, actual=actual)
+                return False
+        self.log("pr_conflict_resolved", number=number, old_sha=sha, main_sha=main, new_sha=new, files=names)
+        self.record("conflict_resolved", number, new, main, previous=sha)
+        return True
+
+    def revision_exhausted(self, number: int, sha: str, *, can_label: Callable[[], bool] | None = None) -> bool:
+        maximum = min(3, int(self.config.get("max_attempts_per_item", 3)))
+        if int(self.state.setdefault("attempts", {}).get(f"pr:{number}:{sha}", 0)) < maximum:
+            return False
+        if can_label is not None and not can_label():
+            return True
+        self.labels(number, "human-review-required", "agent:failed")
+        self.comment_once(number, f"review-cap-{sha}", f"The attempt cap ({maximum}) was reached for this revision.")
+        return True
+
+    def repair_agent_pull(self, pull: dict[str, Any], sha: str, reviews: list[dict[str, Any]],
+                          *, conflicted: bool = False) -> bool:
+        """Let a worker answer review findings, or with ``conflicted`` bring the branch up to date with main."""
         number = int(pull["number"])
         branch = str(pull.get("headRefName", ""))
         trusted = self.owns_pull(pull)
         if not (trusted or self.is_agent_pull(pull)) or not self.safe_branch(branch):
             return False
-        repairs = self.state.setdefault("repairs", {})
+        main = str(pull.get("baseRefOid", ""))
+
+        def can_label() -> bool:
+            return not conflicted or self.conflict_current(number, branch, sha, trusted, main)
+
+        if conflicted:
+            if pull.get("baseRefName") != "main" or branch == "main" or pull.get("isCrossRepository") is not False:
+                return False
+            if self.revision_exhausted(number, sha, can_label=can_label):
+                return True
+        # Conflicts come from other merges, not from this change, so they do not use up its repairs.
+        repairs = self.state.setdefault("conflict_repairs" if conflicted else "repairs", {})
         if int(repairs.get(str(number), 0)) >= int(self.config.get("max_repairs_per_pull", 4)):
+            if not can_label():
+                return True
             self.labels(number, "agent:failed")
             self.comment_once(number, "repair-cap", "Automatic repairs did not converge; this needs a decision.")
             return True
         if not self.agent_slots_available(1):
-            self.state.setdefault("pending_repairs", {})[str(number)] = {"sha": sha, "reviews": reviews}
-            self.save()
+            if not conflicted:
+                self.state.setdefault("pending_repairs", {})[str(number)] = {"sha": sha, "reviews": reviews}
+                self.save()
             self.log("pr_repair_waiting_budget", number=number, sha=sha)
             return False
-        with tempfile.TemporaryDirectory(prefix=f"sparecycles-repair-{number}-") as temporary:
+        revision = self.count_attempt(self.state["attempts"], f"pr:{number}:{sha}") if conflicted else nullcontext()
+        with revision, tempfile.TemporaryDirectory(prefix=f"sparecycles-repair-{number}-") as temporary:
             root = Path(temporary)
             checkout = root / "repo"
             metadata = root / "git-metadata"
@@ -330,6 +521,35 @@ class Controller:
             if actual != sha:
                 self.log("pr_repair_stale", number=number, expected=sha, actual=actual)
                 return True
+            self.run(["git", "config", "user.name", "spare-cycles-maintainer"], cwd=checkout)
+            self.run(["git", "config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com"], cwd=checkout)
+            try:
+                conflicts = self.merge_main(checkout) if conflicted else {}
+            except ControllerError as error:
+                self.log("pr_conflict_merge_failed", number=number, sha=sha, error=str(error))
+                return True
+            if conflicts is None:
+                self.log("pr_conflict_already_current", number=number, sha=sha)
+                return True
+            if conflicted and not conflicts:
+                # GitHub's answer was out of date, or git manages by itself: no worker needed.
+                self.push_conflict(checkout, number, branch, sha, trusted, [])
+                return True
+            if conflicted:
+                main = (checkout / ".git/MERGE_HEAD").read_text().strip()
+                if any(not conflict.width for conflict in conflicts.values()) or not classify(list(conflicts)).autonomous:
+                    if not can_label():
+                        return True
+                    self.labels(number, "human-review-required", "agent:blocked")
+                    self.comment_once(number, f"conflict-type-{sha}",
+                                      "This merge includes a protected file or an unsupported conflict. "
+                                      "Nothing was pushed. Please resolve the merge manually.")
+                    self.log("pr_conflict_unsupported", number=number, sha=sha, files=list(conflicts))
+                    return True
+                reviews = [{"verdict": "request_changes", "summary": (
+                    "This branch was merged with main and these files have conflict markers: " + ", ".join(conflicts)
+                    + ". Resolve every marker so that both main's behaviour and this pull request's intent survive. "
+                    "Change nothing else.")}]
             self.detach_git_metadata(checkout, metadata)
             self.auth_preflight()
             self.agent_slot()
@@ -341,41 +561,60 @@ class Controller:
                 "reviews": reviews,
             }, indent=2)
             # Stays pending until it is pushed or refused, so a timeout or empty quota does not strand the PR.
-            self.state.setdefault("pending_repairs", {})[str(number)] = {"sha": sha, "reviews": reviews}
+            # A conflict needs no such note: GitHub keeps reporting it.
+            if not conflicted:
+                self.state.setdefault("pending_repairs", {})[str(number)] = {"sha": sha, "reviews": reviews}
             try:
                 with self.count_attempt(repairs, str(number)):
-                    result = agent.revise(checkout, context, trusted=trusted)
+                    result = agent.revise(checkout, context, trusted=trusted and not conflicted)
             finally:
                 self.restore_git_metadata(checkout, metadata)
-            modified = self.run(["git", "diff", "--name-only", "--no-renames"], cwd=checkout).splitlines()
-            untracked = self.run(["git", "ls-files", "--others", "--exclude-standard"], cwd=checkout).splitlines()
-            names = sorted(set(modified + untracked))
-            file_metadata = [
-                {"filename": name, "status": "symlink" if (checkout / name).is_symlink() else "modified", "changes": 0}
-                for name in names
-            ]
-            decision = classify(file_metadata, trusted=trusted)
-            if result.get("result") != "changed" or not names or not decision.autonomous:
+            file_metadata = self.worker_changes(checkout, include_ignored=conflicted)
+            names = [entry["filename"] for entry in file_metadata]
+            decision = classify(file_metadata, trusted=trusted and not conflicted)
+            outside = conflicted and set(names) != set(conflicts)
+            if result.get("result") != "changed" or not names or not decision.autonomous or outside:
+                if not can_label():
+                    return True
                 self.state.setdefault("pending_repairs", {}).pop(str(number), None)
                 self.save()
                 self.labels(number, "human-review-required", "agent:blocked")
                 reasons = "; ".join(decision.reasons) if decision.reasons else str(result.get("summary", "blocked"))
-                self.comment_once(number, f"repair-blocked-{sha}", "The confined repair could not safely resolve this revision: " + reasons)
-                self.log("pr_repair_blocked", number=number, sha=sha, files=names, reasons=decision.reasons)
+                if outside:
+                    reasons = "The worker changed files outside the merge conflicts. Please resolve this merge manually."
+                self.comment_once(number, f"repair-blocked-{sha}",
+                                  "The confined repair could not safely resolve this revision. " + public_text(reasons))
+                self.log("pr_repair_blocked", number=number, sha=sha, files=names, reasons=decision.reasons, outside=outside)
+                return True
+            unresolved = [name for name, conflict in conflicts.items()
+                          if not (checkout / name).is_file() or self.has_conflict_markers(checkout, name, conflict)]
+            if unresolved:
+                self.log("pr_conflict_unresolved", number=number, sha=sha, files=unresolved)
                 return True
             if self.dry_run:
                 self.log("dry_run_pr_repair", number=number, sha=sha, files=names)
                 return True
-            self.run(["git", "config", "user.name", "spare-cycles-maintainer"], cwd=checkout)
-            self.run(["git", "config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com"], cwd=checkout)
-            self.run(["git", "add", "--", *names], cwd=checkout)
-            self.run(["git", "commit", "-m", f"Address review findings for #{number}"], cwd=checkout)
-            self.auth_preflight()
-            self.run(["git", "push", "origin", f"HEAD:{branch}"], cwd=checkout)
+            self.run(["git", "--literal-pathspecs", "add", "--", *names], cwd=checkout)
+            if conflicted:
+                staged = {}
+                for record in self.git_records(checkout, "ls-files", "--stage", paths=names):
+                    info, name = record.split("\t", 1)
+                    mode, _, stage = info.split()
+                    if stage == "0":
+                        staged[name] = mode
+                if staged != {name: conflict.mode for name, conflict in conflicts.items()}:
+                    self.log("pr_conflict_mode_changed", number=number, sha=sha, files=names)
+                    return True
+                if not self.push_conflict(checkout, number, branch, sha, trusted, names):
+                    return True
+            else:
+                self.run(["git", "commit", "-m", f"Address review findings for #{number}"], cwd=checkout)
+                self.auth_preflight()
+                self.run(["git", "push", "origin", f"HEAD:{branch}"], cwd=checkout)
+                self.log("pr_repair_pushed", number=number, old_sha=sha, files=names)
             self.state.setdefault("pending_repairs", {}).pop(str(number), None)
             self.save()
             self.remove_labels(number, "agent:changes-requested")
-            self.log("pr_repair_pushed", number=number, old_sha=sha, files=names)
             return True
 
     def triage_issue(self, issue: dict[str, Any]) -> bool:
@@ -412,13 +651,16 @@ class Controller:
         number = int(pull["number"])
         sha = str(pull["headRefOid"])
         pull_labels = {label["name"] for label in pull.get("labels", [])}
-        if pull.get("isDraft") or pull_labels.intersection({"no-auto-merge", "agent:blocked", "agent:failed"}):
+        if pull.get("isDraft") or pull_labels.intersection(STOP_LABELS):
             return False
         trusted = self.owns_pull(pull)
+        escalated = self.state.setdefault("escalated_revisions", {})
+        revision = {"sha": sha, "base": pull.get("baseRefName"), "trusted": trusted}
         if "human-review-required" in pull_labels:
-            if not trusted:
+            if not trusted or escalated.get(str(number)) == revision:
                 return False
             self.remove_labels(number, "human-review-required")
+        escalated.pop(str(number), None)
         pending_repair = self.state.setdefault("pending_repairs", {}).get(str(number))
         if pending_repair and pending_repair.get("sha") == sha and (trusted or self.is_agent_pull(pull)):
             return self.repair_agent_pull(pull, sha, list(pending_repair.get("reviews", [])))
@@ -429,9 +671,20 @@ class Controller:
         decision = classify(self.add_tree_modes(sha, files), trusted=trusted)
         if not decision.autonomous:
             self.labels(number, "human-review-required")
-            self.comment_once(number, f"risk-{sha}", "Autonomous merge is disabled for this exact revision:\n\n- " + "\n- ".join(decision.reasons))
+            self.comment_once(number, f"risk-{sha}", "Autonomous merge is disabled for this exact revision:\n\n- "
+                              + public_risks(decision.reasons))
+            escalated[str(number)] = revision
+            self.save()
             self.log("pr_high_risk", number=number, sha=sha, reasons=decision.reasons)
             return True
+        # GitHub does not run checks on a branch that conflicts with main, so this comes before waiting for them.
+        if trusted or self.is_agent_pull(pull):
+            status = self.gh_json(["pr", "view", str(number), "--json", "mergeStateStatus,baseRefName,baseRefOid"])
+            if status.get("mergeStateStatus") == "DIRTY":
+                if status.get("baseRefName") != "main":
+                    return False
+                return self.repair_agent_pull({**pull, "baseRefName": "main", "baseRefOid": status["baseRefOid"]},
+                                              sha, [], conflicted=True)
         if not self.required_check_passed(sha):
             failure = self.check_failure(sha) if trusted else ""
             if failure and self.state.setdefault("repaired_ci", {}).get(str(number)) != sha:
@@ -450,7 +703,8 @@ class Controller:
         if merge_state == "BEHIND" and (trusted or self.is_agent_pull(pull)):
             if not self.dry_run:
                 self.auth_preflight()
-                self.run(["gh", "pr", "update-branch", str(number), "--repo", self.repo, "--rebase"])
+                # A merge, not a rebase: replaying the commits would run into conflicts that were already resolved.
+                self.run(["gh", "pr", "update-branch", str(number), "--repo", self.repo])
             self.log("agent_pr_branch_updated", number=number, old_sha=sha)
             return True
         if merge_state != "CLEAN":
@@ -461,12 +715,7 @@ class Controller:
             self.log("pr_waiting_agent_budget", number=number, sha=sha, required=required_reviews)
             return False
 
-        attempt_key = f"pr:{number}:{sha}"
-        attempts = self.state.setdefault("attempts", {})
-        maximum = int(self.config.get("max_attempts_per_item", 3))
-        if int(attempts.get(attempt_key, 0)) >= maximum:
-            self.labels(number, "human-review-required", "agent:failed")
-            self.comment_once(number, f"review-cap-{sha}", f"The confined review attempt cap ({maximum}) was reached for this revision.")
+        if self.revision_exhausted(number, sha):
             return True
         context = json.dumps({
             **{key: pull.get(key) for key in ("number", "title", "body", "author", "url")},
@@ -475,7 +724,7 @@ class Controller:
             "changed_files": files,
         }, indent=2)
         reviews: list[dict[str, Any]] = []
-        with self.count_attempt(attempts, attempt_key), tempfile.TemporaryDirectory(prefix=f"sparecycles-pr-{number}-") as temporary:
+        with self.count_attempt(self.state["attempts"], f"pr:{number}:{sha}"), tempfile.TemporaryDirectory(prefix=f"sparecycles-pr-{number}-") as temporary:
             checkout = Path(temporary) / "repo"
             self.checkout_sha(sha, checkout)
             self.remove_git_metadata(checkout, keep_repository=False)
@@ -502,15 +751,18 @@ class Controller:
         blocking = [review for review in reviews if review.get("verdict") != "approve"]
         if trusted:
             # The owner's work is not held up by remarks every reviewer rates low. A rejection that names
-            # nothing still blocks.
+            # nothing still blocks. Fresh reviewers always find another medium remark, so without an end the rounds
+            # never converge: after some repairs only high findings block. The rest goes into the public record.
+            repaired = int(self.state.get("repairs", {}).get(str(number), 0))
+            minor = {"low"} if repaired < int(self.config.get("repairs_before_only_high_blocks", 2)) else {"low", "medium"}
             blocking = [review for review in blocking
                         if not review.get("findings")
-                        or any(finding.get("severity") != "low" for finding in review["findings"])]
+                        or any(finding.get("severity") not in minor for finding in review["findings"])]
         if blocking:
             self.state.setdefault("rejected_revisions", {})[str(number)] = sha
             self.save()
             self.labels(number, "agent:changes-requested")
-            summary = "\n\n".join(f"Reviewer {index + 1}: {review.get('summary', '')}" for index, review in enumerate(reviews))
+            summary = "\n\n".join(f"Reviewer {index + 1}: {public_text(review.get('summary'))}" for index, review in enumerate(reviews))
             self.comment_once(number, f"review-{sha}", f"{len(reviews)} confined reviews ran against commit `" + sha + "`. Changes are required.\n\n" + summary)
             self.log("pr_review_rejected", number=number, sha=sha, reviews=reviews)
             if trusted or self.is_agent_pull(pull):
@@ -556,28 +808,25 @@ class Controller:
                 result = agent.build(checkout, context, trusted=trusted)
             finally:
                 self.restore_git_metadata(checkout, metadata_dir)
-            modified = self.run(["git", "diff", "--name-only", "--no-renames"], cwd=checkout).splitlines()
-            untracked = self.run(["git", "ls-files", "--others", "--exclude-standard"], cwd=checkout).splitlines()
-            names = sorted(set(modified + untracked))
-            metadata = [
-                {"filename": name, "status": "symlink" if (checkout / name).is_symlink() else "modified", "changes": 0}
-                for name in names
-            ]
+            metadata = self.worker_changes(checkout)
+            names = [entry["filename"] for entry in metadata]
             decision = classify(metadata, trusted=trusted)
             if result.get("result") != "changed" or not names:
                 self.labels(number, "human-review-required", "agent:blocked")
-                self.comment_once(number, f"blocked-{attempts[key]}", "The confined builder could not make a safe change: " + str(result.get("summary", "blocked")))
+                self.comment_once(number, f"blocked-{attempts[key]}", "The confined builder could not make a safe change: "
+                                  + public_text(result.get("summary", "blocked")))
                 return True
             if not decision.autonomous:
                 self.labels(number, "human-review-required", "agent:blocked")
-                self.comment_once(number, f"builder-risk-{attempts[key]}", "The proposed edit crossed the autonomous boundary:\n\n- " + "\n- ".join(decision.reasons))
+                self.comment_once(number, f"builder-risk-{attempts[key]}", "The proposed edit crossed the autonomous boundary:\n\n- "
+                                  + public_risks(decision.reasons))
                 return True
             if self.dry_run:
                 self.log("dry_run_issue_build", number=number, files=names, result=result)
                 return True
             self.run(["git", "config", "user.name", "spare-cycles-maintainer"], cwd=checkout)
             self.run(["git", "config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com"], cwd=checkout)
-            self.run(["git", "add", "--", *names], cwd=checkout)
+            self.run(["git", "--literal-pathspecs", "add", "--", *names], cwd=checkout)
             self.run(["git", "commit", "-m", f"Resolve issue #{number}"], cwd=checkout)
             self.auth_preflight()
             self.run(["git", "push", "--force-with-lease", "origin", branch], cwd=checkout)
@@ -630,23 +879,75 @@ class Controller:
         self.log("scout_filed", title=title)
         return True
 
+    def pull_page(self, cursor: str | None) -> tuple[list[dict[str, Any]], str | None]:
+        # A cursor keeps our place even when a merge removes an earlier pull from the open queue.
+        query = """
+        query($owner: String!, $name: String!, $after: String) {
+          repository(owner: $owner, name: $name) {
+            pullRequests(states: OPEN, first: 30, after: $after, orderBy: {field: CREATED_AT, direction: ASC}) {
+              pageInfo { hasNextPage endCursor }
+              nodes {
+                number createdAt title body url headRefOid baseRefOid headRefName baseRefName isDraft isCrossRepository
+                author { __typename login }
+                labels(first: 100) { nodes { name } pageInfo { hasNextPage } }
+              }
+            }
+          }
+        }"""
+        owner, name = self.repo.split("/")
+        args = ["gh", "api", "graphql", "-f", f"query={query}", "-f", f"owner={owner}", "-f", f"name={name}"]
+        if cursor:
+            args.extend(["-f", f"after={cursor}"])
+        page = json.loads(self.run(args))["data"]["repository"]["pullRequests"]
+        pulls = page["nodes"]
+        for pull in pulls:
+            # Match gh pr list's distinct app identities even when an app shares the owner's login.
+            author = pull.get("author") or {}
+            if author.get("__typename") == "Bot":
+                author["login"] = "app/" + author["login"].removesuffix("[bot]")
+            labels = pull["labels"]
+            # Never act on a partial set of stop labels.
+            pull["labels"] = labels["nodes"] if not labels["pageInfo"]["hasNextPage"] else [{"name": "no-auto-merge"}]
+        info = page["pageInfo"]
+        if info["hasNextPage"] and (not info["endCursor"] or info["endCursor"] == cursor):
+            raise ControllerError("open pull request cursor did not advance")
+        return pulls, info["endCursor"] if info["hasNextPage"] else None
+
     def once(self) -> None:
         self.auth_preflight()
         self.reset_daily_cap()
         self.post_records()
         handled = 0
         maximum = int(self.config.get("max_items_per_run", 2))
-        pulls = self.gh_json(["pr", "list", "--state", "open", "--limit", "30", "--json",
-                              "number,title,body,url,headRefOid,baseRefOid,headRefName,isDraft,labels,author,isCrossRepository"])
-        # Two kinds have a job of their own on GitHub: the hourly list, and questions only the owner answers.
-        asked = [pull for pull in pulls if script_reader.is_request(pull)]
-        pulls = [pull for pull in pulls if pull not in asked and str(pull.get("headRefName", "")) != "automation/submitted-projects"]
-        script_reader.handle(self, asked)
-        for pull in pulls:
-            if handled >= maximum:
-                break
-            if self.review_pr(pull):
-                handled += 1
+        if maximum <= 0:
+            self.log("run_complete", handled=0, agent_jobs=self.state.get("agent_jobs", 0))
+            return
+        asked = []
+        has_pulls = False
+        start = cursor = self.state.get("pull_cursor")
+        complete = False
+        try:
+            for _ in range(MAX_PULL_PAGES):
+                pulls, next_cursor = self.pull_page(cursor)
+                for pull in sorted(pulls, key=lambda pull: (pull.get("createdAt", ""), int(pull["number"]))):
+                    if script_reader.is_request(pull):
+                        asked.append(pull)
+                    elif pull.get("headRefName") != "automation/submitted-projects":
+                        has_pulls = True
+                        if handled < maximum and self.review_pr(pull):
+                            handled += 1
+                if handled >= maximum:
+                    # The work budget may have run out midway through this page. Revisit it first.
+                    break
+                cursor = next_cursor
+                if cursor is None:
+                    break
+            self.state["pull_cursor"] = cursor
+            self.save()
+            complete = start is None and next_cursor is None
+        finally:
+            # Also when a review fails or the AI account runs out: these requests have a limit of their own.
+            script_reader.handle(self, asked, complete=complete)
         if handled < maximum:
             issues = self.gh_json(["issue", "list", "--state", "open", "--limit", "20",
                                    "--json", "number,title,body,url,labels,author"])
@@ -664,7 +965,7 @@ class Controller:
                         handled += 1
                     elif "agent:ready" not in labels and self.triage_issue(issue):
                         handled += 1
-        if not handled and not pulls and self.full_auto() and self.config.get("scout"):
+        if complete and not handled and not has_pulls and self.full_auto() and self.config.get("scout"):
             handled += self.scout(issues)
         self.save()
         self.log("run_complete", handled=handled, agent_jobs=self.state.get("agent_jobs", 0))

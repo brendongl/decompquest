@@ -110,6 +110,7 @@ class RecordTests(unittest.TestCase):
                 self.assertIn("public_record_failed", controller.log_path.read_text())
                 self.github.fail_comment = None
                 later = self.controller()
+                later.pull_page = mock.Mock(return_value=([], None))
                 later.gh_json = mock.Mock(return_value=[])
                 later.once()
                 self.assertEqual(self.github.events(), ["approved", "merged"])
@@ -131,6 +132,20 @@ class RecordTests(unittest.TestCase):
         with self.assertRaises(ControllerError):
             self.review(self.controller())
         self.assertEqual(self.github.events(), ["approved"])
+
+    def test_conflict_record_retries_without_duplicating_the_update(self) -> None:
+        self.github.lose_answer = True
+        previous = "c" * 40
+        self.controller().record("conflict_resolved", 5, HEAD, BASE, previous=previous)
+        self.github.lose_answer = False
+        later = self.controller()
+        later.post_records()
+        self.assertEqual(later.state["public_records"], {})
+        self.assertEqual(self.github.calls, ["comment"])
+        self.assertEqual(self.github.events(), ["conflict_resolved"])
+        self.assertIn(previous, self.github.comments[0]["body"])
+        with self.assertRaises(ValueError):
+            record_comment("conflict_resolved", 5, HEAD, BASE, at=AT, previous="@someone")
 
     def test_a_strangers_copy_does_not_replace_ours(self) -> None:
         self.github.comments.append({"user": {"login": "stranger"}, "body": record_comment("merged", 5, HEAD, BASE, at=AT)})
