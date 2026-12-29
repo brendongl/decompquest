@@ -48,6 +48,8 @@ type Project struct {
 	Gate         string  `json:"gate"`    // optional project gate command
 	Rules        string  `json:"rules"`   // contribution rules file
 	Finished     bool    `json:"finished"`
+	Pin          string  `json:"pin,omitempty"`    // build this exact commit: its build scripts were checked
+	Review       string  `json:"review,omitempty"` // why a submitted project is not workable yet
 }
 
 //go:embed projects.json
@@ -71,6 +73,9 @@ func loadProjects() {
 	for _, p := range ps {
 		if safeID.MatchString(p.ID) && safeRepo.MatchString(p.Repo) && !strings.Contains(p.Report+p.DolPath+p.OrigDir, "..") &&
 			!filepath.IsAbs(p.Report) && !filepath.IsAbs(p.DolPath) && !filepath.IsAbs(p.OrigDir) {
+			if p.Pin != "" && !fullCommit.MatchString(p.Pin) || p.Review != "" {
+				p.Supported = false // never fall back to code nobody checked
+			}
 			if !safeColor.MatchString(p.Color) {
 				p.Color = "#2980b9"
 			}
@@ -116,7 +121,47 @@ func projectAvailable(p Project) bool {
 			return false
 		}
 	}
-	return p.Supported && !p.Finished && p.ProgressPct < 99.995
+	return p.Supported && !noPin(p) && !p.Finished && p.ProgressPct < 99.995
+}
+
+// availableProjects are the ones this computer can work on right now.
+func availableProjects() (out []Project) {
+	for _, p := range allProjects() {
+		if projectAvailable(p) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// laterReason says in plain words why a project is not in the main list.
+// It is empty for projects that work on this computer.
+func laterReason(p Project) string {
+	if projectAvailable(p) {
+		return ""
+	}
+	if p.Finished || p.ProgressPct >= 99.995 {
+		return "Already fully rebuilt"
+	}
+	if strings.HasPrefix(p.Review, "Being checked") || p.Supported && noPin(p) {
+		return "Being checked before anybody's computer runs them"
+	}
+	if p.Review != "" && isDiscConsole(p) {
+		return strings.TrimSuffix(tail(p.Review, 160), ".")
+	}
+	if p.AIPolicy != "welcomes" && p.AIPolicy != "assisted" {
+		return "The team has not said whether AI help is welcome"
+	}
+	if r, ok := recipes.Lookup(p.Repo); ok || isDD(p) {
+		if ok && !r.PolicyVerified {
+			return "The team has not said whether AI help is welcome"
+		}
+		return "Only works on Linux computers for now"
+	}
+	if isDiscConsole(p) {
+		return "Built in a way DecompQuest cannot follow yet"
+	}
+	return p.Console + " games DecompQuest cannot build yet"
 }
 
 func fetchURL(u string) ([]byte, error) {
@@ -192,10 +237,10 @@ func ensureDTK(ctx context.Context) (string, error) {
 	if runtime.GOOS == "windows" {
 		want += ".exe"
 	}
-	name, url, err := githubAssetContext(ctx, "encounter/decomp-toolkit", func(n string) bool { return n == want })
-	if err != nil {
-		return "", err
+	if runtime.GOOS == "windows" && arch == "aarch64" {
+		want = "dtk-windows-arm64.exe"
 	}
+	name, url, _ := latestAsset("encounter/decomp-toolkit", want)
 	dst := filepath.Join(toolsDir(), "bin", exe("dtk"))
 	if err := downloadContext(ctx, url, dst); err != nil {
 		return "", fmt.Errorf("%s: %v", name, err)
@@ -234,11 +279,15 @@ func pickTargets(r *Report, src string, skip map[string]bool, n int) []FnInfo {
 		}
 		c = append(c, f)
 	}
-	sort.Slice(c, func(i, j int) bool {
-		si := (100 - c[i].Match) * float64(c[i].Size)
-		sj := (100 - c[j].Match) * float64(c[j].Size)
-		return si < sj
-	})
+	// A function at 99.9% or more usually has one difference left that people already failed to remove, such
+	// as the order of the compiler's constants. Those wait until easier ones are done.
+	effort := func(f FnInfo) float64 {
+		if f.Match >= 99.9 {
+			return 30 * float64(f.Size)
+		}
+		return (100 - f.Match) * float64(f.Size)
+	}
+	sort.SliceStable(c, func(i, j int) bool { return effort(c[i]) < effort(c[j]) })
 	if len(c) > n {
 		c = c[:n]
 	}
@@ -252,7 +301,7 @@ func githubAPI(method, path string, body []byte, token string) ([]byte, error) {
 	if body != nil {
 		rd = strings.NewReader(string(body))
 	}
-	req, _ := http.NewRequest(method, "https://api.github.com/"+path, rd)
+	req, _ := http.NewRequest(method, githubAPIBase+"/"+path, rd)
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("User-Agent", "SpareCycles")
 	if token != "" {

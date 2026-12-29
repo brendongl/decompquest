@@ -4,19 +4,21 @@ package main
 //
 //   base/      the project's code exactly as downloaded (pristine, never touched by the AI)
 //   accepted/  files from pieces that passed verification (overlay on base) + .deleted.json
-//   game/      the user's game files, extracted (copied into src/ and verify/)
-//   src/       the AI's working copy. Reset to base+accepted before every attempt.
+//   game/      the user's game files, extracted (copied into verify/ only)
+//   src/       the AI's working copy, without game files. Reset to base+accepted before every attempt.
 //   verify/    OUR copy. Only the app writes here; every piece is judged by a build in this folder.
-//   sc/        the check script the AI runs (outside src/, so the AI can't change it)
+//   sc/        the check script for decompdecomp projects (outside src/, so the AI can't change it)
 //
 // The AI can only influence verify/ through allowed source files that we copy over ourselves.
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -41,20 +43,30 @@ func fetchProject(ctx context.Context, p Project) (string, error) {
 	if r, ok := recipes.Lookup(p.Repo); ok && r.ID == "n64-gex" {
 		return fetchRecipeSource(ctx, p, r)
 	}
+	if noPin(p) {
+		return "", uncheckedError(p)
+	}
 	key := "proj:" + p.ID
 	setInstall(key, "Looking up the latest code", nil, false)
 	ref := p.Branch
+	if needsPin(p) { // the newest code whose build scripts were checked; the branch may already hold others
+		ref = p.Pin
+	}
 	if r, ok := recipes.Lookup(p.Repo); ok {
 		ref = r.Commit
-	}
-	b, err := githubAPI("GET", "repos/"+p.Repo+"/commits/"+ref, nil, "")
-	if err != nil {
-		return "", err
 	}
 	var c struct {
 		SHA string `json:"sha"`
 	}
-	_ = json.Unmarshal(b, &c)
+	if fullCommit.MatchString(ref) {
+		c.SHA = ref // already exact
+	} else {
+		b, err := githubAPI("GET", "repos/"+p.Repo+"/commits/"+ref, nil, "")
+		if err != nil {
+			return "", err
+		}
+		_ = json.Unmarshal(b, &c)
+	}
 	if c.SHA == "" {
 		return "", fmt.Errorf("could not find branch %s", p.Branch)
 	}
@@ -63,7 +75,7 @@ func fetchProject(ctx context.Context, p Project) (string, error) {
 	}
 	tgz := filepath.Join(projDir(p.ID), "code.tar.gz")
 	setInstall(key, "Downloading the project", nil, false)
-	if err := download("https://codeload.github.com/"+p.Repo+"/tar.gz/"+c.SHA, tgz); err != nil {
+	if err := downloadReporting(ctx, "https://codeload.github.com/"+p.Repo+"/tar.gz/"+c.SHA, tgz, downloadProgress(key, "Downloading the project")); err != nil {
 		return "", err
 	}
 	tmp := filepath.Join(projDir(p.ID), "unpack")
@@ -75,19 +87,26 @@ func fetchProject(ctx context.Context, p Project) (string, error) {
 	if len(ents) != 1 {
 		return "", fmt.Errorf("unexpected download layout")
 	}
-	_ = os.RemoveAll(baseDir(p.ID))
-	if err := os.Rename(filepath.Join(tmp, ents[0].Name()), baseDir(p.ID)); err != nil {
+	if err := removeTree(baseDir(p.ID)); err != nil {
+		return "", err
+	}
+	if err := renameRetry(filepath.Join(tmp, ents[0].Name()), baseDir(p.ID)); err != nil {
 		return "", err
 	}
 	_ = os.RemoveAll(tmp)
 	_ = os.Remove(tgz)
 	m := map[string]string{"__commit": c.SHA}
+	if needsPin(p) {
+		m[pinKey] = c.SHA
+	}
 	walkTracked(baseDir(p.ID), func(rel, abs string) { m[rel] = fileSHA1(abs) })
 	mb, _ := json.Marshal(m)
 	_ = os.WriteFile(manifestPath(p.ID), mb, 0o644)
 	setInstall(key, "Downloaded", nil, true)
 	return c.SHA, nil
 }
+
+var fullCommit = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
 func manifestCommit(id string) string {
 	b, _ := os.ReadFile(manifestPath(id))
@@ -159,6 +178,9 @@ func syncTree(id, dst string, want map[string]string) error {
 			return err
 		}
 	}
+	if dst == srcDir(id) { // the AI's folder never holds game files or build output
+		return clearAIFolder(dst, want)
+	}
 	// game files (orig/...) are local only; copy if missing or different size
 	return filepath.Walk(gameDir(id), func(p string, info os.FileInfo, err error) error {
 		if err != nil || info.IsDir() {
@@ -183,33 +205,8 @@ func sameFile(a, b string) bool {
 	return fileSHA1(a) == fileSHA1(b)
 }
 
-// resetSrc puts the AI's copy back to base+accepted and removes anything that could change how the
-// project's own Python build scripts behave (stray .py files, __pycache__, our old helper files).
-func resetSrc(id string) error {
-	src := srcDir(id)
-	want := desired(id)
-	if err := syncTree(id, src, want); err != nil {
-		return err
-	}
-	_ = filepath.Walk(src, func(p string, info os.FileInfo, err error) error {
-		if err != nil {
-			return nil
-		}
-		rel, _ := filepath.Rel(src, p)
-		rel = filepath.ToSlash(rel)
-		if info.IsDir() {
-			if info.Name() == "__pycache__" || rel == ".sparecycles" {
-				_ = os.RemoveAll(p)
-				return filepath.SkipDir
-			}
-			if rel == "build" || rel == "orig" || rel == ".git" {
-				return filepath.SkipDir
-			}
-		}
-		return nil
-	})
-	return nil
-}
+// resetSrc puts the AI's copy back to base+accepted and removes everything else from it.
+func resetSrc(id string) error { return syncTree(id, srcDir(id), desired(id)) }
 
 // ---------- the user's game file ----------
 
@@ -412,8 +409,36 @@ func gameReady(p Project) bool {
 
 // ---------- build + report (in a given folder) ----------
 
+// chooseVersion names the game version for projects that can build several. Without it they build
+// their own default, which may be another region or a prototype the player does not have.
+func chooseVersion(p Project, dir string, steps [][]string) [][]string {
+	if _, ours := recipes.Lookup(p.Repo); ours || p.OrigDir == "" {
+		return steps
+	}
+	version := path.Base(filepath.ToSlash(p.OrigDir))
+	b, err := os.ReadFile(filepath.Join(dir, "configure.py"))
+	if err != nil || !strings.Contains(string(b), `"--version"`) || !fileExists(filepath.Join(dir, "config", version, "config.yml")) {
+		return steps
+	}
+	out := make([][]string, len(steps))
+	for i, s := range steps {
+		if len(s) > 0 && s[len(s)-1] == "configure.py" {
+			s = append(append([]string(nil), s...), "--version", version)
+		}
+		out[i] = s
+	}
+	return out
+}
+
 func buildIn(ctx context.Context, p Project, dir string, full bool, log func(string)) error {
-	defer withState(func() { live.BuildStage = ""; live.BuildEstimate = 0; live.BuildStarted = time.Time{} })
+	defer withState(func() {
+		l := liveOf(p.ID)
+		l.BuildStage, l.BuildEstimate, l.BuildStarted = "", 0, time.Time{}
+		headline()
+	})
+	if !codeChecked(p) {
+		return uncheckedError(p)
+	}
 	steps, err := adapterSteps(p, full)
 	if err != nil {
 		return err
@@ -429,15 +454,16 @@ func buildIn(ctx context.Context, p Project, dir string, full bool, log func(str
 			}
 		}
 	}
+	steps = chooseVersion(p, dir, steps)
 	for _, s := range steps {
 		key := p.ID + "|" + manifestCommit(p.ID) + "|" + fmt.Sprint(full) + "|" + filepath.Base(s[0]) + "|" + strings.Join(s[1:], "\x1f")
 		started := time.Now()
 		withState(func() {
-			live.BuildStage = filepath.Base(s[0])
-			live.BuildStarted = started
-			live.BuildEstimate = st.BuildSeconds[key]
+			l := liveOf(p.ID)
+			l.BuildStage, l.BuildStarted, l.BuildEstimate = filepath.Base(s[0]), started, st.BuildSeconds[key]
+			headline()
 		})
-		cmd := limitedCmd(ctx, dir, adapterEnv(p), s[0], s[1:]...)
+		cmd := limitedCmd(ctx, dir, append(adapterEnv(p), certEnv()...), s[0], s[1:]...)
 		out, err := runCaptured(cmd)
 		if log != nil {
 			log(tail(out, 1500))
@@ -540,11 +566,14 @@ func readReportIn(p Project, dir string) (*Report, error) {
 // ---------- one round of work ----------
 
 func workOnce(ctx context.Context, p Project) error {
-	setLive("setup", "Getting build tools ready")
-	if err := ensureBuildTools(); err != nil {
-		return err
+	setLiveFor(p.ID, "setup", "Getting build tools ready")
+	toolsMu.Lock()
+	err := ensureBuildTools()
+	if err == nil {
+		err = ensureAdapterTools(ctx, p)
 	}
-	if err := ensureAdapterTools(ctx, p); err != nil {
+	toolsMu.Unlock()
+	if err != nil {
 		return err
 	}
 	recipe, adapted := recipes.Lookup(p.Repo)
@@ -553,7 +582,7 @@ func workOnce(ctx context.Context, p Project) error {
 		needsFetch = manifestCommit(p.ID) != recipe.Commit
 	}
 	if needsFetch {
-		setLive("setup", "Downloading "+p.Game)
+		setLiveFor(p.ID, "setup", "Downloading "+p.Game)
 		if _, err := fetchProject(ctx, p); err != nil {
 			return err
 		}
@@ -584,8 +613,11 @@ func workOnce(ctx context.Context, p Project) error {
 	if err := syncTree(p.ID, verifyDir(p.ID), desired(p.ID)); err != nil {
 		return err
 	}
-	setLive("setup", "Preparing a clean build of "+p.Game+" for the next attempt")
-	if err := buildIn(ctx, p, verifyDir(p.ID), adapted, liveLog); err != nil {
+	setLiveFor(p.ID, "setup", "Preparing a clean build of "+p.Game+" for the next attempt")
+	stopWatching := watchFirstBuild("proj:"+p.ID, verifyDir(p.ID))
+	err = buildIn(ctx, p, verifyDir(p.ID), adapted, liveLogFor(p.ID))
+	stopWatching()
+	if err != nil {
 		return err
 	}
 	base, err := readReportIn(p, verifyDir(p.ID))
@@ -593,7 +625,6 @@ func workOnce(ctx context.Context, p Project) error {
 		return fmt.Errorf("no progress report after build: %v", err)
 	}
 	withState(func() { st.ProjectPct[p.ID] = base.MatchedCodePct; st.ProjectCode[p.ID] = float64(base.TotalCode) })
-	snapshotTools(p)
 
 	stMu.Lock()
 	skip := map[string]bool{}
@@ -603,10 +634,10 @@ func workOnce(ctx context.Context, p Project) error {
 		}
 	}
 	stMu.Unlock()
-	claimed := claimedSources(p)
+	claimed, moved := claimedSources(p), changedSincePin(p)
 	var target *FnInfo
-	for _, t := range pickTargets(base, verifyDir(p.ID), skip, 40) {
-		if claimed[filepath.Base(t.Source)] {
+	for _, t := range pickTargets(base, verifyDir(p.ID), skip, 4000) {
+		if claimed[filepath.Base(t.Source)] || claimed[t.Source] || moved[t.Source] || offLimits(p, t.Source) {
 			continue
 		}
 		t := t
@@ -614,11 +645,19 @@ func workOnce(ctx context.Context, p Project) error {
 		break
 	}
 	if target == nil {
-		setLive("waiting", "No open pieces right now for "+p.Game)
+		setLiveFor(p.ID, "waiting", "No open pieces right now for "+p.Game)
 		select {
 		case <-ctx.Done():
 		case <-time.After(10 * time.Minute):
 		}
+		return nil
+	}
+	setLiveFor(p.ID, "waiting", "Waiting for a free AI worker")
+	if !takeSeat(ctx) {
+		return nil
+	}
+	defer freeSeat()
+	if canWork() != "" { // a limit was reached while waiting
 		return nil
 	}
 	return attempt(ctx, p, base, *target)
@@ -650,8 +689,9 @@ func attempt(ctx context.Context, p Project, base *Report, t FnInfo) error {
 		if !reused {
 			st.Pieces = append(st.Pieces, piece)
 		}
-		live.PieceID = piece.ID
-		live.Log = nil
+		l := liveOf(p.ID)
+		l.PieceID, l.Log = piece.ID, nil
+		headline()
 	})
 	if err := resetSrc(p.ID); err != nil {
 		return err
@@ -669,7 +709,7 @@ func attempt(ctx context.Context, p Project, base *Report, t FnInfo) error {
 		resume = fmt.Sprintf("\nThe working copy includes a saved draft independently checked at %.4f%%, versus the original %.4f%%. Improve this draft. It is NOT an accepted match; all normal checks still apply.\n", d.Match, t.Match)
 		withState(func() { piece.BestMatch = d.Match })
 	}
-	check := writeCheckScript(p, t)
+	listing := writeTargetListing(p, t)
 	c := getConfig()
 	stMu.Lock()
 	used := st.WeeklyPct
@@ -679,8 +719,8 @@ func attempt(ctx context.Context, p Project, base *Report, t FnInfo) error {
 	stMu.Unlock()
 	model, why := chooseModel(c, t.Size, piece.Attempts, used)
 	withState(func() { piece.Model, piece.ModelReason = model, why })
-	setLive("working", "AI is working on: "+piece.Title)
-	res := runAI(ctx, src, buildPrompt(p, t, check)+resume, check, model, c.Provider, func(ln string) { liveLog(summarizeEvent(ln)) })
+	setLiveFor(p.ID, "working", "AI is working on: "+piece.Title)
+	res := runConfined(ctx, p, base, t, buildPrompt(p, t, listing)+resume, model, c.Provider, func(ln string) { liveLogFor(p.ID)(summarizeEvent(ln)) })
 	noteUsage(c, piece, res)
 	if title, emoji := readTitle(src); title != "" {
 		withState(func() { piece.Title, piece.Emoji = title, emoji })
@@ -694,8 +734,13 @@ func attempt(ctx context.Context, p Project, base *Report, t FnInfo) error {
 		finishPiece(piece, "tricky", t.Match, note)
 		return nil
 	}
-	setLive("verifying", "Double-checking the AI's work with a clean rebuild")
+	setLiveFor(p.ID, "verifying", "Double-checking the AI's work with a clean rebuild")
+	if res.Blocked {
+		skipBlocked(piece, key)
+		return nil
+	}
 	if res.Err != nil {
+		logf("AI session failed: %v: %s", res.Err, tail(res.Text, 200))
 		withState(func() { st.Tried[key]--; piece.Attempts = st.Tried[key] })
 		finishPiece(piece, "tricky", t.Match, "The AI session failed before verification. Check your sign-in and selected model. No work from this attempt was accepted.")
 		stopShift("The AI session failed. Paused to protect your usage. Check sign-in and model access in Settings, then press Start.")
@@ -729,6 +774,9 @@ func attempt(ctx context.Context, p Project, base *Report, t FnInfo) error {
 			}
 		}
 		empty := note == "The AI didn't change anything"
+		if empty && checksOf(piece.ID) > 0 { // it did the work and found nothing to improve: not a broken sign-in
+			empty, note = false, "The AI checked it, found no change that helps and handed it back"
+		}
 		pause := recordEmptySession(empty)
 		if pause {
 			note += ". Three sessions in a row returned no code changes. The shift is paused to protect your usage; check the AI sign-in/model and try Start again. This does not prove the functions are unsolvable."
@@ -845,6 +893,9 @@ func verifyCandidate(ctx context.Context, p Project, base *Report, t FnInfo) (bo
 		if err := copyFile(abs, dst); err != nil {
 			return false, t.Match, err.Error(), nil, nil
 		}
+		if err := keepLineEndings(want[rel], dst); err != nil {
+			return false, t.Match, err.Error(), nil, nil
+		}
 		cand[rel] = dst
 		files[rel] = dst
 	}
@@ -860,7 +911,7 @@ func verifyCandidate(ctx context.Context, p Project, base *Report, t FnInfo) (bo
 	if err := syncTree(p.ID, vd, cand); err != nil {
 		return false, t.Match, err.Error(), nil, nil
 	}
-	if err := buildIn(ctx, p, vd, false, liveLog); err != nil {
+	if err := buildIn(ctx, p, vd, false, liveLogFor(p.ID)); err != nil {
 		return false, t.Match, "The project no longer builds", nil, nil
 	}
 	after, err := readReportIn(p, vd)
@@ -902,7 +953,7 @@ func verifyCandidate(ctx context.Context, p Project, base *Report, t FnInfo) (bo
 				}
 			}
 		}
-		if err := buildIn(ctx, p, vd, true, liveLog); err != nil {
+		if err := buildIn(ctx, p, vd, true, liveLogFor(p.ID)); err != nil {
 			return false, f.Match, "The whole game did not pass its exact-byte check: " + tail(err.Error(), 600), nil, nil
 		}
 		withState(func() { st.ProjectPct[p.ID] = after.MatchedCodePct })
@@ -912,7 +963,7 @@ func verifyCandidate(ctx context.Context, p Project, base *Report, t FnInfo) (bo
 	// (which links and checks the game's checksum) still passes.
 	if unitComplete(after, t.Unit) {
 		if cfgFile, ok := tryFlipMatching(p, vd, t.Source); ok {
-			if err := buildIn(ctx, p, vd, true, liveLog); err == nil {
+			if err := buildIn(ctx, p, vd, true, liveLogFor(p.ID)); err == nil {
 				files["configure.py"] = cfgFile
 			} else {
 				_ = copyFile(cand["configure.py"], filepath.Join(vd, "configure.py"))
@@ -1030,120 +1081,40 @@ func writeFileAtomic(path string, b []byte) error {
 	return renameOver(tmp, path)
 }
 
-// renameOver replaces dst (Windows can't rename over an open/locked file; retry briefly).
+// renameOver replaces dst. Windows refuses while anything has dst open, and when dst is read-only.
 func renameOver(tmp, dst string) error {
-	var err error
-	for i := 0; i < 10; i++ {
-		if err = os.Rename(tmp, dst); err == nil {
-			return nil
+	if runtime.GOOS == "windows" {
+		if info, err := os.Stat(dst); err == nil && info.Mode().Perm()&0o200 == 0 {
+			_ = os.Chmod(dst, 0o666)
 		}
-		if runtime.GOOS != "windows" {
-			return err
-		}
-		_ = os.Remove(dst)
-		time.Sleep(100 * time.Millisecond)
 	}
-	return err
+	return renameRetry(tmp, dst)
 }
 
-// ---------- the check script the AI runs ----------
-
-// snapshotTools records hashes of the build tools in OUR verify/ build, so the check script can throw
-// away any tool the AI tampered with in its own copy.
-func snapshotTools(p Project) {
-	tools := map[string]string{}
-	td := filepath.Join(verifyDir(p.ID), "build", "tools")
-	ents, _ := os.ReadDir(td)
-	for _, e := range ents {
-		if !e.IsDir() {
-			tools[e.Name()] = fileSHA1(filepath.Join(td, e.Name()))
-		}
+// keepLineEndings turns Windows line endings an editor added back into the project's own, so a small fix
+// does not show up as a change to every line.
+func keepLineEndings(original, edited string) error {
+	b, err := os.ReadFile(edited)
+	if err != nil || !bytes.Contains(b, []byte("\r\n")) {
+		return err
 	}
-	b, _ := json.Marshal(tools)
-	_ = os.MkdirAll(scDir(p.ID), 0o755)
-	_ = os.WriteFile(filepath.Join(scDir(p.ID), "tools.json"), b, 0o644)
+	if old, err := os.ReadFile(original); err == nil && bytes.Contains(old, []byte("\r\n")) {
+		return nil
+	}
+	return os.WriteFile(edited, bytes.ReplaceAll(b, []byte("\r\n"), []byte("\n")), 0o644)
 }
 
-func writeCheckScript(p Project, t FnInfo) string {
-	_ = os.MkdirAll(scDir(p.ID), 0o755)
-	protected := map[string]string{}
-	for rel, from := range desired(p.ID) {
-		if !adapterSourceAllowed(p, rel) {
-			protected[rel] = from
-		}
-	}
-	pb, _ := json.Marshal(protected)
-	_ = os.WriteFile(filepath.Join(scDir(p.ID), "protected.json"), pb, 0o644)
-	steps, stepErr := adapterSteps(p, false)
-	if stepErr != nil {
-		steps = [][]string{{venvBin("python"), "-c", "raise SystemExit('No reviewed build adapter')"}}
-	}
-	stepsJSON, _ := json.Marshal(steps)
-	_, adapted := recipes.Lookup(p.Repo)
-	adaptedNumber := 0
-	if adapted {
-		adaptedNumber = 1
-	}
-	script := fmt.Sprintf(`# DecompQuest check: puts protected files back, rebuilds, prints how well one function matches.
-import hashlib, json, os, re, shutil, subprocess, sys
-SC = %q
-UNIT, FN, REPORT, JOBS = %q, %q, %q, %q
-BUILD_STEPS = json.loads(%q)
-ADAPTED, SOURCE, PYTHON_BIN = %d, %q, %q
-def sha(p):
-    h = hashlib.sha1()
-    with open(p, "rb") as f:
-        for b in iter(lambda: f.read(1 << 20), b""): h.update(b)
-    return h.hexdigest()
-prot = json.load(open(os.path.join(SC, "protected.json")))
-fixed = 0
-for rel, src in prot.items():
-    if not os.path.exists(rel) or sha(rel) != sha(src):
-        os.makedirs(os.path.dirname(rel) or ".", exist_ok=True); shutil.copyfile(src, rel); fixed += 1
-    if ADAPTED: shutil.copymode(src, rel)
-for root, dirs, files in os.walk("."):
-    rr = os.path.relpath(root, ".").replace(os.sep, "/")
-    if rr.split("/")[0] in ("build", "orig", ".git") or (ADAPTED and rr == "tools/mwccgap"): dirs[:] = []; continue
-    for d in list(dirs):
-        if d == "__pycache__": shutil.rmtree(os.path.join(root, d), True); dirs.remove(d)
-    for f in files:
-        rel = os.path.normpath(os.path.join(rr, f)).replace(os.sep, "/")
-        if f.endswith((".py", ".pyc")) and rel not in prot: os.remove(os.path.join(root, f))
-tools = json.load(open(os.path.join(SC, "tools.json")))
-for name, h in tools.items():
-    p = os.path.join("build", "tools", name)
-    if os.path.exists(p) and sha(p) != h: os.remove(p)
-if fixed: print("note: put back %%d file(s) you are not allowed to change" %% fixed)
-env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", RAYON_NUM_THREADS=JOBS)
-env["PATH"] = PYTHON_BIN + os.pathsep + env.get("PATH", "")
-for args in BUILD_STEPS:
-    if subprocess.call(args, env=env) != 0: sys.exit("build failed")
-d = json.load(open(REPORT))
-for u in d["units"]:
-    if u["name"] == UNIT:
-        for f in u.get("functions", []):
-            if f["name"] == FN:
-                score = f.get("fuzzy_match_percent", 0)
-                if ADAPTED:
-                    text = open(SOURCE).read().replace("\\\n", "").replace("\\\r\n", "")
-                    text = re.sub(r"/\*.*?\*/|//[^\n]*", " ", text, flags=re.S)
-                    if re.search(r'\bINCLUDE_(?:ASM|RODATA)\s*\(\s*"[^"]*"\s*,\s*' + re.escape(FN) + r'\s*\)', text): score = 0
-                print("MATCH %%.3f%%%% for %%s" %% (score, FN)); sys.exit(0)
-print("function not found in report")
-`, scDir(p.ID), t.Unit, t.Name, p.Report, fmt.Sprint(currentLimits().Cores), string(stepsJSON), adaptedNumber, t.Source, filepath.Dir(adapterPython(p)))
-	path := filepath.Join(scDir(p.ID), "check.py")
-	_ = os.WriteFile(path, []byte(script), 0o644)
-	_ = os.MkdirAll(filepath.Join(srcDir(p.ID), ".sparecycles"), 0o755)
-	_ = os.Remove(filepath.Join(srcDir(p.ID), ".sparecycles", "title.txt"))
-	return path
-}
+// ---------- what the AI is asked ----------
 
-func buildPrompt(p Project, t FnInfo, check string) string {
+func buildPrompt(p Project, t FnInfo, listing bool) string {
 	editRules := "Only edit C/C++ source/header files (and config/*/symbols.txt or splits.txt if truly needed).\n  Do not edit configure.py; the app marks a file as Matching by itself when every function matches."
-	assemblyLocation := "under build/ (look for the unit's .s file)"
+	assembly := "The original assembly of this function, with the data it uses, is in " + confineTarget + ". Read it first."
+	if !listing {
+		assembly = "The original assembly of this function is not available. Work from the source and the check."
+	}
 	if _, adapted := recipes.Lookup(p.Repo); adapted {
 		editRules = "Only edit the C/C++ source files under src/. Do not edit headers, preprocessor rules, assembly, configuration or tools.\n  Replace this function's INCLUDE_ASM placeholder with real C/C++ if present; do not add assembly placeholders or change matching flags.\n  A 100% function report is provisional: the app must independently rebuild and byte-check the whole game before accepting it."
-		assemblyLocation = "under asm/ (look for the function name); original assembly is reference-only"
+		assembly += " It is reference-only."
 	}
 	return fmt.Sprintf(`You are helping the %s decompilation project (%s, %s) through DecompQuest.
 Goal: make ONE function compile to exactly the original bytes.
@@ -1154,8 +1125,12 @@ Report unit: %s
 Current match: %.2f%%%%
 
 First read the project's own rules: %s, and CLAUDE.md / AGENTS.md if present. Follow them.
-Check your work any time with exactly this command:  python "%s"   (prints MATCH nn%%%%)
-The original assembly for this file is %s if you need it.
+You have six tools and no command line: list_files, read_file, search, edit_file, write_file and check.
+Paths are relative to the project folder. Game files and build output are not in it.
+edit_file and write_file do work here, and they are the only way to change a file. If you were told that your
+own filesystem or sandbox is read-only, that does not apply to these tools: make your changes with them.
+Check your work any time with the check tool. It compiles your files and prints MATCH nn%%%% or the compiler's errors.
+%s
 
 Rules (the app re-checks all of these in its own clean copy and throws the work away if any is broken):
 - %s
@@ -1166,7 +1141,7 @@ Rules (the app re-checks all of these in its own clean copy and throws the work 
 Finally write ONE line to .sparecycles/title.txt: an emoji, a space, then a short plain-English
 description of what this function does in the game for a non-programmer (max 9 words),
 e.g. "🛒 Rebuilding the shop menu: prices & buying".
-`, p.Game, p.Console, p.Version, t.Pretty, t.Name, t.Source, t.Unit, t.Match, p.Rules, check, assemblyLocation, editRules)
+`, p.Game, p.Console, p.Version, t.Pretty, t.Name, t.Source, t.Unit, t.Match, p.Rules, assembly, editRules)
 }
 
 // ---------- small helpers ----------

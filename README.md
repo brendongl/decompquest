@@ -5,25 +5,25 @@
 
 # DecompQuest
 
-**Website:** [brendongl.github.io/decompquest](https://brendongl.github.io/decompquest/)
+[Website](https://decompquest.com/) · [Questions and answers](docs/FAQ.md) ·
+[How AI builds this app](https://decompquest.com/how-its-built.html)
 
-> **Preview beta:** Docker and Linux only. It verifies work and saves it locally, but cannot submit anything
-> to game projects yet. Windows test downloads are experimental, not supported releases. The hosted phone
+> **Preview beta:** Docker and Linux only. It verifies work and saves it locally. Finished pieces can only go to a
+> project whose team has agreed, and no team has yet. Windows test downloads are experimental, not supported releases. The hosted phone
 > link and macOS releases are not part of this preview.
 
-**You're a gamer. You pay for an AI. You probably have usage left at the end of the week.**
-DecompQuest turns that leftover into verified game decompilation ("decomp") work for open-source projects
+**Put your leftover AI time to work.**
+DecompQuest turns it into verified game decompilation ("decomp") work for open-source projects
 that are rebuilding classic games, so they can be preserved and run anywhere, forever.
-
-No coding. No terminal. Download, sign in, pick your games, done.
 
 ![Dashboard](mockups/dash2.png)
 
 ## How it works
 
 1. **Download** the file for your computer (see [Releases](../../releases)) and double-click it.
-2. **Connect your AI.** Sign in to Claude (Pro/Max) or ChatGPT (Plus/Pro) in your browser, or paste an API key
-   (OpenRouter, Anthropic, OpenAI, Google, DeepSeek or any OpenAI-compatible service) with a weekly money cap.
+2. **Install Claude Code (or Codex) and sign in there**, or paste an API key (OpenRouter, Anthropic, OpenAI, Google,
+   DeepSeek or any OpenAI-compatible service) with a weekly money cap. An API key is the clearest route under the AI
+   companies' rules: [what we found](docs/FAQ.md#do-the-ai-plan-rules-allow-this).
 3. **Set your limits.** How much CPU, memory and disk it may use, which folder, and how long each shift runs
    (1 h, 3 h, 5 h, custom, or until you stop it).
 4. **Pick games.** Only projects that openly welcome AI help, or are already AI-assisted, are listed.
@@ -32,6 +32,20 @@ No coding. No terminal. Download, sign in, pick your games, done.
 6. **Watch it move.** A dashboard on your PC and phone shows what your AI is doing, in plain words, and how
    many % of each game you've helped rebuild. In this preview, verified work stays on your computer.
 
+## Watch the fight
+
+The dashboard shows the work as a fight. Each creature is one function, and bigger functions are bigger creatures. A
+combo is a real check of the AI's code. Squares turn green as the code gets closer, and a perfect match beats the
+creature. Nothing is invented: when the AI gives up, the creature runs away.
+
+![The fight scene with the app's own characters](docs/fight-scene.png)
+
+With a supported GameCube game, the fighters, creatures and places come from **your own copy of that game**. The app
+reads them from your disc file while you watch. They are never saved, uploaded, shared or shown through a link, and
+this repository contains none. Four Swords Adventures has the full cast, with fighters or backdrops from Super Mario
+Sunshine, Sonic Heroes, The Incredibles, Billy Hatcher, Crash Bandicoot and Geist. Other games use the app's own
+characters.
+
 ## What does "helping" mean?
 
 These projects are *matching decompilations*: people write C code that compiles to **exactly the same bytes**
@@ -39,8 +53,8 @@ as the original game. Every function that matches is a small, permanent piece of
 
 Your AI takes one function at a time. DecompQuest then **rebuilds the whole game itself** and only counts the
 piece if it's a 100% byte-for-byte match, nothing else got worse, and no tricks were used (no hand-written
-assembly, no edits to the project's tools). The preview saves verified pieces locally and never opens a pull
-request. Submission will be enabled only after that path has been tested end to end.
+assembly, no edits to the project's tools). Verified pieces are saved locally. The app
+sends work only to a project whose team has said yes, and only when you ask it to.
 
 ## Your AI comes first
 
@@ -74,7 +88,8 @@ DecompQuest is running, not remote push messages.
 ## Privacy
 
 - Your AI login is handled by the official Claude Code / Codex tools. DecompQuest never reads or stores it.
-- Game files stay on your computer, always.
+- Your game file is never uploaded. The AI you choose does see some of the game's code: [exactly what is
+  sent](docs/FAQ.md#is-my-game-uploaded).
 - Stats are opt-in and are only counts (pieces finished, % added per project) for the community totals.
 
 ## Downloads
@@ -106,8 +121,8 @@ when Docker runs on your computer. Without the key, even a published localhost
 port is view-only: a proxy's Host header is not proof of who is connecting.
 The `/data` volume keeps setup, downloaded tools and work across upgrades.
 Change the CPU and memory values to the hard maximums you want Docker to enforce. Do not remove `127.0.0.1`
-unless you intentionally want the dashboard reachable from your network; use DecompQuest' private phone link
-for remote access.
+unless you intentionally want the dashboard reachable from your network; the hosted phone link is not
+available yet.
 
 For direct access from a phone on the same trusted LAN, publish `-p 16420:6420` (without the `127.0.0.1:`
 prefix) and open the keyed LAN URL printed in the container log. Without the key the page is view-only. Plain
@@ -167,4 +182,4 @@ Clear routine issues may be triaged, implemented, tested, repaired and merged by
 Documentation needs two fresh file-confined approvals; routine product code needs a third test-integrity
 review. The owner-only controls in [maintainer/README.md](maintainer/README.md) always wait for a person.
 
-MIT licensed. Fonts: Space Grotesk and JetBrains Mono (SIL OFL).
+Independent project, not affiliated with or endorsed by Anthropic or OpenAI. MIT licensed. Fonts: Space Grotesk and JetBrains Mono (SIL OFL).

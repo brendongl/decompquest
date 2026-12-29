@@ -11,16 +11,10 @@ async def main():
         if what in ('wizard', 'all'):
             pg = await b.new_page(device_scale_factor=2, viewport={"width": 820, "height": 900})
             await pg.goto(base); await pg.wait_for_timeout(1500)
-            names = ['w1-welcome', 'w2-ai', 'w3-computer', 'w4-games', 'w5-files', 'w6-handin']
-            for i, n in enumerate(names):
+            for i, n in enumerate(['first', 'find', 'list', 'none', 'later', 'ai', 'limits']):
+                await pg.evaluate("name => { W.trail = []; return go(name); }", n)
                 await pg.wait_for_timeout(1200)
-                await pg.screenshot(path=f"{out}/{n}.png", full_page=True)
-                if i == 3:  # games: select first supported then continue via savegames
-                    await pg.evaluate("document.querySelector('[data-act=savegames]') && document.querySelector('[data-act=savegames]').removeAttribute('disabled')")
-                    await pg.click('[data-act=savegames]')
-                else:
-                    await pg.evaluate("document.querySelector('.foot .btn:last-child').removeAttribute('disabled')")
-                    await pg.click('.foot .btn:last-child')
+                await pg.screenshot(path=f"{out}/w{i + 1}-{n}.png", full_page=True)
             await pg.close()
         if what in ('dash', 'all'):
             for n, vp in (('dash-desktop', {"width": 1440, "height": 1000}), ('dash-phone', {"width": 390, "height": 844})):
