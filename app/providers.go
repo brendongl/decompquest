@@ -417,6 +417,10 @@ func addCost(v any, r *RunResult) {
 
 // ---------------- shared ----------------
 
+// maxSession stops an AI session that hangs, for example on a dead connection. Otherwise its worker would wait for ever.
+// It is generous, because a session may wait for several full builds.
+var maxSession = 2 * time.Hour
+
 // streamJSON runs cmd, feeds each stdout JSON line to handle, and records errors.
 func streamJSON(cmd *exec.Cmd, r *RunResult, onLine func(string), handle func(map[string]any)) {
 	stdout, err := cmd.StdoutPipe()
@@ -433,6 +437,10 @@ func streamJSON(cmd *exec.Cmd, r *RunResult, onLine func(string), handle func(ma
 	afterStart(cmd)
 	trackPID(cmd.Process.Pid, true)
 	defer trackPID(cmd.Process.Pid, false)
+	hung := time.AfterFunc(maxSession, func() {
+		killTree(cmd)
+		stdout.Close() // a helper that left the process group may still hold the other end
+	})
 	sc := bufio.NewScanner(stdout)
 	sc.Buffer(make([]byte, 1<<20), 16<<20)
 	for sc.Scan() {
@@ -445,9 +453,12 @@ func streamJSON(cmd *exec.Cmd, r *RunResult, onLine func(string), handle func(ma
 			}
 		}
 	}
+	inTime := hung.Stop()
 	err = cmd.Wait()
 	afterWait(cmd)
-	if err != nil {
+	if !inTime {
+		r.Err = fmt.Errorf("the AI session was still running after %v and was stopped", maxSession)
+	} else if err != nil {
 		r.Err = fmt.Errorf("%v: %s", err, tail(errBuf.String(), 500))
 		if limitText.MatchString(errBuf.String()) {
 			r.LimitHit = true

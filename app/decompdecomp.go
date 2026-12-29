@@ -457,7 +457,13 @@ func ddAttemptWithRunners(ctx context.Context, p Project, s ddState, t ddTarget,
 	served := make(chan struct{})
 	go func() { defer close(served); ddServeChecks(serve, p, s.Slug, name, slot) }()
 	defer func() { stopServing(); <-served }()
-	onLine := func(ln string) { liveLogFor(p.ID)(summarizeEvent(ln)) }
+	onLine := func(ln string) {
+		if text := summarizeEvent(ln); text != "" && ddWorkers() > 1 { // several functions share this game's log
+			liveLogFor(p.ID)(name + ": " + text)
+		} else {
+			liveLogFor(p.ID)(text)
+		}
+	}
 	lessonFile := "lesson.txt"
 	session := func(effort, note string) RunResult {
 		if c.Provider == "codex" {
