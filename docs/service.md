@@ -139,6 +139,9 @@ the same workflow opens one pull request that adds one approval to `internal/pro
 - **Merging it is a yes, closing it is a no.** After a no, the same scripts are never asked about again; other scripts are
   a new question. To take a no back, reopen the request. Waiting costs nothing: people keep building the last approved
   version, or the project stays under "Coming later".
+- **The button works once the checks passed.** The job starts `Required PR checks` for the request, waits, and reports the
+  passed result as a commit status, as the listing job does. Every change of `main` makes the request wait for the next
+  hourly run, which brings it up to date and reports again.
 - **Only the owner's own merge counts.** No job merges these. The listing job accepts only its five files, the maintainer
   refuses any change of `reviewed.json` in every mode, and before each listing `check-approvals` asks GitHub who merged
   the last changes of that file. If it was not the owner, the listing stops with an error.

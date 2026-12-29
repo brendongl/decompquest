@@ -16,7 +16,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import fake_hub  # noqa: E402
 import review_requests as job  # noqa: E402
-from hub import Hub  # noqa: E402
+from hub import REQUEST_SUCCESS, Hub  # noqa: E402
 
 OLD = {"configure.py": "from tools import project\n", "tools/project.py": 'URL = "https://known.example/a"\n'}
 NEW = {**OLD, "tools/project.py": 'import subprocess\nURL = "https://known.example/a"\nMORE = "https://fresh.example/b"\nsubprocess.run(["curl", MORE])\nopen("/etc/passwd")\n',
@@ -119,6 +119,34 @@ class Test(unittest.TestCase):
         before = list(self.fake.writes)
         job.refresh(self.hub, self.root, self.collect, "2026-12-26")
         self.assertEqual(self.fake.writes, before)
+
+    def test_the_owners_button_works_only_after_the_checks_passed(self) -> None:
+        self.held("team/quest", "one")
+        self.save()
+        for result, says in (("running", "running"), ("failure", "failed"), ("success", "passed")):
+            self.fake.auto_check = result
+            if self.fake.checks:
+                self.fake.checks[self.open()[0]["head"]["sha"]] = result
+            said = job.refresh(self.hub, self.root, self.collect, "2026-12-25", minutes=0)
+            head = self.open()[0]["head"]["sha"]
+            self.assertIn(f"#1: checks {says}", said)
+            self.assertEqual(head in self.fake.counted, result == "success")
+        self.assertEqual(self.fake.statuses[head][0]["description"], REQUEST_SUCCESS)
+        self.assertNotIn("PUT", " ".join(self.fake.writes), "the job never merges")
+        self.go()
+        moved = self.open()[0]["head"]["sha"]
+        self.assertNotEqual(moved, head)
+        self.assertIn(moved, self.fake.counted, "a request moved to the newest main is unlocked again")
+
+    def test_a_lost_report_does_not_stop_the_other_requests(self) -> None:
+        self.held("team/one", "one")
+        self.held("team/two", "two")
+        self.fake.fail = {"POST statuses/"}
+        self.assertEqual(sum("500" in line for line in self.go()), 2)
+        self.assertFalse(self.fake.counted)
+        self.fake.fail = set()
+        job.refresh(self.hub, self.root, self.collect, "2026-12-25")
+        self.assertEqual(self.fake.counted, {pull["head"]["sha"] for pull in self.open()})
 
     def test_merge_is_yes(self) -> None:
         self.held("team/quest", "one")
