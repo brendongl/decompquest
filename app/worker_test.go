@@ -94,6 +94,8 @@ func TestStreamingQuotaStopsRunningPool(t *testing.T) {
 		t.Run(tc.provider, func(t *testing.T) {
 			isolateShift(t)
 			cfg.Provider, cfg.Workers, cfg.ShiftActive = tc.provider, 16, true
+			// Use normal process limits so systemd can start the synthetic provider.
+			cfg.CPUPct, cfg.RAMPct = 50, 25
 			t.Setenv("DQ_QUOTA_EVENT", tc.event)
 			syntheticProvider(t, tc.provider, `
 import os, sys, time
