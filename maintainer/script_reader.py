@@ -159,12 +159,13 @@ def notify(controller: "Controller", title: str, url: str) -> bool:
     return done.returncode == 0
 
 
-def handle(controller: "Controller", pulls: list[dict[str, Any]]) -> None:
+def handle(controller: "Controller", pulls: list[dict[str, Any]], *, complete: bool = True) -> None:
     """Read each request once. No failure here may stop the controller or change a decision."""
     state = controller.state.setdefault("script_requests", {})
-    numbers = {str(pull["number"]) for pull in pulls}
-    for old in [key for key in state if key not in numbers and key != "told"]:
-        del state[old]
+    if complete:
+        numbers = {str(pull["number"]) for pull in pulls}
+        for old in [key for key in state if key not in numbers and key != "told"]:
+            del state[old]
     today = dt.datetime.now(dt.timezone.utc).date().isoformat()
     for pull in pulls:
         number = int(pull["number"])

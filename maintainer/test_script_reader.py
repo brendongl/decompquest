@@ -176,7 +176,8 @@ class ScriptReaderTests(unittest.TestCase):
 
     def test_the_controller_never_reviews_or_merges_these(self) -> None:
         listing = {**self.pull, "number": 11, "headRefName": "automation/submitted-projects"}
-        self.controller.gh_json = mock.Mock(side_effect=[[self.pull, listing], []])
+        self.controller.pull_page = mock.Mock(return_value=([self.pull, listing], None))
+        self.controller.gh_json = mock.Mock(return_value=[])
         self.controller.review_pr = mock.Mock(side_effect=AssertionError("must not be reviewed"))
         with mock.patch.object(reader, "handle") as handle:
             self.controller.once()
