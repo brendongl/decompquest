@@ -429,13 +429,20 @@ class Controller:
                 return True
         return False
 
+    def main_sha(self) -> str:
+        """Main's commit now, from Git. While a pull request conflicts, GitHub leaves its ``baseRefOid`` at an older main."""
+        answer = self.run(["git", "ls-remote", "--refs", f"https://github.com/{self.repo}.git", "refs/heads/main"]).split()
+        if not answer:
+            raise ControllerError("main could not be read")
+        return answer[0]
+
     def conflict_current(self, number: int, branch: str, sha: str, trusted: bool, main: str) -> bool:
         self.auth_preflight()
         latest = self.gh_json(["pr", "view", str(number), "--json",
-                               "state,isDraft,labels,author,isCrossRepository,headRefName,headRefOid,baseRefName,baseRefOid"])
+                               "state,isDraft,labels,author,isCrossRepository,headRefName,headRefOid,baseRefName"])
         if (latest.get("state") != "OPEN" or latest.get("isDraft") is not False
                 or latest.get("isCrossRepository") is not False or latest.get("headRefName") != branch
-                or latest.get("headRefOid") != sha or latest.get("baseRefName") != "main" or latest.get("baseRefOid") != main
+                or latest.get("headRefOid") != sha or latest.get("baseRefName") != "main" or main and self.main_sha() != main
                 or {label["name"] for label in latest["labels"]} & (STOP_LABELS | {"human-review-required"})
                 or not (self.owns_pull(latest) if trusted else self.is_agent_pull(latest))):
             self.log("pr_conflict_changed", number=number, sha=sha)
@@ -486,7 +493,7 @@ class Controller:
         trusted = self.owns_pull(pull)
         if not (trusted or self.is_agent_pull(pull)) or not self.safe_branch(branch):
             return False
-        main = str(pull.get("baseRefOid", ""))
+        main = ""  # the main that gets merged in; nothing to compare before that
 
         def can_label() -> bool:
             return not conflicted or self.conflict_current(number, branch, sha, trusted, main)
@@ -679,12 +686,11 @@ class Controller:
             return True
         # GitHub does not run checks on a branch that conflicts with main, so this comes before waiting for them.
         if trusted or self.is_agent_pull(pull):
-            status = self.gh_json(["pr", "view", str(number), "--json", "mergeStateStatus,baseRefName,baseRefOid"])
+            status = self.gh_json(["pr", "view", str(number), "--json", "mergeStateStatus,baseRefName"])
             if status.get("mergeStateStatus") == "DIRTY":
                 if status.get("baseRefName") != "main":
                     return False
-                return self.repair_agent_pull({**pull, "baseRefName": "main", "baseRefOid": status["baseRefOid"]},
-                                              sha, [], conflicted=True)
+                return self.repair_agent_pull({**pull, "baseRefName": "main"}, sha, [], conflicted=True)
         if not self.required_check_passed(sha):
             failure = self.check_failure(sha) if trusted else ""
             if failure and self.state.setdefault("repaired_ci", {}).get(str(number)) != sha:
