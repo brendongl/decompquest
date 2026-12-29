@@ -127,3 +127,10 @@
 - **Fix:** The prompt says the edit tools work; functions at 99.9% or more wait for easier ones; a session that tested its work no longer counts as empty.
 - **Verified:** Unit and race tests. Live result: see the pull request.
 - **Watch for:** A session with no checks at all still counts, so a broken sign-in still pauses after three.
+
+## 2026-12-29: The page kept showing the previous version after an update
+- **Symptom:** After updating the app, the browser still showed the old page, without the fight scene. A second visit was needed.
+- **Cause:** `webui/static/sw.js` answered page files from its saved copy first, so the first visit after an update always ran the old version. The app also sent no `Cache-Control`, so a proxy in front could keep old files.
+- **Fix:** The running app is asked first and the saved copy is only used when it cannot be reached. When a new version replaces an old one, open pages load again by themselves. Page files are sent with `private, no-cache`.
+- **Verified:** Firefox and Chromium with a saved profile, going from two older versions to this one: one visit shows the new page, and the saved copy still opens offline. `tools/pwa_test.py` passes; a unit test covers the header.
+- **Watch for:** Bump `CACHE` in `sw.js` whenever page files change, or open pages will not load again by themselves.

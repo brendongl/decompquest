@@ -35,3 +35,12 @@ func TestGamePicturesAreForTheOwnerOnly(t *testing.T) {
 		t.Fatalf("a game the user did not pick: %d %s", w.Code, w.Body)
 	}
 }
+
+func TestPagesAreNeverKeptByProxies(t *testing.T) {
+	mapSetup(t, nil)
+	for _, path := range []string{"/", "/app.js", "/sw.js", "/fight.js"} {
+		if w := mapGet(t, path, nil); w.Code != 200 || w.Header().Get("Cache-Control") != "private, no-cache" {
+			t.Errorf("%s: %d %q", path, w.Code, w.Header().Get("Cache-Control"))
+		}
+	}
+}

@@ -105,6 +105,7 @@ func newMux() http.Handler {
 		if k := r.URL.Query().Get("k"); k != "" && k == getConfig().LinkSecret {
 			http.SetCookie(w, &http.Cookie{Name: "sc_key", Value: k, Path: "/", MaxAge: 365 * 86400, HttpOnly: true, SameSite: http.SameSiteLaxMode})
 		}
+		w.Header().Set("Cache-Control", "private, no-cache") // an update must reach browsers and proxies at once
 		static.ServeHTTP(w, r)
 	})
 

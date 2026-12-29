@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE = 'spare-cycles-shell-v19';
+const CACHE = 'spare-cycles-shell-v20';
 const SHELL = [
   './',
   'index.html',
@@ -30,13 +30,19 @@ const SHELL = [
 ];
 
 self.addEventListener('install', event => {
-  event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(SHELL)).then(() => self.skipWaiting()));
+  event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(SHELL.map(file => new Request(file, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', event => {
-  event.waitUntil(caches.keys()
-    .then(keys => Promise.all(keys.filter(key => key.startsWith('spare-cycles-shell-') && key !== CACHE).map(key => caches.delete(key))))
-    .then(() => self.clients.claim()));
+  event.waitUntil(caches.keys().then(async keys => {
+    const old = keys.filter(key => key.startsWith('spare-cycles-shell-') && key !== CACHE);
+    await Promise.all(old.map(key => caches.delete(key)));
+    await self.clients.claim();
+    if (!old.length) return; // first visit: the page is already the current one
+    // After an app update, a page that is open still runs the previous version. Load it again. Not awaited:
+    // the new page waits for this step to end.
+    for (const page of await self.clients.matchAll({ type: 'window' })) page.navigate(page.url).catch(() => {});
+  }));
 });
 
 self.addEventListener('fetch', event => {
@@ -49,7 +55,12 @@ self.addEventListener('fetch', event => {
     event.respondWith(fetch(req).catch(() => caches.match('index.html')));
     return;
   }
-  event.respondWith(caches.match(req).then(cached => cached || fetch(req)));
+  // The running app always wins; the saved copy is only for when it cannot be reached.
+  event.respondWith(fetch(req, { cache: 'no-cache' }).catch(async err => {
+    const saved = await caches.match(req);
+    if (saved) return saved;
+    throw err;
+  }));
 });
 
 self.addEventListener('notificationclick', event => {
