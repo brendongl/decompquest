@@ -13,6 +13,7 @@ from unittest.mock import patch
 with patch.dict(sys.modules, {
     "decompnet": SimpleNamespace(consoles=None, toolchains=None),
     "decompnet.app.engine": SimpleNamespace(RomNetwork=object),
+    "decompnet.network": SimpleNamespace(NetworkError=type("NetworkError", (Exception,), {})),
     "decompnet.rom.symbols": SimpleNamespace(AUTO_NAME=re.compile(r"(?:func|D)_[0-9A-F]{8}$")),
 }):
     if __package__:
@@ -35,7 +36,7 @@ class OverlayNamesTest(unittest.TestCase):
             );
             CREATE TABLE symbols (project_id, name, address, size, kind, UNIQUE(project_id, name));
             CREATE TABLE notes (project_id, function_id, agent_id, text, created_at);
-            CREATE TABLE claims (agent_id);
+            CREATE TABLE claims (agent_id, function_id);
             CREATE TABLE knowledge (id, project_id, text, status);
             INSERT INTO functions (id, project_id, name, unit, vram, size, status, matched_source,
                                    best_score, best_source) VALUES

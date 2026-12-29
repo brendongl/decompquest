@@ -3,8 +3,8 @@
 // Each installed app connects OUT to the relay and long-polls for browser requests, so a dashboard can be
 // opened from anywhere (https://<relay>/s/<code>/) without any port forwarding. The relay serves its own
 // trusted copy of the dashboard UI (package webui) and only forwards /s/<code>/api/* calls to the app, always
-// as JSON, so a hostile app can never run script on the relay's origin. It also collects opt-in community
-// counts and can open pull requests through a shared bot account.
+// as JSON, so a hostile app can never run script on the relay's origin. It can also open pull requests through a
+// shared bot account. The opt-in community counts moved to service/.
 //
 //	sparecycles-relay -listen :8080 -data ./data [-trust-proxy]
 //	env: GITHUB_BOT_TOKEN (optional, enables bot hand-in), RELAY_PUBLIC_URL (shown on the landing page)
@@ -27,16 +27,15 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"os/signal"
 	"path"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/sparecycles/sparecycles/internal/ghpr"
+	"github.com/sparecycles/sparecycles/internal/ratelimit"
 	"github.com/sparecycles/sparecycles/webui"
 )
 
@@ -51,8 +50,6 @@ const (
 	maxPerIPConc  = 8    // concurrent /s/ API requests per client IP
 	maxPerPoll    = 16
 	maxCodes      = 200000
-	maxStatsBody  = 64 << 10
-	saveEvery     = 10 * time.Second
 
 	maxSubmitBody  = 4 << 20 // JSON (base64 inflates ~4/3)
 	maxSubmitFiles = 200
@@ -79,29 +76,16 @@ var (
 
 // ---------- persisted state ----------
 
-type projStat struct {
-	Finished int     `json:"finished"`
-	Accepted int     `json:"accepted"`
-	GainPct  float64 `json:"gainPct"`
-}
-
-type statEntry struct {
-	Projects map[string]projStat `json:"projects"`
-	Updated  time.Time           `json:"updated"`
-}
-
 type persisted struct {
 	Codes       map[string]string      `json:"codes"`       // link code -> secret
-	Stats       map[string]statEntry   `json:"stats"`       // link code -> latest counts
 	LastSubmit  map[string]time.Time   `json:"lastSubmit"`  // link code -> last bot submission
 	RepoSubmits map[string][]time.Time `json:"repoSubmits"` // upstream -> bot submissions in the last day
 }
 
 type store struct {
-	mu    sync.Mutex
-	path  string
-	d     persisted
-	dirty bool
+	mu   sync.Mutex
+	path string
+	d    persisted
 }
 
 func openStore(dir string) (*store, error) {
@@ -119,9 +103,6 @@ func openStore(dir string) (*store, error) {
 	if s.d.Codes == nil {
 		s.d.Codes = map[string]string{}
 	}
-	if s.d.Stats == nil {
-		s.d.Stats = map[string]statEntry{}
-	}
 	if s.d.LastSubmit == nil {
 		s.d.LastSubmit = map[string]time.Time{}
 	}
@@ -131,12 +112,8 @@ func openStore(dir string) (*store, error) {
 	return s, nil
 }
 
-// markDirty schedules a save (the saver loop writes at most every saveEvery). Caller holds s.mu.
-func (s *store) markDirty() { s.dirty = true }
-
 // saveLocked writes the state atomically now. Caller holds s.mu.
 func (s *store) saveLocked() {
-	s.dirty = false
 	b, err := json.MarshalIndent(s.d, "", " ")
 	if err != nil {
 		log.Printf("save: %v", err)
@@ -152,20 +129,6 @@ func (s *store) saveLocked() {
 	}
 }
 
-func (s *store) saver() {
-	for range time.Tick(saveEvery) {
-		s.flush()
-	}
-}
-
-func (s *store) flush() {
-	s.mu.Lock()
-	if s.dirty {
-		s.saveLocked()
-	}
-	s.mu.Unlock()
-}
-
 // checkPair reports whether code is registered with exactly this secret (constant-time compare).
 func (s *store) checkPair(code, secret string) bool {
 	if code == "" || secret == "" {
@@ -175,50 +138,6 @@ func (s *store) checkPair(code, secret string) bool {
 	known, ok := s.d.Codes[code]
 	s.mu.Unlock()
 	return ok && subtle.ConstantTimeCompare([]byte(known), []byte(secret)) == 1
-}
-
-// ---------- rate limiting (in memory; IPs are never written to disk) ----------
-
-type limiter struct {
-	mu   sync.Mutex
-	hits map[string][]time.Time
-}
-
-func newLimiter() *limiter { return &limiter{hits: map[string][]time.Time{}} }
-
-// allow records a hit for key and reports whether it stays within n hits per window.
-func (l *limiter) allow(key string, n int, window time.Duration) bool {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	now := time.Now()
-	var keep []time.Time
-	for _, t := range l.hits[key] {
-		if now.Sub(t) < window {
-			keep = append(keep, t)
-		}
-	}
-	if len(keep) >= n {
-		l.hits[key] = keep
-		return false
-	}
-	l.hits[key] = append(keep, now)
-	if len(l.hits) > 100000 { // crude memory bound
-		for k, ts := range l.hits {
-			if len(ts) == 0 || now.Sub(ts[len(ts)-1]) > 24*time.Hour {
-				delete(l.hits, k)
-			}
-		}
-	}
-	return true
-}
-
-// undo removes the newest hit for key (used when the action failed for reasons not the caller's fault).
-func (l *limiter) undo(key string) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if ts := l.hits[key]; len(ts) > 0 {
-		l.hits[key] = ts[:len(ts)-1]
-	}
 }
 
 // ---------- live agents (in memory) ----------
@@ -262,10 +181,9 @@ type relay struct {
 	inflight int
 	perIP    map[string]int
 
-	regLim   *limiter // new code registrations per IP
-	badLim   *limiter // wrong-secret attempts per IP
-	statsLim *limiter
-	botLim   *limiter
+	regLim *ratelimit.Limiter // new code registrations per IP
+	badLim *ratelimit.Limiter // wrong-secret attempts per IP
+	botLim *ratelimit.Limiter
 
 	regMu    sync.Mutex
 	allowed  map[string]string // upstream (lowercase) -> project id
@@ -327,7 +245,7 @@ func (rl *relay) checkAgent(w http.ResponseWriter, r *http.Request) (string, boo
 	_, exists := rl.st.d.Codes[code]
 	rl.st.mu.Unlock()
 	if exists {
-		if !rl.badLim.allow(ip, 30, time.Hour) {
+		if !rl.badLim.Allow(ip, 30, time.Hour) {
 			http.Error(w, "too many attempts, try again later", http.StatusTooManyRequests)
 			return "", false
 		}
@@ -338,7 +256,7 @@ func (rl *relay) checkAgent(w http.ResponseWriter, r *http.Request) (string, boo
 		http.Error(w, "please update Spare Cycles: this link code is too short", http.StatusBadRequest)
 		return "", false
 	}
-	if !rl.regLim.allow(ip, 5, time.Hour) {
+	if !rl.regLim.Allow(ip, 5, time.Hour) {
 		http.Error(w, "too many new links from this network, try again in an hour", http.StatusTooManyRequests)
 		return "", false
 	}
@@ -723,102 +641,6 @@ func offlinePage(w http.ResponseWriter, code int) {
 	_ = offlineTmpl.Execute(w, nil)
 }
 
-// ---------- community stats ----------
-
-func clampF(f, lo, hi float64) float64 {
-	if f != f || f < lo { // NaN or low
-		return lo
-	}
-	if f > hi {
-		return hi
-	}
-	return f
-}
-
-func clampI(i, lo, hi int) int { return max(lo, min(i, hi)) }
-
-func (rl *relay) handleStats(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "POST only", http.StatusMethodNotAllowed)
-		return
-	}
-	if !rl.statsLim.allow(rl.clientIP(r), 20, time.Hour) {
-		http.Error(w, "too many", http.StatusTooManyRequests)
-		return
-	}
-	var in struct {
-		Code     string              `json:"code"`
-		Secret   string              `json:"secret"`
-		Projects map[string]projStat `json:"projects"`
-	}
-	if err := json.NewDecoder(io.LimitReader(r.Body, maxStatsBody)).Decode(&in); err != nil || len(in.Projects) > 200 {
-		http.Error(w, "bad stats", http.StatusBadRequest)
-		return
-	}
-	if !rl.st.checkPair(in.Code, in.Secret) {
-		http.Error(w, "unknown link code or key", http.StatusForbidden)
-		return
-	}
-	clean := map[string]projStat{}
-	for id, s := range in.Projects {
-		if len(id) == 0 || len(id) > 64 {
-			continue
-		}
-		s.Finished = clampI(s.Finished, 0, 100000)
-		s.Accepted = clampI(s.Accepted, 0, s.Finished)
-		s.GainPct = clampF(s.GainPct, 0, 100)
-		clean[id] = s
-	}
-	rl.st.mu.Lock()
-	rl.st.d.Stats[in.Code] = statEntry{Projects: clean, Updated: time.Now().UTC()}
-	rl.st.markDirty()
-	rl.st.mu.Unlock()
-	w.WriteHeader(http.StatusNoContent)
-}
-
-type community struct {
-	Helpers int     `json:"helpers"`
-	Games   int     `json:"games"`
-	GainPct float64 `json:"gainPct"`
-	Pieces  int     `json:"pieces"`
-	// PerGame: % of each game's code moved by everyone together (project id -> %).
-	PerGame map[string]float64 `json:"byGame"`
-}
-
-func (rl *relay) community() community {
-	rl.st.mu.Lock()
-	defer rl.st.mu.Unlock()
-	c := community{PerGame: map[string]float64{}}
-	games := map[string]bool{}
-	for code, e := range rl.st.d.Stats {
-		if _, ok := rl.st.d.Codes[code]; !ok {
-			continue // only registered links count
-		}
-		finished := 0
-		for id, p := range e.Projects {
-			finished += p.Finished
-			c.GainPct += p.GainPct
-			c.PerGame[id] = min(100, c.PerGame[id]+p.GainPct)
-			if p.Finished > 0 {
-				games[id] = true
-			}
-		}
-		if finished > 0 {
-			c.Helpers++
-		}
-		c.Pieces += finished
-	}
-	c.Games = len(games)
-	return c
-}
-
-func (rl *relay) handleCommunity(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "public, max-age=60")
-	w.Header().Set("Access-Control-Allow-Origin", "*")
-	_ = json.NewEncoder(w).Encode(rl.community())
-}
-
 // ---------- bot hand-in ----------
 
 func submitErr(w http.ResponseWriter, code int, msg string) {
@@ -973,7 +795,7 @@ func (rl *relay) handleSubmit(w http.ResponseWriter, r *http.Request) {
 
 	// rate limits: per client IP (memory), per link code and per upstream (persisted); released on GitHub failure
 	ip := rl.clientIP(r)
-	if !rl.botLim.allow(ip, submitPerIP, submitPerCode) {
+	if !rl.botLim.Allow(ip, submitPerIP, submitPerCode) {
 		submitErr(w, http.StatusTooManyRequests, "too many hand-ins from this network; try again later")
 		return
 	}
@@ -982,7 +804,7 @@ func (rl *relay) handleSubmit(w http.ResponseWriter, r *http.Request) {
 	rl.st.mu.Lock()
 	if t, ok := rl.st.d.LastSubmit[in.Code]; ok && now.Sub(t) < submitPerCode {
 		rl.st.mu.Unlock()
-		rl.botLim.undo(ip)
+		rl.botLim.Undo(ip)
 		submitErr(w, http.StatusTooManyRequests, fmt.Sprintf("one hand-in every %v per computer; try again after %s", submitPerCode, t.Add(submitPerCode).UTC().Format("15:04 UTC")))
 		return
 	}
@@ -994,7 +816,7 @@ func (rl *relay) handleSubmit(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(recent) >= submitRepoDay {
 		rl.st.mu.Unlock()
-		rl.botLim.undo(ip)
+		rl.botLim.Undo(ip)
 		submitErr(w, http.StatusTooManyRequests, "this project already got its daily share of bot hand-ins; trying again tomorrow")
 		return
 	}
@@ -1005,7 +827,7 @@ func (rl *relay) handleSubmit(w http.ResponseWriter, r *http.Request) {
 	rl.st.mu.Unlock()
 
 	release := func() {
-		rl.botLim.undo(ip)
+		rl.botLim.Undo(ip)
 		rl.st.mu.Lock()
 		defer rl.st.mu.Unlock()
 		if hadPrev {
@@ -1046,19 +868,11 @@ var landingTmpl = template.Must(template.New("l").Parse(`<!doctype html><meta ch
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Spare Cycles link server</title>
 <style>body{margin:0;background:#0f1117;color:#e7e9ee;font:16px/1.5 system-ui,sans-serif;padding:2rem 1rem}
 main{max-width:40rem;margin:auto}h1{font-size:1.6rem;margin:.2rem 0}p{color:#9aa3b2}
-.g{display:grid;grid-template-columns:repeat(auto-fit,minmax(8rem,1fr));gap:.8rem;margin:1.5rem 0}
-.c{background:#181b24;border:1px solid #262b38;border-radius:12px;padding:1rem}
-.n{font-size:1.8rem;font-weight:700;color:#7ee0a1}.l{color:#9aa3b2;font-size:.85rem}a{color:#8ab4ff}</style>
+a{color:#8ab4ff}</style>
 <main><div style="font-size:2.4rem">🎮</div><h1>Spare Cycles</h1>
 <p>Leftover AI usage, spent on rebuilding classic games. This is a link server: it lets people open their
 Spare Cycles dashboard from their phone{{if .URL}} at <code>{{.URL}}/s/&lt;code&gt;/</code>{{end}}.</p>
-<div class="g">
-<div class="c"><div class="n">{{.C.Helpers}}</div><div class="l">helpers</div></div>
-<div class="c"><div class="n">{{.C.Games}}</div><div class="l">games helped</div></div>
-<div class="c"><div class="n">{{.C.Pieces}}</div><div class="l">pieces finished</div></div>
-<div class="c"><div class="n">{{printf "%.2f" .C.GainPct}}%</div><div class="l">added in total</div></div>
-</div>
-<p>Counts come only from people who ticked "share stats". <a href="https://github.com/sparecycles/sparecycles">Get the app</a></p></main>`))
+<p><a href="https://github.com/sparecycles/sparecycles">Get the app</a></p></main>`))
 
 func (rl *relay) handleLanding(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path != "/" {
@@ -1068,7 +882,7 @@ func (rl *relay) handleLanding(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	_ = landingTmpl.Execute(w, map[string]any{"C": rl.community(), "URL": rl.publicURL})
+	_ = landingTmpl.Execute(w, map[string]any{"URL": rl.publicURL})
 }
 
 func randHex(n int) string {
@@ -1088,21 +902,15 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	go st.saver()
-	sig := make(chan os.Signal, 1)
-	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
-	go func() { <-sig; st.flush(); os.Exit(0) }()
 
 	rl := &relay{
 		st: st, botToken: os.Getenv("GITHUB_BOT_TOKEN"), registry: *registry, trustProxy: *trustProxy,
 		publicURL: strings.TrimRight(os.Getenv("RELAY_PUBLIC_URL"), "/"), agents: map[string]*agent{},
-		perIP: map[string]int{}, regLim: newLimiter(), badLim: newLimiter(), statsLim: newLimiter(), botLim: newLimiter(),
+		perIP: map[string]int{}, regLim: ratelimit.New(), badLim: ratelimit.New(), botLim: ratelimit.New(),
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/agent/poll", rl.handlePoll)
 	mux.HandleFunc("/api/agent/reply", rl.handleReply)
-	mux.HandleFunc("/api/stats", rl.handleStats)
-	mux.HandleFunc("/api/community", rl.handleCommunity)
 	mux.HandleFunc("/api/bot/submit", rl.handleSubmit)
 	mux.HandleFunc("/s/", rl.handleBrowser)
 	mux.HandleFunc("/", rl.handleLanding)

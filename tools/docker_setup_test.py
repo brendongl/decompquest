@@ -66,7 +66,11 @@ def main():
                         assert page.evaluate('S.isRemote && S.canConfigure && !S.config.setupDone')
                         assert page.locator('.wiz').count() == 1, 'keyed Docker owner cannot enter fresh setup'
                         assert page.get_by_role('heading', name='Hey gamer 👋').is_visible()
-                        page.get_by_role('button', name="Let's go →").click()
+                        page.get_by_role('button', name='Find my games').click()
+                        assert page.get_by_role('heading', name='Where are your games?').is_visible()
+                        assert page.locator('#library-path').is_visible(), 'a network browser types the folder, no picker opens on the server'
+                        page.evaluate("go('ai')")
+                        page.wait_for_function('W.provider')
                         assert page.get_by_role('heading', name='Connect your AI').is_visible()
                         assert page.locator('[data-act="install"], [data-act="login"]').count() > 0
                         page.reload(wait_until='networkidle')

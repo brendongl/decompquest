@@ -52,7 +52,7 @@ func treeFingerprint(want map[string]string) (string, error) {
 }
 
 func safeDraftPath(rel string) bool {
-	return rel != "" && !strings.ContainsAny(rel, "\\:\x00") && !filepath.IsAbs(rel) &&
+	return rel != "" && !strings.ContainsAny(rel, "\\:\x00") && !filepath.IsAbs(rel) && !strings.HasPrefix(rel, "/") &&
 		filepath.ToSlash(filepath.Clean(rel)) == rel && rel != ".." && !strings.HasPrefix(rel, "../") && allowedSource(rel)
 }
 

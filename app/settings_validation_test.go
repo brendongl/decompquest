@@ -31,3 +31,14 @@ func TestInvalidSavedAPICapCannotRun(t *testing.T) {
 		}
 	}
 }
+
+func TestWindowsWorkFolderNeedsPlainLetters(t *testing.T) {
+	for dir, want := range map[string]bool{`C:\Users\Jo Smith\SpareCycles`: true, `C:\Users\José\SpareCycles`: false, `D:\Đồ chơi`: false} {
+		if got := workDirUsable("windows", dir); got != want {
+			t.Errorf("%s: %v", dir, got)
+		}
+		if !workDirUsable("linux", dir) {
+			t.Errorf("%s refused on Linux", dir)
+		}
+	}
+}

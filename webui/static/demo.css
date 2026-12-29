@@ -1,0 +1,108 @@
+/* One-minute demo (demo.js loads this file when the demo opens). Colours come from app.css. */
+body.in-demo #app{display:none}
+body.in-demo{padding-bottom:0}
+.demo{--gap:clamp(14px,1.5vw,28px);min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;padding:0 clamp(16px,2.2vw,44px) 14px}
+.demo-top{display:flex;align-items:center;gap:12px;height:64px;flex:none}
+.demo-top b{font-size:18px}
+.demo-top .demo-tag{color:var(--mute);font-size:15px;flex:1}
+.demo-main{flex:1;display:grid;grid-template-columns:minmax(0,1.72fr) minmax(400px,1fr);gap:var(--gap);min-height:0}
+.demo-left{display:flex;flex-direction:column;min-width:0;min-height:0}
+
+/* the game */
+.demo-screen{position:relative;flex:1;min-height:300px;overflow:hidden;border-radius:14px;background:#10122a;box-shadow:0 0 0 1px var(--line);touch-action:manipulation;user-select:none;-webkit-user-select:none}
+.demo-screen canvas{position:absolute;left:0;top:0;image-rendering:pixelated}
+.demo-title{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;text-align:center;transition:opacity .4s}
+.demo-title b{font-size:clamp(34px,4.6vw,84px);line-height:1;letter-spacing:-.03em}
+.demo-title span{color:var(--mute);font-size:clamp(15px,1.15vw,21px);line-height:1.5}
+.demo-title.gone{opacity:0;pointer-events:none}
+.demo-score{position:absolute;right:18px;top:14px;font-weight:700;font-size:clamp(20px,2vw,38px);color:#fff;text-shadow:0 2px 0 #14172f}
+.demo-news{position:absolute;left:16px;top:16px}
+.demo-news span{display:block;padding:9px 15px;border-radius:9px;background:var(--acc2);color:#06281c;font-weight:700;font-size:clamp(14px,1.05vw,20px);animation:demo-pop .3s cubic-bezier(.2,1.5,.5,1)}
+.demo-play{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);padding:11px 20px;border-radius:10px;background:var(--acc);color:#1b1300;font-weight:600}
+@keyframes demo-pop{from{transform:translateY(-8px) scale(.94);opacity:0}}
+
+/* the map: block widths follow the size of each piece */
+.demo-maphead{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin:14px 0 9px;font-size:15px}
+.demo-count{font-size:clamp(16px,1.15vw,22px);font-variant-numeric:tabular-nums}
+.demo-maphint{color:var(--mute);font-size:14px;text-align:right}
+.demo-map{display:grid;gap:6px}
+.demo-map>div{display:flex;gap:6px}
+.sq{position:relative;flex:1 1 0;min-width:0;height:clamp(44px,5.6vh,64px);padding:0 4px;border-radius:7px;overflow:hidden;background:var(--panel2);color:var(--mute);font-size:clamp(12px,.85vw,16px);font-weight:600;transition:background .3s,color .3s}
+.sq:disabled{cursor:default}
+.sq span{position:relative;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sq.busy{background:#4a3a24;color:var(--acc)}
+.sq.miss{background:linear-gradient(90deg,#8a3f63 var(--p),#4a2743 var(--p));color:#ffdbe8}
+.sq.own{background:var(--acc);color:#1b1300}
+.sq.ok{background:var(--acc2);color:#06281c}
+.sq.land{z-index:1;animation:demo-land .45s cubic-bezier(.2,1.4,.5,1)}
+.sq.picked{outline:3px solid var(--ink);outline-offset:-3px}
+.sq:not(:disabled):hover{filter:brightness(1.1)}
+.demo:focus{outline:none}
+.demo :focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+@keyframes demo-land{from{transform:scale(1.12)}}
+
+/* the piece being worked on */
+.demo-work{display:flex;flex-direction:column;gap:clamp(10px,1.3vh,18px);padding:clamp(16px,1.5vw,28px);min-width:0;overflow:auto}
+.demo-head h1{font-size:clamp(22px,1.75vw,34px);line-height:1.15;margin:3px 0 0}
+.demo-head small,.demo-from small{font-size:clamp(13px,.9vw,16px)}
+.demo-steps{list-style:none;display:flex;gap:6px}
+.demo-steps li{flex:1;padding-top:8px;border-top:4px solid var(--line);color:var(--mute);font-size:clamp(12px,.85vw,16px);line-height:1.3;transition:border-color .2s,color .2s}
+.demo-steps li.now{border-color:var(--acc);color:var(--ink)}
+.demo-steps li.was{border-color:var(--acc2)}
+.demo-from{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.demo-code{flex:1 1 auto;min-height:140px;overflow:auto;padding:12px 14px;border-radius:10px;background:#10122a;color:#d5d9f7;font-size:clamp(12.5px,.92vw,17.5px);line-height:1.5;tab-size:4;font-variant-ligatures:none}
+.demo-code span{display:block;margin:0 -14px;padding:0 14px;width:max-content;min-width:calc(100% + 28px)}
+.demo-code span.new{background:#7cf2c41c;box-shadow:inset 3px 0 0 var(--acc2)}
+.demo-code i{font-style:normal}.demo-code .k{color:var(--pink)}.demo-code .n{color:var(--acc)}.demo-code .f{color:var(--blue)}
+textarea.demo-code{display:block;width:100%;min-height:210px;border:1px solid var(--line);resize:none;outline:none}
+textarea.demo-code:focus{border-color:var(--acc)}
+.demo-out:empty{display:none}
+.demo-bytes{display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:clamp(11px,.74vw,14px)}
+.demo-bytes h3{font:600 clamp(12px,.85vw,15px)/1.4 'Space Grotesk',system-ui,sans-serif;color:var(--mute);margin-bottom:4px}
+.demo-bytes p{display:flex;flex-wrap:wrap;gap:3px 8px}
+.demo-bytes span{display:flex;gap:2px}
+.demo-bytes i{font-style:normal;padding:1px 2px;border-radius:3px;color:var(--acc2)}
+.demo-bytes i.diff{background:var(--pink);color:#2b0617;font-weight:700}
+.demo-bytes .todo i{color:#4c5388;background:none;font-weight:inherit}
+.demo-verdict{display:grid;grid-template-columns:1fr auto;gap:6px 14px;align-items:center;min-height:72px;align-content:start}
+.demo-verdict .bar{height:10px}
+.demo-verdict strong{font-size:clamp(20px,1.6vw,30px);min-width:3.2ch;text-align:right}
+.demo-verdict p{grid-column:1/-1;font-size:clamp(14px,1vw,18px);line-height:1.4}
+.demo-verdict.ok .bar b{background:var(--acc2)}.demo-verdict.ok strong{color:var(--acc2)}
+.demo-verdict.miss strong{color:var(--pink)}
+.demo-lead{font-size:clamp(16px,1.2vw,23px);line-height:1.5}
+.demo-error{color:var(--pink);font-size:15px;line-height:1.5}
+.demo-end{display:flex;flex-direction:column;gap:clamp(12px,1.8vh,20px);flex:1}
+.demo-end h1{font-size:clamp(28px,2.5vw,48px);line-height:1.08;letter-spacing:-.02em;margin:0}
+.demo-end>small{margin-top:auto;font-size:14px;line-height:1.5}
+.demo-go{justify-content:center;font-size:clamp(16px,1.2vw,22px);padding:16px 22px}
+.demo-more{border-top:1px solid var(--line);padding-top:clamp(12px,1.8vh,20px)}
+.demo-more p{color:var(--mute);line-height:1.5;margin:6px 0 14px;font-size:clamp(14px,1vw,18px)}
+.demo-back{display:flex;justify-content:space-between;gap:10px;margin-top:auto}
+.demo-honest{color:var(--mute);font-size:clamp(12.5px,.85vw,15px);line-height:1.5;padding-top:12px}
+.demo-honest b{color:var(--ink);font-weight:600}
+@media (min-width:761px){.demo{height:100vh;height:100dvh}}
+@media (min-width:761px) and (max-height:640px){.demo{height:auto}}
+
+@media (max-width:1000px) and (min-width:761px){.demo-main{grid-template-columns:minmax(0,1fr) minmax(340px,1fr)}}
+/* phone: the game, the map and the verdict stay on one screen; the bytes take the place of the code */
+@media (max-width:760px){
+  .demo{padding:0 14px calc(18px + env(safe-area-inset-bottom))}
+  .demo-top{height:calc(50px + env(safe-area-inset-top));padding-top:env(safe-area-inset-top)}.demo-top .demo-tag{visibility:hidden;width:0}
+  .demo-main{display:block;flex:none}
+  .demo-screen{height:204px;min-height:0;flex:none}
+  .demo-news{left:10px;top:10px}.demo-news span{padding:6px 11px}
+  .demo-maphead{margin:9px 0 6px;white-space:nowrap}.demo-count{font-size:15px}.demo-maphint{font-size:12.5px}
+  .demo-map,.demo-map>div{gap:4px}.sq{height:28px;border-radius:6px}
+  .demo-work{margin-top:10px;padding:13px 14px;gap:9px}
+  .demo-head h1{font-size:21px;margin-top:0}.demo-head,.demo-from{line-height:1.25}
+  .demo-steps li{font-size:12px;padding-top:6px;letter-spacing:-.01em}
+  .demo-verdict{order:1;min-height:0}.demo-verdict p{min-height:2.8em}
+  .demo-out{order:2}
+  pre.demo-code{height:216px;flex:none;order:3}
+  .demo-work:has(.demo-bytes) pre.demo-code{display:none}
+  .demo-bytes p{gap:2px 7px}.demo-bytes i{padding:0 1px}
+  .demo-back{order:4}
+  .demo-more .pills .btn,.demo-work>.pills .btn{padding:10px 13px;font-size:14px}
+}
+@media (prefers-reduced-motion:reduce){.demo *{animation:none!important;transition:none!important}}

@@ -49,6 +49,8 @@ func runTray(url string) {
 				case <-toggle.ClickedCh:
 					if getConfig().ShiftActive {
 						stopShift("Paused by you")
+					} else if getConfig().ConsentAt == "" {
+						openAppWindow(url) // the notice has to be read and ticked there first
 					} else {
 						startShift(getConfig().ShiftHours)
 					}
