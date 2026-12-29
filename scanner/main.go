@@ -10,6 +10,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"html"
@@ -440,6 +441,86 @@ type scanResult struct {
 	Repo   string
 	Reason string
 	Failed bool
+	Over   bool // read in this run: gone, archived or refusing AI help. Only this takes a listed project away.
+}
+
+const noPolicy = "no AI policy found"
+
+// settle decides about a project that is listed already. What the search returns and what a name looks like change from
+// week to week, so neither takes it off the list. The second result says why it leaves.
+func settle(r scanResult, old Project) (*Project, string) {
+	switch {
+	case r.Over:
+		return nil, r.Reason
+	case r.P != nil:
+		p := *r.P
+		p.ID = old.ID                                             // people's settings and saved work use it, also after a rename
+		p.Game, p.Emoji, p.Color = old.Game, old.Emoji, old.Color // names on the list were put right by hand
+		if p.Version == "" {
+			p.Version, p.Region = old.Version, old.Region
+		}
+		if p.Template == old.Template {
+			p.Pin = old.Pin // only the hourly listing job moves or removes pins
+		}
+		return &p, ""
+	}
+	old.Repo = r.Repo // the new name, if GitHub gave one
+	if r.Reason == noPolicy && old.AIPolicy != "unconfirmed" {
+		old.AIPolicy, old.Supported = "unconfirmed", false
+		old.AIEvidence = "The project's pages no longer say anything about AI help."
+		old.SupportNote = "This project's pages no longer say whether AI help is welcome, so DecompQuest will not start work here."
+	}
+	return &old, ""
+}
+
+var policyRank = map[string]int{"welcomes": 2, "assisted": 1}
+
+// weekly puts the scanned projects together. listed holds the entry each result has on the list now, or nil.
+func weekly(results []scanResult, listed []*Project) (ps []Project, removed []string) {
+	usedRepo, used := map[string]bool{}, map[string]bool{}
+	for _, old := range listed {
+		if old != nil {
+			used[old.ID] = true
+		}
+	}
+	for i, r := range results {
+		p := r.P
+		if old := listed[i]; old != nil {
+			var why string
+			if p, why = settle(r, *old); p == nil {
+				removed = append(removed, old.ID+" ("+old.Repo+"): "+why)
+			}
+		}
+		if p == nil || usedRepo[strings.ToLower(p.Repo)] {
+			continue // GitHub redirects renamed repositories to the same canonical repo.
+		}
+		usedRepo[strings.ToLower(p.Repo)] = true
+		ps = append(ps, *p)
+	}
+	sort.SliceStable(ps, func(i, j int) bool {
+		rank := func(p Project) int {
+			if p.Supported && !p.Finished {
+				return 0
+			}
+			if !p.Finished {
+				return 1
+			}
+			return 2
+		}
+		if rank(ps[i]) != rank(ps[j]) {
+			return rank(ps[i]) < rank(ps[j])
+		}
+		if a, b := policyRank[ps[i].AIPolicy], policyRank[ps[j].AIPolicy]; a != b {
+			return a > b
+		}
+		return strings.ToLower(ps[i].Game) < strings.ToLower(ps[j].Game)
+	})
+	for i := range ps {
+		if ps[i].ID == "" {
+			ps[i].ID = freeID(ps[i].Repo, used)
+		}
+	}
+	return ps, removed
 }
 
 type decompDev struct {
@@ -475,13 +556,14 @@ func (g *ghClient) scan(r repoInfo, isSeed bool) scanResult {
 		if err := g.api("repos/"+r.FullName, &full); err != nil {
 			res.Reason = "not found: " + err.Error()
 			res.Failed = len(g.failedFor(r.FullName)) > 0 || !strings.Contains(err.Error(), "HTTP 404")
+			res.Over = !res.Failed
 			return res
 		}
 		r = full
 		res.Repo = r.FullName
 	}
 	if r.Archived {
-		res.Reason = "archived"
+		res.Reason, res.Over = "archived", true
 		return res
 	}
 	if r.Fork && !isSeed {
@@ -554,11 +636,11 @@ func (g *ghClient) scan(r repoInfo, isSeed bool) scanResult {
 	}
 	pol := classify(repo, docs, agentFiles)
 	if pol.Kind == "banned" {
-		res.Reason = "refuses AI: " + strings.Join(pol.Bans, " | ")
+		res.Reason, res.Over = "refuses AI: "+strings.Join(pol.Bans, " | "), true
 		return res
 	}
 	if pol.Kind == "none" {
-		res.Reason = "no AI policy found"
+		res.Reason = noPolicy
 		return res
 	}
 
@@ -621,7 +703,7 @@ func (g *ghClient) scan(r repoInfo, isSeed bool) scanResult {
 	if !p.Supported {
 		switch p.Console {
 		case "GameCube", "Wii":
-			p.SupportNote = "This project uses a different build or checking setup. Spare Cycles cannot safely verify its work yet."
+			p.SupportNote = "This project uses a different build or checking setup. DecompQuest cannot safely verify its work yet."
 		default:
 			p.SupportNote = p.Console + " build and checking support has not been added yet."
 		}
@@ -849,10 +931,24 @@ func main() {
 		seed bool
 	}
 	var cands []cand
+	var now []Project
+	if err := readData(*out, &now); err != nil && !errors.Is(err, os.ErrNotExist) {
+		log.Fatal(err)
+	}
 	seen := map[string]bool{}
+	byRepo := map[string]*Project{}
+	for i := range now {
+		byRepo[strings.ToLower(now[i].Repo)] = &now[i]
+	}
 	for _, s := range seeds {
 		seen[strings.ToLower(s)] = true
 		cands = append(cands, cand{repoInfo{FullName: s}, true})
+	}
+	for _, p := range now { // before the searches, so that a renamed project is met under its listed entry first
+		if key := strings.ToLower(p.Repo); !seen[key] {
+			seen[key] = true
+			cands = append(cands, cand{repoInfo{FullName: p.Repo}, true})
+		}
 	}
 	if !*seedOnly {
 		listed, err := g.decompFunRepos()
@@ -902,6 +998,10 @@ func main() {
 	log.Printf("checking %d candidate repos", len(cands))
 
 	results := make([]scanResult, len(cands))
+	listed := make([]*Project, len(cands))
+	for i, c := range cands {
+		listed[i] = byRepo[strings.ToLower(c.r.FullName)]
+	}
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, 6)
 	for i, c := range cands {
@@ -916,8 +1016,10 @@ func main() {
 	wg.Wait()
 
 	var failed []string
-	for _, r := range results {
-		if r.Failed {
+	for i, r := range results {
+		if r.Failed && listed[i] != nil {
+			log.Printf("KEPT %s as it was: %s", r.Repo, clip(r.Reason, 300))
+		} else if r.Failed {
 			failed = append(failed, r.Repo+": "+r.Reason)
 		}
 	}
@@ -927,46 +1029,17 @@ func main() {
 		}
 		log.Fatalf("%d repos could not be read (rate limit or GitHub errors); not writing %s. Re-run later, or pass -allow-partial.", len(failed), *out)
 	}
-	var ps []Project
-	used := map[string]bool{}
-	usedRepo := map[string]bool{}
 	var refused []string
 	for _, r := range results {
-		if r.P == nil {
-			if strings.HasPrefix(r.Reason, "refuses AI") {
-				refused = append(refused, r.Repo+" — "+r.Reason)
-			} else if *verbose {
-				log.Printf("skip %s: %s", r.Repo, r.Reason)
-			}
-			continue
+		if strings.HasPrefix(r.Reason, "refuses AI") {
+			refused = append(refused, r.Repo+" — "+r.Reason)
+		} else if r.P == nil && *verbose {
+			log.Printf("skip %s: %s", r.Repo, r.Reason)
 		}
-		key := strings.ToLower(r.P.Repo)
-		if usedRepo[key] {
-			continue // GitHub redirects renamed repositories to the same canonical repo.
-		}
-		usedRepo[key] = true
-		ps = append(ps, *r.P)
 	}
-	sort.Slice(ps, func(i, j int) bool {
-		rank := func(p Project) int {
-			if p.Supported && !p.Finished {
-				return 0
-			}
-			if !p.Finished {
-				return 1
-			}
-			return 2
-		}
-		if rank(ps[i]) != rank(ps[j]) {
-			return rank(ps[i]) < rank(ps[j])
-		}
-		if ps[i].AIPolicy != ps[j].AIPolicy {
-			return ps[i].AIPolicy == "welcomes"
-		}
-		return strings.ToLower(ps[i].Game) < strings.ToLower(ps[j].Game)
-	})
-	for i := range ps {
-		ps[i].ID = makeID(ps[i].Repo, used)
+	ps, removed := weekly(results, listed)
+	for _, r := range removed {
+		log.Printf("REMOVED %s", clip(r, 400))
 	}
 	pins, err := pinnedOverlay(ps, *out, filepath.Join(filepath.Dir(*out), "pins.json"))
 	if err != nil {

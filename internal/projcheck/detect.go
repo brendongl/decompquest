@@ -38,7 +38,8 @@ var (
 	// a sentence that refuses AI work
 	aiNeg          = regexp.MustCompile(`(?i)(\bnot\s+(be\s+)?(accept|allow|permit|welcome|tolerat|consider|merg)\w*|\b(won't|will not|do not|don't|does not|cannot|can't|shall not|must not)\s+(be\s+)?(accept|allow|merge|take|review|use|submit|contribut)\w*|\bprohibit\w*|\bban(ned|s)?\b|\bforbid\w*|\bdisallow\w*|not permitted|\breject\w*|\bclosed?\s+(without|immediately)|\bno\s+(ai|llm|chatgpt|copilot|machine)\b|\brefus\w*|\b(never|please don't|please do not)\s+(use|submit|send|contribut)\w*|zero[- ]tolerance|\bnot (okay|ok|fine|welcome)\b)`)
 	aiYes          = regexp.MustCompile(`(?i)\b(welcome[sd]?|allowed|accepted|encouraged|permitted|fine to|ok to|okay to|happy to (accept|take|review)|feel free to use|ai[- ]first)\b`)
-	aiUsed         = regexp.MustCompile(`(?i)(\b(ai|llms?|claude|chat ?gpt|codex|copilot)\b.{0,100}\b(used|leveraged|helped|generated|wrote|written|created|built|assisted)\b|\b(written|created|built|made|generated)\b.{0,100}\b(with|using|by)\b.{0,40}\b(ai|llms?|claude|chat ?gpt|codex|copilot)\b|\bmulti-agent workflow\b)`)
+	aiWithout      = regexp.MustCompile(`(?i)\bwithout\b.{0,40}\b(ai|llms?|claude|chat ?gpt|codex|copilot)\b`)
+	aiUsed         = regexp.MustCompile(`(?i)(\b(ai|llms?|claude|chat ?gpt|codex|copilot)\b.{0,100}\b(used|leveraged|helped|generated|wrote|written|created|built|assisted)\b|\b(written|created|built|made|generated|ported|decompiled)\b.{0,100}\b(with|using|by)\b.{0,40}\b(ai|llms?|claude|chat ?gpt|codex|copilot)\b|\bmulti-agent workflow\b)`)
 	notAProjectBan = regexp.MustCompile(`(?i)(projects? that forbid it|repositories? that (forbid|ban|disallow)|no ai co-?author trailers?|no ai output is trusted on its own|no ai (is|was) involved in (merging|the merge))`)
 	// terms that name AI unambiguously (bare "agent"/"cursor"/"codex" alone is not enough for a welcome)
 	aiStrong = regexp.MustCompile(`(?i)(\bAI\b|\bLLMs?\b|language models?|chat ?gpt|\bcopilot\b|\bclaude\b|machine[- ]generated|\bai[- ]\w+)`)
@@ -139,7 +140,7 @@ func Classify(repo string, docs map[string]string, agentFiles []string) Policy {
 			if welcome == "" && aiStrong.MatchString(claim) && aiYes.MatchString(claim) {
 				welcome = fmt.Sprintf("%s: %q", n, Clip(s, 280))
 			}
-			if assisted == "" && aiUsed.MatchString(claim) {
+			if assisted == "" && aiUsed.MatchString(claim) && !aiWithout.MatchString(claim) {
 				assisted = fmt.Sprintf("%s: %q", n, Clip(s, 280))
 			}
 		}
