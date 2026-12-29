@@ -26,6 +26,7 @@ func setupLog() {
 		return
 	}
 	logger = log.New(f, "", log.LstdFlags)
+	log.SetOutput(f) // the web server reports a crashed page here; a Windows app has nowhere else to show it
 }
 
 // openBrowser opens a normal browser tab.
@@ -45,6 +46,9 @@ func openBrowser(u string) {
 
 // openAppWindow shows the UI in an app-style window (Edge/Chrome --app), else a browser tab.
 func openAppWindow(u string) {
+	if focusAppWindow() {
+		return
+	}
 	profile := filepath.Join(dataDir, "window")
 	args := []string{"--app=" + u, "--user-data-dir=" + profile, "--window-size=900,820", "--no-first-run", "--no-default-browser-check"}
 	var cands []string
@@ -85,9 +89,11 @@ func pickFolder(start string) string {
 	var c *exec.Cmd
 	switch runtime.GOOS {
 	case "windows":
-		ps := `Add-Type -AssemblyName System.Windows.Forms; $f = New-Object System.Windows.Forms.FolderBrowserDialog; ` +
+		// UTF-8 output keeps names like José intact; the topmost owner stops the picker opening behind the app.
+		ps := `[Console]::OutputEncoding = [Text.Encoding]::UTF8; Add-Type -AssemblyName System.Windows.Forms; ` +
+			`$o = New-Object System.Windows.Forms.Form -Property @{TopMost = $true}; $f = New-Object System.Windows.Forms.FolderBrowserDialog; ` +
 			`$f.Description = 'Choose a folder for DecompQuest'; $f.SelectedPath = '` + strings.ReplaceAll(start, "'", "''") + `'; ` +
-			`if ($f.ShowDialog() -eq 'OK') { $f.SelectedPath }`
+			`if ($f.ShowDialog($o) -eq 'OK') { $f.SelectedPath }`
 		c = newCmd("powershell", "-NoProfile", "-STA", "-Command", ps)
 	case "darwin":
 		c = newCmd("osascript", "-e", `POSIX path of (choose folder with prompt "Choose a folder for DecompQuest")`)
@@ -154,10 +160,42 @@ func fmtDur(d time.Duration) string {
 	return fmt.Sprintf("%dh %02dm", h, m)
 }
 
-func renameFile(a, b string) error { return os.Rename(a, b) }
-func chmodX(p string) error        { return os.Chmod(p, 0o755) }
+func renameFile(a, b string) error { return renameRetry(a, b) }
+
+// renameRetry waits out the moment a Windows virus scanner holds a freshly written file or folder open.
+// Elsewhere it is a plain rename.
+func renameRetry(a, b string) error {
+	for i := 0; ; i++ {
+		err := os.Rename(a, b)
+		if err == nil || i >= 25 || !fileBusy(err) {
+			return err
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+}
+
+// removeTree is os.RemoveAll with the same patience.
+func removeTree(p string) error {
+	for i := 0; ; i++ {
+		err := os.RemoveAll(p)
+		if err == nil || i >= 25 || !fileBusy(err) {
+			return err
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+}
+
+func chmodX(p string) error { return os.Chmod(p, 0o755) }
 
 func trayTick() <-chan time.Time { return time.After(3 * time.Second) }
+
+// blockedByWindows explains a build that failed because Windows refused to run one of its tools.
+func blockedByWindows(problem string, strict bool) string {
+	if !strict || !(strings.Contains(problem, "Application Control") || strings.Contains(problem, "4551") || strings.Contains(problem, "11c7")) {
+		return ""
+	}
+	return "Windows blocked one of this game's original build tools, so the shift is paused. The Windows setting Smart App Control only allows programs it already knows, and these compilers are 20 years old. Nothing was changed or handed in. DecompQuest cannot work on this PC while that setting is on; you can see it in Windows Security, under App & browser control."
+}
 
 // newCmd builds a child process that never pops a console window on Windows (the app has no console).
 func newCmd(name string, args ...string) *exec.Cmd {

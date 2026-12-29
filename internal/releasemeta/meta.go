@@ -22,12 +22,59 @@ func Present(path string) bool {
 	}
 	defer f.Close()
 	st, err := f.Stat()
-	if err != nil || st.Size() < 16 {
+	if err != nil {
+		return false
+	}
+	end := st.Size()
+	head := make([]byte, 4096)
+	n, _ := f.ReadAt(head, 0)
+	if table, size, _, ok := certificateTable(head[:n]); ok && size > 0 && table < end {
+		end = table
+	}
+	if end < 16 {
 		return false
 	}
 	b := make([]byte, 16)
-	_, err = f.ReadAt(b, st.Size()-16)
+	_, err = f.ReadAt(b, end-16)
 	return err == nil && string(b) == Footer
+}
+
+// certificateTable locates the Windows (Authenticode) signature of a PE file. fields are the places that
+// signing changes inside the file: the 4-byte checksum and the 8-byte pointer to the signature.
+func certificateTable(head []byte) (offset, size int64, fields [2]int, ok bool) {
+	if len(head) < 64 || string(head[:2]) != "MZ" {
+		return
+	}
+	pe := int(binary.LittleEndian.Uint32(head[60:]))
+	if pe < 64 || pe > len(head)-200 || string(head[pe:pe+4]) != "PE\x00\x00" {
+		return
+	}
+	optional := pe + 24
+	directories := optional + 96
+	if binary.LittleEndian.Uint16(head[optional:]) == 0x20b {
+		directories = optional + 112
+	}
+	fields = [2]int{optional + 64, directories + 4*8}
+	offset = int64(binary.LittleEndian.Uint32(head[fields[1]:]))
+	size = int64(binary.LittleEndian.Uint32(head[fields[1]+4:]))
+	return offset, size, fields, true
+}
+
+// WithoutAuthenticode returns the program as it was before Windows signing: the signature at the end is
+// cut off and the 12 header bytes that signing fills in are cleared again. Unsigned files come back as is.
+// The signature must be the last thing in the file, so nothing can hide behind it.
+func WithoutAuthenticode(snapshot []byte) ([]byte, error) {
+	offset, size, fields, ok := certificateTable(snapshot)
+	if !ok || (offset == 0 && size == 0) {
+		return snapshot, nil
+	}
+	if size < 8 || offset < 1024 || offset%8 != 0 || offset+size != int64(len(snapshot)) {
+		return nil, errors.New("the Windows signature is not at the end of the file")
+	}
+	raw := bytes.Clone(snapshot[:offset])
+	clear(raw[fields[0] : fields[0]+4])
+	clear(raw[fields[1] : fields[1]+8])
+	return raw, nil
 }
 
 type Metadata struct {
@@ -64,8 +111,12 @@ func Read(path string) (Metadata, error) {
 func ReadBytes(snapshot []byte) (Metadata, error) {
 	var m Metadata
 	bad := errors.New("release metadata is missing, invalid, or does not match the executable")
+	if len(snapshot) > 128<<20 {
+		return m, bad
+	}
+	snapshot, err := WithoutAuthenticode(snapshot)
 	size := int64(len(snapshot))
-	if size < 21 || size > 128<<20 {
+	if err != nil || size < 21 {
 		return m, bad
 	}
 	f := bytes.NewReader(snapshot)

@@ -49,14 +49,7 @@ func scanHardware(extra string) Hardware {
 
 func candidateDrives(home string) []string {
 	if runtime.GOOS == "windows" {
-		var out []string
-		for c := 'C'; c <= 'Z'; c++ {
-			p := string(c) + `:\`
-			if _, err := os.Stat(p); err == nil {
-				out = append(out, p)
-			}
-		}
-		return out
+		return windowsDrives()
 	}
 	out := []string{home}
 	for _, base := range []string{"/mnt", "/media", "/run/media/" + filepath.Base(home), "/Volumes"} {

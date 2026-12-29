@@ -1,0 +1,179 @@
+<div class="page add-page">
+  <header class="page-head">
+    <h1>Add your decomp project</h1>
+    <p>DecompQuest users can send your project small, finished pieces: functions their AI rebuilt and their own PC checked byte for byte. You decide if, how much and on what terms. The agreement is one small file in your own repository.</p>
+  </header>
+
+  <noscript>
+    <section class="by-hand">
+      <h2>Without JavaScript</h2>
+      <p class="lead">This page fills in the file for you, and that part needs JavaScript. You can write it yourself: put a file named <code>decompquest.json</code> in the top folder of your default branch, starting from this one. <a href="team-file.html">Every entry explained</a>.</p>
+      <pre class="file-text">{
+  "$schema": "https://decompquest.com/decompquest.schema.json",
+  "schema": 1,
+  "repo": "your-team/your-project",
+  "acceptsAI": true,
+  "noGameFiles": true,
+  "contact": "your-github-name",
+  "maxOpen": 3,
+  "batch": 3
+}</pre>
+      <p>Then <a href="https://github.com/brendongl/decompquest/issues/new?title=Add+a+project">open an issue with your repository's address</a> so we know where to look.</p>
+    </section>
+  </noscript>
+
+  <div id="add-app" hidden>
+    <form id="find" class="find" novalidate>
+      <label for="repo">Your repository on GitHub</label>
+      <div class="find-row">
+        <input id="repo" name="repo" type="text" inputmode="url" autocomplete="url" autocapitalize="none" spellcheck="false" placeholder="https://github.com/owner/name" aria-describedby="find-note">
+        <button class="button button-primary" type="submit">Look it up</button>
+      </div>
+      <p id="find-note" class="note">We only read what is public. Nothing is sent in or listed yet.</p>
+      <p id="find-message" class="message" role="status" hidden></p>
+    </form>
+
+    <div id="rest" hidden>
+      <section aria-labelledby="read-heading">
+        <h2 id="read-heading">What we could read</h2>
+        <p id="read-lead" class="lead"></p>
+        <dl id="facts" class="read-facts"></dl>
+        <p id="outlook" class="outlook"></p>
+        <ul id="outlook-details" class="outlook-details" hidden></ul>
+      </section>
+
+      <section class="agree" aria-labelledby="agree-heading">
+        <form id="terms" class="terms" novalidate>
+          <h2 id="agree-heading">What you decide</h2>
+
+          <fieldset>
+            <legend>Do you take pull requests that AI helped write, from people outside your team?</legend>
+            <p class="why">This is the agreement itself. Without a yes, nobody sends you anything.</p>
+            <label class="choice"><input type="radio" name="acceptsAI" value="yes"> <span>Yes</span></label>
+            <label class="choice"><input type="radio" name="acceptsAI" value="no"> <span>No</span></label>
+            <p id="ai-no" class="message" hidden>Then there is nothing more to do here. If somebody listed your project without asking, commit the file on this page: it says no, and we follow it.</p>
+          </fieldset>
+
+          <div id="terms-more" hidden>
+            <div class="field" id="version-field" hidden>
+              <label for="version">Which version of the game should people work on?</label>
+              <p class="why">Your repository holds more than one. People need exactly the right disc.</p>
+              <select id="version" name="version"></select>
+            </div>
+
+            <div class="field pair">
+              <div>
+                <label for="maxOpen">Open pull requests at once</label>
+                <p class="why">From all DecompQuest users together. When it is full, work waits on their computers. 0 means none for now.</p>
+                <input id="maxOpen" name="maxOpen" type="number" inputmode="numeric" min="0" max="10" value="3">
+              </div>
+              <div>
+                <label for="batch">Functions in one pull request</label>
+                <p class="why">Fewer are easier to review. More mean fewer requests.</p>
+                <input id="batch" name="batch" type="number" inputmode="numeric" min="1" max="50" value="3">
+              </div>
+            </div>
+
+            <fieldset>
+              <legend>How do people claim work in your project?</legend>
+              <p class="why">So nobody does the same file twice. We always skip files that are in an open pull request or named in an open issue.</p>
+              <label class="choice"><input type="radio" name="claim" value="none" checked> <span>They do not have to. The pull request is enough</span></label>
+              <label class="choice"><input type="radio" name="claim" value="issue"> <span>They open an issue for the file first</span></label>
+              <div id="claim-more" class="sub-field" hidden>
+                <label for="claimTitle">Title of that issue</label>
+                <input id="claimTitle" name="claimTitle" type="text" value="claim: {file}" maxlength="120">
+                <p class="why">{file} becomes the file's path. DecompQuest cannot open claim issues yet, so your project waits under “Coming later” until it can.</p>
+              </div>
+            </fieldset>
+
+            <div class="field">
+              <label for="contact">Who can we ask?</label>
+              <p class="why">A GitHub account from your team. It is public in the file. We write only if something about the listing is unclear.</p>
+              <input id="contact" name="contact" type="text" autocapitalize="none" spellcheck="false" maxlength="39" placeholder="github-name">
+            </div>
+
+            <details class="more-terms">
+              <summary>Rules only some projects need</summary>
+              <div class="field">
+                <label for="doNotTouch">Files or folders to leave alone</label>
+                <p class="why">One per line, such as <code>src/dolphin/</code>. Nobody's AI is given work there.</p>
+                <textarea id="doNotTouch" name="doNotTouch" rows="3" spellcheck="false"></textarea>
+              </div>
+              <div class="field">
+                <label for="aiConditions">Conditions for AI work</label>
+                <p class="why">One line, shown to people before they start.</p>
+                <input id="aiConditions" name="aiConditions" type="text" maxlength="200">
+              </div>
+              <div class="field">
+                <label for="rules">What a pull request must say or show</label>
+                <p class="why">One wish per line, up to 10. People see them before they send.</p>
+                <textarea id="rules" name="rules" rows="3"></textarea>
+              </div>
+              <div class="field">
+                <label for="pullTitle">Pull request title</label>
+                <p class="why">Leave it empty for ours. You can use {file} and {count}.</p>
+                <input id="pullTitle" name="pullTitle" type="text" maxlength="120" placeholder="Match {count} functions in {file}">
+              </div>
+              <div class="field pair">
+                <div>
+                  <label for="branchPrefix">Start of branch names</label>
+                  <p class="why">One word and a slash, if your tools look at it.</p>
+                  <input id="branchPrefix" name="branchPrefix" type="text" autocapitalize="none" spellcheck="false" maxlength="21" placeholder="decompquest/">
+                </div>
+                <div>
+                  <label for="targetBranch">Branch to send to</label>
+                  <p class="why">Only if it is not your default branch.</p>
+                  <input id="targetBranch" name="targetBranch" type="text" autocapitalize="none" spellcheck="false" maxlength="100">
+                </div>
+              </div>
+              <div class="field">
+                <label for="extraCheck">Another check work has to pass</label>
+                <p class="why">For example <code>python tools/check.py</code>. We never run a command from a form, so a person adds this first and your project waits under “Coming later” until then.</p>
+                <input id="extraCheck" name="extraCheck" type="text" autocapitalize="none" spellcheck="false" maxlength="200">
+              </div>
+              <div class="field">
+                <label for="progressUrl">Public progress page</label>
+                <p class="why">Lets people see how far you are. We find decomp.dev by ourselves.</p>
+                <input id="progressUrl" name="progressUrl" type="url" autocapitalize="none" spellcheck="false" maxlength="200" placeholder="https://">
+              </div>
+            </details>
+          </div>
+
+          <label class="choice confirm"><input type="checkbox" id="noGameFiles" name="noGameFiles"> <span>The repository holds no files from the original game: no disc image, no program file, no extracted art or sound.</span></label>
+          <p class="why">We cannot list a project that shares the game itself. We look for such files too.</p>
+        </form>
+
+        <aside class="file-panel" aria-labelledby="file-heading">
+          <h2 id="file-heading">Your agreement</h2>
+          <p class="why">Commit this file as <code>decompquest.json</code> in the top folder of <span id="file-branch">your default branch</span>. Only your team can do that, and that is how we know the yes is yours.</p>
+          <pre id="file" class="file-text" tabindex="0" aria-label="Contents of decompquest.json"></pre>
+          <ul id="todo" class="todo" aria-live="polite"></ul>
+          <div id="file-actions" class="file-actions">
+            <a id="create" class="button button-primary" target="_blank" rel="noopener">Create this file on GitHub</a>
+            <div class="small-actions">
+              <button id="copy" class="text-button" type="button">Copy</button>
+              <button id="download" class="text-button" type="button">Download</button>
+              <a href="team-file.html">What the entries mean</a>
+            </div>
+          </div>
+          <div class="send">
+            <button id="send" class="button button-secondary" type="button">Send in this project</button>
+            <p class="why">You can do this before or after the file is there. It only tells us where to look.</p>
+            <p id="send-message" class="message" role="status" hidden></p>
+          </div>
+        </aside>
+      </section>
+    </div>
+  </div>
+
+  <section aria-labelledby="next-heading">
+    <h2 id="next-heading">What happens next</h2>
+    <ol class="steps">
+      <li><span class="step-number">1</span><div><h3>We look for your file</h3><p>Every few minutes, on your default branch. A copy in a fork or on another branch does not count.</p></div></li>
+      <li><span class="step-number">2</span><div><h3>We read the project again</h3><p>Game, console, version and checksum come from your repository, not from this page. Your build scripts would run on other people's computers, so they are compared with the public decomp-toolkit template.</p></div></li>
+      <li><span class="step-number">3</span><div><h3>Your project is listed</h3><p>GameCube and Wii projects with only ordinary settings can be worked on soon after. Everything else shows under “Coming later”, with the reason, until a person has looked at it.</p></div></li>
+      <li><span class="step-number">4</span><div><h3>You stay in charge</h3><p>Change the file to change your limits. Set <code>"paused": true</code> or delete it, and sending stops within the hour.</p></div></li>
+    </ol>
+  </section>
+</div>
+<script src="add.js" defer></script>

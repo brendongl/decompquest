@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -104,6 +105,7 @@ func newMux() http.Handler {
 		if k := r.URL.Query().Get("k"); k != "" && k == getConfig().LinkSecret {
 			http.SetCookie(w, &http.Cookie{Name: "sc_key", Value: k, Path: "/", MaxAge: 365 * 86400, HttpOnly: true, SameSite: http.SameSiteLaxMode})
 		}
+		w.Header().Set("Cache-Control", "private, no-cache") // an update must reach browsers and proxies at once
 		static.ServeHTTP(w, r)
 	})
 
@@ -124,6 +126,8 @@ func newMux() http.Handler {
 				return
 			}
 			h(w, r)
+			// Closing a connection with part of the request unread resets it, and Windows then drops our answer.
+			_, _ = io.Copy(io.Discard, io.LimitReader(r.Body, 1<<20))
 		})
 	}
 
@@ -136,6 +140,10 @@ func newMux() http.Handler {
 	})
 	get("/api/projects", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, allProjects()) })
 	get("/api/provider", func(w http.ResponseWriter, r *http.Request) {
+		if !canControl(r) { // it names the AI account
+			httpErr(w, 403, "Only the owner of this DecompQuest can see the AI sign-in. Open the full private link to get the controls.")
+			return
+		}
 		writeJSON(w, map[string]any{
 			"claude": claudeStatus(), "codex": codexStatus(),
 			"opencode": ProviderStatus{Installed: opencodeBin() != ""},
@@ -190,6 +198,7 @@ func newMux() http.Handler {
 		}
 		delete(patch, "installId")
 		delete(patch, "linkSecret")
+		delete(patch, "consentAt")   // only the notice's own tick may set this
 		delete(patch, "shiftActive") // shift changes go through the Start/Pause endpoint
 		if err := validateConfigPatch(patch); err != nil {
 			httpErr(w, 400, err.Error())
@@ -248,18 +257,28 @@ func newMux() http.Handler {
 	})
 	registerUpdateRoutes(get, post)
 	registerQuotaRoutes(post)
+	registerSetupRoutes(post)
+	registerDemoRoutes(get, post)
+	registerMapRoutes(get, post)
+	registerArtRoutes(get)
+	registerHandInRoutes(get, post)
+	registerReportRoutes(get, post)
 	post("/api/folder/pick", true, func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]string{"path": pickFolder(getConfig().WorkDir)})
 	})
 	post("/api/library/start", true, func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
-			Path string `json:"path"`
+			Path  string   `json:"path"`
+			Paths []string `json:"paths"`
 		}
-		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&in) != nil {
+		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&in) != nil {
 			httpErr(w, 400, "Enter a folder path.")
 			return
 		}
-		if err := startLibrary(in.Path); err != nil {
+		if in.Path != "" {
+			in.Paths = append(in.Paths, in.Path)
+		}
+		if err := startLibrary(in.Paths...); err != nil {
 			httpErr(w, 400, err.Error())
 			return
 		}
@@ -364,16 +383,14 @@ func newMux() http.Handler {
 			for i := range c.Projects {
 				if c.Projects[i].ID == in.ID {
 					c.Projects[i].Enabled = in.Enabled
-				} else if in.Enabled {
-					c.Projects[i].Enabled = false // one game at a time
 				}
 			}
 		})
-		stMu.Lock()
-		if !in.Enabled && live.Project == in.ID && shCancel != nil {
-			shCancel()
+		if in.Enabled {
+			wakeShift()
+		} else {
+			stopRunner(in.ID)
 		}
-		stMu.Unlock()
 		writeJSON(w, map[string]bool{"ok": true})
 	})
 	post("/api/piece/retry", false, func(w http.ResponseWriter, r *http.Request) {
@@ -387,7 +404,7 @@ func newMux() http.Handler {
 		found := false
 		withState(func() {
 			for _, p := range st.Pieces {
-				if p.ID == in.ID && p.Status == "tricky" {
+				if p.ID == in.ID && p.Status == "tricky" && !p.Blocked {
 					p.RetryRequested = true
 					found = true
 					break
@@ -412,6 +429,10 @@ func newMux() http.Handler {
 		_ = json.NewDecoder(r.Body).Decode(&in)
 		switch in.Action {
 		case "start":
+			if getConfig().ConsentAt == "" {
+				httpErr(w, 409, consentNeeded)
+				return
+			}
 			h := getConfig().ShiftHours
 			if in.Hours != nil {
 				h = *in.Hours
@@ -435,6 +456,10 @@ func newMux() http.Handler {
 		writeJSON(w, map[string]bool{"ok": true})
 	})
 	post("/api/setup/finish", true, func(w http.ResponseWriter, r *http.Request) {
+		if getConfig().ConsentAt == "" {
+			httpErr(w, 409, consentNeeded)
+			return
+		}
 		withConfig(func(c *Config) { c.SetupDone = true })
 		startShift(getConfig().ShiftHours)
 		go sendStats()
@@ -448,6 +473,10 @@ func newMux() http.Handler {
 		writeJSON(w, deviceState())
 	})
 	get("/api/github", func(w http.ResponseWriter, r *http.Request) {
+		if !canControl(r) { // the account name and a live sign-in code are for the owner only
+			httpErr(w, 403, "Only the owner of this DecompQuest can see the GitHub sign-in. Open the full private link to get the controls.")
+			return
+		}
 		writeJSON(w, map[string]any{"flow": deviceState(), "user": getConfig().GitHubUser, "configured": githubClientID != ""})
 	})
 	post("/api/quit", true, func(w http.ResponseWriter, r *http.Request) {
@@ -494,6 +523,11 @@ type ProjectView struct {
 	NowPct   float64 `json:"nowPct"`
 	MyPct    float64 `json:"myPct"`
 	Working  bool    `json:"working"`
+	Mode     string  `json:"mode,omitempty"` // what its own line says while a shift is on
+	Reason   string  `json:"reason,omitempty"`
+	// Available projects run on this computer; the others say why not in plain words.
+	Available bool   `json:"available"`
+	Later     string `json:"later,omitempty"`
 }
 
 func buildState(r *http.Request) map[string]any {
@@ -502,10 +536,16 @@ func buildState(r *http.Request) map[string]any {
 	pieces := make([]Piece, 0, len(st.Pieces))
 	for i := len(st.Pieces) - 1; i >= 0; i-- {
 		pieces = append(pieces, *st.Pieces[i])
+		pieces[len(pieces)-1].Branch = "" // names the GitHub account
 	}
 	lv := live
+	modes := map[string]Live{}
+	for id, l := range lives {
+		modes[id] = *l
+	}
 	lv.Log = append([]string(nil), live.Log...)
 	wk, reset, spend, shiftEnd, shiftStart := st.WeeklyPct, st.ResetAt, st.SpendWeek, st.ShiftEnd, st.ShiftStart
+	pace := st.Pace
 	usageAt, usageProvider := st.UsageAt, st.UsageProvider
 	if usageProvider != c.Provider {
 		wk = -1
@@ -529,7 +569,7 @@ func buildState(r *http.Request) map[string]any {
 		if p.Status == "accepted" {
 			accepted++
 		}
-		if p.Status == "sent" || p.Status == "ready" {
+		if p.Status == "sent" { // shown as "waiting for review"; finished work still here has its own line
 			waiting++
 		}
 	}
@@ -541,11 +581,13 @@ func buildState(r *http.Request) map[string]any {
 	for _, p := range allProjects() {
 		ch, ok := sel[p.ID]
 		available := projectAvailable(p)
-		v := ProjectView{Project: p, Selected: ok && available, Enabled: ch.Enabled && available, GameOK: ch.GameOK, GameFile: ch.GameFile, NowPct: p.ProgressPct, MyPct: my[p.ID]}
+		v := ProjectView{Project: p, Selected: ok && available, Enabled: ch.Enabled && available, GameOK: ch.GameOK, GameFile: ch.GameFile, NowPct: p.ProgressPct, MyPct: my[p.ID],
+			Available: available, Later: laterReason(p)}
 		if x, ok := pp[p.ID]; ok && x > 0 {
 			v.NowPct = x
 		}
-		v.Working = lv.Project == p.ID && (lv.Mode == "working" || lv.Mode == "verifying" || lv.Mode == "setup")
+		v.Mode, v.Reason = modes[p.ID].Mode, modes[p.ID].Reason
+		v.Working = liveRank[v.Mode] > 1
 		views = append(views, v)
 	}
 	sort.SliceStable(views, func(i, j int) bool { return views[i].Selected && !views[j].Selected })
@@ -564,6 +606,8 @@ func buildState(r *http.Request) map[string]any {
 		"config":   c.public(),
 		"live":     lv,
 		"pieces":   pieces,
+		"fights":   currentFights(pieces),
+		"pace":     pace,
 		"projects": views,
 		"stats": map[string]any{"finished": finished, "accepted": accepted, "waiting": waiting, "thisWeek": thisWeek,
 			"myPct": my},
@@ -575,6 +619,7 @@ func buildState(r *http.Request) map[string]any {
 		"remote":         map[string]any{"status": remote, "link": publicLink(c)},
 		"community":      cm,
 		"handInDisabled": disableHandIn,
+		"handIn":         handInView(canControl(r)),
 		"preview":        previewBuild == "true",
 		"canControl":     canControl(r),
 		"canConfigure":   canConfigure(r),

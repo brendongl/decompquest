@@ -5,6 +5,7 @@ on:
   push:
     branches: [main]
   merge_group:
+  workflow_dispatch: # submissions.yml starts it for the pull requests that workflow opens
 
 permissions:
   contents: read
@@ -27,7 +28,7 @@ jobs:
           go-version-file: go.mod
           cache: true
       - name: Formatting
-        run: test -z "$(gofmt -l app scanner relay internal webui)"
+        run: test -z "$(gofmt -l app gameart registry scanner relay service internal webui)"
       - name: Unit tests
         run: go test ./...
       - name: Race tests
@@ -35,9 +36,14 @@ jobs:
       - name: Static checks
         run: |
           go vet ./...
-          node --check webui/static/app.js
+          for f in webui/static/*.js; do node --check "$f"; done
           python3 site/test_site.py
           python3 tools/package_release_test.py
+          python3 internal/projcheck/buildcheck/test_buildcheck.py
+          python3 tools/ci/registry_merge_test.py
+          python3 tools/ci/listing_merge_test.py
+          python3 tools/ci/script_facts_test.py
+          python3 tools/ci/review_requests_test.py
           python3 tools/release_config_test.py
           python3 -m py_compile tools/*.py tools/ci/*.py maintainer/*.py 2>/dev/null || \
             python3 -m py_compile tools/*.py tools/ci/*.py
@@ -87,6 +93,8 @@ jobs:
           persist-credentials: false
       - name: Build the exact pull request
         run: docker build --pull -t sparecycles:pr-check .
+      - name: Build the report service
+        run: docker build --pull -f service/Dockerfile -t decompquest-service:pr-check .
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.12"

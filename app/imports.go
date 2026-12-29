@@ -206,7 +206,7 @@ func replaceImported(staged, dest string) error {
 	old := filepath.Join(backup, "game")
 	moved := false
 	if _, err = os.Stat(dest); err == nil {
-		if err = os.Rename(dest, old); err != nil {
+		if err = renameRetry(dest, old); err != nil {
 			os.Remove(backup)
 			return err
 		}
@@ -215,9 +215,9 @@ func replaceImported(staged, dest string) error {
 		os.Remove(backup)
 		return err
 	}
-	if err = os.Rename(staged, dest); err != nil {
+	if err = renameRetry(staged, dest); err != nil {
 		if moved {
-			if restore := os.Rename(old, dest); restore != nil {
+			if restore := renameRetry(old, dest); restore != nil {
 				return fmt.Errorf("could not install game or restore previous copy; previous copy retained in %s", backup)
 			}
 		}

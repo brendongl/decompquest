@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"reflect"
 	"runtime"
 	"testing"
 )
@@ -22,14 +21,6 @@ func TestDecompdecompCatalogueEntryNeedsReviewedRepository(t *testing.T) {
 	}
 	if p, _ := ddApply(Project{Repo: "ensapra/champions-of-norrath", AIPolicy: "unknown"}); p.Supported {
 		t.Fatal("unconfirmed AI policy must stay unsupported")
-	}
-}
-
-func TestClaudeIsolationUsesOnlyFlagsTheCLIHas(t *testing.T) {
-	got := isolationFlags("  --safe-mode                 Start\n  --setting-sources <s>  x\n")
-	want := []string{"--safe-mode", "--setting-sources", ""}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("got %q", got)
 	}
 }
 

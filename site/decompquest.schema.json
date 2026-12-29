@@ -1,0 +1,33 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://decompquest.com/decompquest.schema.json",
+  "title": "DecompQuest team file",
+  "description": "A game project's agreement to receive DecompQuest work. See https://decompquest.com/team-file.html",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "repo", "acceptsAI", "noGameFiles", "contact"],
+  "properties": {
+    "$schema": {"type": "string"},
+    "schema": {"const": 1},
+    "repo": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_.-]{1,100}$", "description": "This repository, as owner/name."},
+    "acceptsAI": {"type": "boolean", "description": "Do you take pull requests that AI helped write, from people outside your team?"},
+    "aiConditions": {"$ref": "#/definitions/line", "description": "One line that people see before they start."},
+    "noGameFiles": {"const": true, "description": "The repository holds no files from the original game."},
+    "contact": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{0,38}$", "description": "A GitHub account on your team."},
+    "paused": {"type": "boolean", "default": false, "description": "true stops all sending."},
+    "pauseReason": {"$ref": "#/definitions/line"},
+    "maxOpen": {"type": "integer", "minimum": 0, "maximum": 10, "default": 3, "description": "Open DecompQuest pull requests at once, from all users together."},
+    "batch": {"type": "integer", "minimum": 1, "maximum": 50, "default": 3, "description": "Functions in one pull request."},
+    "version": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,39}$", "description": "The folder in config/ people should work on."},
+    "claim": {"enum": ["none", "issue"], "default": "none", "description": "issue: people open an issue for a file first."},
+    "claimTitle": {"type": "string", "maxLength": 120, "pattern": "\\{file\\}"},
+    "pullTitle": {"type": "string", "maxLength": 120, "description": "Can use {file} and {count}."},
+    "branchPrefix": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,19}/$"},
+    "targetBranch": {"type": "string", "pattern": "^[A-Za-z0-9_][A-Za-z0-9_./-]{0,99}$"},
+    "doNotTouch": {"type": "array", "maxItems": 30, "items": {"type": "string", "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.*+/ -]{0,119}$"}},
+    "extraCheck": {"$ref": "#/definitions/line", "description": "Never run by DecompQuest. A person adds it to the app first."},
+    "rules": {"type": "array", "maxItems": 10, "items": {"allOf": [{"$ref": "#/definitions/line"}, {"minLength": 1}]}},
+    "progressUrl": {"type": "string", "maxLength": 200, "pattern": "^https://"}
+  },
+  "definitions": {"line": {"type": "string", "maxLength": 200, "pattern": "^[^\\u0000-\\u001f]*$"}}
+}

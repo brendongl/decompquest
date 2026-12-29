@@ -1,0 +1,118 @@
+{
+  "fsa": {
+    "heroes": [
+      {"name": "Green Link", "scale": 2, "frames": {
+        "idle": ["GC4Sword_usa/data.arc:link/0/12"], "run": ["GC4Sword_usa/data.arc:link/{4-7}/12"],
+        "slash": ["GC4Sword_usa/data.arc:link/{32-38}/12"], "stab": ["GC4Sword_usa/data.arc:link/67/12", "GC4Sword_usa/data.arc:link/{197-199}/12"],
+        "spin": ["GC4Sword_usa/data.arc:link/{143-150}/12"], "duck": ["GC4Sword_usa/data.arc:link/{168-170}/12"],
+        "win": ["GC4Sword_usa/data.arc:link/{230-232}/12"], "rest": ["GC4Sword_usa/data.arc:link/16/12"]}},
+      {"name": "Red Link", "scale": 2, "frames": {
+        "idle": ["GC4Sword_usa/data.arc:link/0/13"], "run": ["GC4Sword_usa/data.arc:link/{4-7}/13"],
+        "slash": ["GC4Sword_usa/data.arc:link/{32-38}/13"], "stab": ["GC4Sword_usa/data.arc:link/67/13", "GC4Sword_usa/data.arc:link/{197-199}/13"],
+        "spin": ["GC4Sword_usa/data.arc:link/{143-150}/13"], "duck": ["GC4Sword_usa/data.arc:link/{168-170}/13"],
+        "win": ["GC4Sword_usa/data.arc:link/{230-232}/13"], "rest": ["GC4Sword_usa/data.arc:link/16/13"]}},
+      {"name": "Blue Link", "scale": 2, "frames": {
+        "idle": ["GC4Sword_usa/data.arc:link/0/14"], "run": ["GC4Sword_usa/data.arc:link/{4-7}/14"],
+        "slash": ["GC4Sword_usa/data.arc:link/{32-38}/14"], "stab": ["GC4Sword_usa/data.arc:link/67/14", "GC4Sword_usa/data.arc:link/{197-199}/14"],
+        "spin": ["GC4Sword_usa/data.arc:link/{143-150}/14"], "duck": ["GC4Sword_usa/data.arc:link/{168-170}/14"],
+        "win": ["GC4Sword_usa/data.arc:link/{230-232}/14"], "rest": ["GC4Sword_usa/data.arc:link/16/14"]}},
+      {"name": "Purple Link", "scale": 2, "frames": {
+        "idle": ["GC4Sword_usa/data.arc:link/0/15"], "run": ["GC4Sword_usa/data.arc:link/{4-7}/15"],
+        "slash": ["GC4Sword_usa/data.arc:link/{32-38}/15"], "stab": ["GC4Sword_usa/data.arc:link/67/15", "GC4Sword_usa/data.arc:link/{197-199}/15"],
+        "spin": ["GC4Sword_usa/data.arc:link/{143-150}/15"], "duck": ["GC4Sword_usa/data.arc:link/{168-170}/15"],
+        "win": ["GC4Sword_usa/data.arc:link/{230-232}/15"], "rest": ["GC4Sword_usa/data.arc:link/16/15"]}}
+    ],
+    "enemies": [
+      {"name": "Big Poe ghost", "fly": 6, "frames": {"idle": ["GC4Sword_usa/data.arc:timg/e_obake_{0-3}.bti"], "attack": ["GC4Sword_usa/data.arc:timg/e_obake_{4-5}.bti"]}},
+      {"name": "Gohma", "frames": {"idle": ["GC4Sword_usa/data.arc:timg/e_goma_yoko_{0-3}.bti"], "hurt": ["GC4Sword_usa/data.arc:timg/e_goma_toji_{0-3}.bti"]}},
+      {"name": "Dodongo", "frames": {"idle": ["GC4Sword_usa/data.arc:timg/e-dod_aruki_yoko_{0-2}.bti"], "attack": ["GC4Sword_usa/data.arc:timg/e-dod_kuchi_yoko_{0-1}.bti"], "hurt": ["GC4Sword_usa/data.arc:timg/e-dod_hara_yoko.bti"]}},
+      {"name": "Tektite", "frames": {"idle": ["GC4Sword_usa/data.arc:timg/e_tes_aruki_{0-3}.bti"], "attack": ["GC4Sword_usa/data.arc:timg/e_tes_nobi_{0-3}.bti"]}},
+      {"name": "Igol", "scale": 1.5, "frames": {"idle": ["GC4Sword_usa/data.arc:timg/e_igol_yoko_{0-3}.bti"], "hurt": ["GC4Sword_usa/data.arc:timg/e_igol_yoko_toji.bti"]}}
+    ],
+    "bosses": [
+      {"name": "Phantom Ganon", "frames": {"idle": ["GC4Sword_usa/Boss/boss1.arc:fganon/wait_{00-28:4}_u.bti"], "attack": ["GC4Sword_usa/Boss/boss1.arc:fganon/kenhuri_{05-07:2}.bti", "GC4Sword_usa/Boss/boss1.arc:fganon/kenhuri_09_l.bti"], "hurt": ["GC4Sword_usa/Boss/boss1.arc:fganon/yarare_{02-14:4}.bti"], "dead": ["GC4Sword_usa/Boss/boss1.arc:fganon/dawn_{00-16:4}.bti"]}},
+      {"name": "Vaati's eye", "scale": 1.5, "fly": 6, "frames": {"idle": ["GC4Sword_usa/Boss/boss2.arc:wart/wart_eye4.bti", "GC4Sword_usa/Boss/boss2.arc:wart/wart_eye_left.bti"], "attack": ["GC4Sword_usa/Boss/boss2.arc:wart/wart_eye_red{1-3}.bti"], "hurt": ["GC4Sword_usa/Boss/boss2.arc:wart/wart_eye{3-1}.bti"]}},
+      {"name": "Helmaroc King", "scale": 0.75, "fly": 8, "frames": {"idle": ["GC4Sword_usa/Boss/boss3.arc:grock/fly_{0001-0027:2}.bti"], "hurt": ["GC4Sword_usa/Boss/boss3.arc:grock/damage1_1_{0001-0013:2}.bti"]}},
+      {"name": "Big Poe", "fly": 5, "frames": {"idle": ["GC4Sword_usa/Boss/boss4.arc:bigpoo/boss_p_fly_{01-04}.bti"], "attack": ["GC4Sword_usa/Boss/boss4.arc:bigpoo/boss_p_haki_{01-08}.bti"], "hurt": ["GC4Sword_usa/Boss/boss4.arc:bigpoo/boss_p_d_fly_{01-06}.bti"]}},
+      {"name": "Frostare", "fly": 6, "frames": {"idle": ["GC4Sword_usa/Boss/boss7.arc:iceboss/boss_koori_fly_{01-03}.bti"], "attack": ["GC4Sword_usa/Boss/boss7.arc:iceboss/boss_koori_fly_hiraku_{01-03}.bti"], "hurt": ["GC4Sword_usa/Boss/boss7.arc:iceboss/boss_koori_tsuiraku_{01-05}.bti"]}},
+      {"name": "Ganon", "frames": {"idle": ["GC4Sword_usa/Boss/boss8.arc:ganon/boss_butag_demo_{01-05}.bti"], "attack": ["GC4Sword_usa/Boss/boss8.arc:ganon/boss_butag_kougeki_nage_{04-06}.bti"], "hurt": ["GC4Sword_usa/Boss/boss8.arc:ganon/boss_butag_noke_{01-06}.bti"], "dead": ["GC4Sword_usa/Boss/boss8.arc:ganon/boss_butag_shometsu_{01-07}.bti"]}}
+    ],
+    "stages": [
+      {"from": "GC4Sword_usa/Boss/boss1.arc:timg/bg_piramid.bti", "y": 0.08},
+      {"from": "GC4Sword_usa/Boss/boss7.arc:timg/bg_opening.bti", "y": 0.5},
+      {"from": "GC4Sword_usa/map1.arc:timg/kk_worldmap_01.bti", "y": 0.35},
+      {"from": "GC4Sword_usa/Boss/battle1.arc:timg/wall.bti", "y": 0.5}
+    ]
+  },
+  "sms-english": {
+    "heroes": [
+      {"name": "Mario", "head": "data/game_6.szs:timg/mario_icon.bti", "flip": true, "look": {"skin": "#f0b98a", "shirt": "#d8262c", "pants": "#2b4ec4", "glove": "#ffffff", "band": "#d8262c", "hair": "#5a2d16"}},
+      {"name": "Mario", "head": "data/guide.szs:timg/guide_mario.bti", "look": {"skin": "#f0b98a", "shirt": "#d8262c", "pants": "#2b4ec4", "glove": "#ffffff", "band": "#d8262c", "hair": "#5a2d16"}}
+    ],
+    "enemies": [
+      {"name": "Fish", "fly": 8, "frames": {"idle": ["data/guide.szs:timg/guide_draw_fish_{1-2}.bti"]}},
+      {"name": "Pink fish", "fly": 8, "frames": {"idle": ["data/guide.szs:timg/guide_draw_fish_3.bti"]}},
+      {"name": "Noki", "frames": {"idle": ["data/guide.szs:timg/guide_draw_mare.bti"]}},
+      {"name": "Pianta", "frames": {"idle": ["data/guide.szs:timg/guide_draw_monte.bti"]}},
+      {"name": "Balloon", "fly": 10, "scale": 1.5, "frames": {"idle": ["data/game_6.szs:timg/balloon_icon.bti"]}}
+    ],
+    "bosses": [
+      {"name": "Steamship", "scale": 1.5, "frames": {"idle": ["data/guide.szs:timg/guide_draw_ship_{1-2}.bti"]}},
+      {"name": "Sunflower", "scale": 1.5, "frames": {"idle": ["data/guide.szs:timg/guide_draw_sunflower.bti"]}},
+      {"name": "Pianta chief", "scale": 2, "frames": {"idle": ["data/game_6.szs:timg/monte_icon.bti"]}}
+    ],
+    "stages": [
+      {"from": "data/guide.szs:timg/guide_picture_06.bti@0,62,176,60", "y": 0},
+      {"from": "data/guide.szs:timg/guide_picture_11.bti@0,0,176,60", "y": 0}
+    ]
+  },
+  "sonicheroes": {
+    "heroes": [
+      {"name": "Sonic", "head": "textures/e3Adv.txd#9@0,0,284,176", "size": 24, "look": {"skin": "#e9b98a", "shirt": "#1c3fd0", "pants": "#1c3fd0", "glove": "#ffffff", "band": "#d8262c", "hair": "#1c3fd0"}},
+      {"name": "Tails", "head": "textures/e3Adv.txd#9@312,0,82,182", "size": 24, "look": {"skin": "#f7a81e", "shirt": "#f7a81e", "pants": "#f7a81e", "glove": "#ffffff", "band": "#d8262c", "hair": "#f7a81e"}}
+    ],
+    "enemies": [
+      {"name": "Badnik wasp", "fly": 10, "frames": {"idle": ["playmodel/be.txd#0"]}},
+      {"name": "Butterfly", "fly": 10, "size": 44, "frames": {"idle": ["textures/stg09.txd#57"]}},
+      {"name": "Blue butterfly", "fly": 10, "size": 44, "frames": {"idle": ["textures/stg09.txd#58"]}}
+    ],
+    "stages": [
+      {"from": "textures/s01.txd#37", "y": 0.2}, {"from": "textures/s02.txd#16", "y": 0.2}, {"from": "textures/s03.txd#30@0,0,512,130", "y": 0}
+    ]
+  },
+  "incredibles": {
+    "heroes": [
+      {"name": "Mr. Incredible", "size": 62, "frames": {"idle": ["MN/MNUD.HIP#32"]}},
+      {"name": "Elastigirl", "size": 56, "frames": {"idle": ["MN/MNUD.HIP#40"]}},
+      {"name": "Violet", "size": 54, "frames": {"idle": ["MN/MNUD.HIP#41"]}},
+      {"name": "Dash", "size": 46, "frames": {"idle": ["MN/MNUD.HIP#36"]}}
+    ],
+    "stages": [
+      {"from": "MN/mnui.HIP#33", "y": 0.5}, {"from": "MN/mnui.HIP#39", "y": 0.4}, {"from": "MN/mnui.HIP#41", "y": 0.5},
+      {"from": "MN/mnui.HIP#42", "y": 0.4}, {"from": "MN/mnui.HIP#69", "y": 0.4}, {"from": "MN/mnui.HIP#103", "y": 0.5}
+    ]
+  },
+  "egggame": {
+    "heroes": [
+      {"name": "Billy", "head": "opening.bnr@58,1,30,30", "round": true, "look": {"skin": "#f6c79a", "shirt": "#f4f1e6", "pants": "#d8302a", "glove": "#f0b22c", "band": "#d8302a", "hair": "#d8302a"}}
+    ],
+    "enemies": [
+      {"name": "Apple bubble", "fly": 8, "size": 40, "frames": {"idle": ["k_battle_common.prd#105"]}},
+      {"name": "Banana bubble", "fly": 8, "size": 40, "frames": {"idle": ["k_battle_common.prd#106"]}},
+      {"name": "Cherry bubble", "fly": 8, "size": 40, "frames": {"idle": ["k_battle_common.prd#107"]}},
+      {"name": "Pineapple bubble", "fly": 8, "size": 44, "frames": {"idle": ["k_battle_common.prd#109"]}},
+      {"name": "Watermelon bubble", "fly": 8, "size": 48, "frames": {"idle": ["k_battle_common.prd#111"]}}
+    ],
+    "stages": [{"from": "k_stage_select.prd#36", "y": 0.5}]
+  },
+  "crashwoc-decomp-gc": {
+    "heroes": [
+      {"name": "Crash", "head": "icon.tpl#0", "clear": true, "look": {"skin": "#e8641c", "shirt": "#e8641c", "pants": "#2f5fc0", "glove": "#6b3a1c", "band": "#2f5fc0", "hair": "#b23210"}}
+    ]
+  },
+  "geist-decompiled": {
+    "heroes": [
+      {"name": "The ghost", "head": "card.tpl#1", "clear": true, "look": {"skin": "#6fb4ff", "shirt": "#3a63c8", "pants": "#2a3f94", "glove": "#9fe0ff", "band": "#3a63c8", "hair": "#6fb4ff"}}
+    ]
+  }
+}

@@ -4,10 +4,12 @@ package ghpr
 import (
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -15,6 +17,71 @@ import (
 type Client struct {
 	Token string
 	HTTP  *http.Client
+	API   string // default https://api.github.com; tests point it at a local server
+	Cache *Cache // optional: remembers read answers so an unchanged page costs nothing to ask for again
+}
+
+// APIError is any answer from GitHub that is not a success.
+type APIError struct {
+	Code int
+	Text string
+}
+
+func (e *APIError) Error() string { return e.Text }
+
+// RateLimitError means GitHub asked us to wait. Nothing should be asked again before Until.
+type RateLimitError struct{ Until time.Time }
+
+func (e *RateLimitError) Error() string {
+	return "GitHub asked us to wait until " + e.Until.Format("15:04")
+}
+
+// RefusedError means GitHub clearly said no to the pull request. Asking again soon gives the same answer.
+type RefusedError struct{ Err error }
+
+func (e *RefusedError) Error() string { return e.Err.Error() }
+func (e *RefusedError) Unwrap() error { return e.Err }
+
+// refused tells a clear no from an answer that leaves open whether the request was carried out.
+func refused(err error) bool {
+	switch code := StatusCode(err); code {
+	case 401, 408, 409, 425, 429:
+		return false
+	default:
+		return code >= 400 && code < 500
+	}
+}
+
+// StatusCode returns the HTTP status inside err, or 0.
+func StatusCode(err error) int {
+	var e *APIError
+	if errors.As(err, &e) {
+		return e.Code
+	}
+	return 0
+}
+
+func rateLimited(resp *http.Response, body string) error {
+	if resp.StatusCode != 403 && resp.StatusCode != 429 {
+		return nil
+	}
+	now := time.Now()
+	if s, err := strconv.Atoi(resp.Header.Get("Retry-After")); err == nil && s >= 0 {
+		return &RateLimitError{now.Add(time.Duration(min(max(s, 1), 86400)) * time.Second)}
+	}
+	if resp.Header.Get("X-RateLimit-Remaining") == "0" {
+		until := now.Add(time.Hour)
+		if s, err := strconv.ParseInt(resp.Header.Get("X-RateLimit-Reset"), 10, 64); err == nil {
+			if t := time.Unix(s, 0); t.After(now) && t.Before(now.Add(2*time.Hour)) {
+				until = t
+			}
+		}
+		return &RateLimitError{until}
+	}
+	if resp.StatusCode == 429 || strings.Contains(strings.ToLower(body), "rate limit") {
+		return &RateLimitError{now.Add(5 * time.Minute)}
+	}
+	return nil
 }
 
 func (c *Client) do(method, path string, in any, out any) error {
@@ -23,7 +90,20 @@ func (c *Client) do(method, path string, in any, out any) error {
 		b, _ := json.Marshal(in)
 		body = strings.NewReader(string(b))
 	}
-	req, _ := http.NewRequest(method, "https://api.github.com/"+path, body)
+	api := strings.TrimRight(c.API, "/")
+	if api == "" {
+		api = "https://api.github.com"
+	}
+	req, err := http.NewRequest(method, api+"/"+path, body)
+	if err != nil {
+		return err
+	}
+	var saved cached
+	if method == "GET" && c.Cache != nil && out != nil {
+		if saved = c.Cache.get(path); saved.ETag != "" {
+			req.Header.Set("If-None-Match", saved.ETag)
+		}
+	}
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("User-Agent", "SpareCycles")
 	if c.Token != "" {
@@ -38,12 +118,29 @@ func (c *Client) do(method, path string, in any, out any) error {
 		return err
 	}
 	defer resp.Body.Close()
-	b, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode >= 300 {
-		return fmt.Errorf("GitHub %s %s: %s", method, path, resp.Status+" "+trim(string(b)))
+	if resp.StatusCode == http.StatusNotModified && saved.ETag != "" {
+		return json.Unmarshal(saved.Body, out)
 	}
-	if out != nil {
-		return json.Unmarshal(b, out)
+	b, err := io.ReadAll(io.LimitReader(resp.Body, maxAnswer+1))
+	if err != nil || len(b) > maxAnswer {
+		return fmt.Errorf("GitHub %s %s: the answer could not be read completely", method, path)
+	}
+	if err := rateLimited(resp, string(b)); err != nil {
+		return err
+	}
+	if resp.StatusCode >= 300 {
+		return &APIError{resp.StatusCode, fmt.Sprintf("GitHub %s %s: %s", method, path, resp.Status+" "+trim(string(b)))}
+	}
+	if out == nil {
+		return nil
+	}
+	if err := json.Unmarshal(b, out); err != nil {
+		return err
+	}
+	if tag := resp.Header.Get("ETag"); method == "GET" && c.Cache != nil && tag != "" {
+		if small, err := json.Marshal(out); err == nil { // only the fields we use
+			c.Cache.put(path, cached{ETag: tag, Body: small, At: time.Now()})
+		}
 	}
 	return nil
 }
@@ -65,7 +162,10 @@ type Submission struct {
 	Title      string
 	Body       string
 	Message    string
-	Refresh    bool // the title and body describe everything on the branch: rewrite them on an open PR
+	User       string       // when set, the signed-in account must be this one
+	BeforeOpen func() error // last look right before the pull request is opened; an error stops it
+	Drop       []string     // our branches from earlier tries that led to no pull request; removed first
+	Refresh    bool         // the title and body describe everything on the branch: rewrite them on an open PR
 }
 
 type Result struct {
@@ -82,10 +182,16 @@ func (c *Client) Submit(s Submission) (Result, error) {
 	if err := c.do("GET", "user", nil, &me); err != nil {
 		return Result{}, err
 	}
+	if s.User != "" && !strings.EqualFold(me.Login, s.User) {
+		return Result{}, fmt.Errorf("GitHub is signed in as %s, but %s agreed to send this work", me.Login, s.User)
+	}
 	var fork struct {
 		FullName string `json:"full_name"`
 	}
 	if err := c.do("POST", "repos/"+s.Upstream+"/forks", map[string]any{"default_branch_only": false}, &fork); err != nil {
+		if refused(err) {
+			err = &RefusedError{err}
+		}
 		return Result{}, err
 	}
 	// forks are created asynchronously
@@ -96,6 +202,10 @@ func (c *Client) Submit(s Submission) (Result, error) {
 		time.Sleep(2 * time.Second)
 	}
 	_ = c.do("POST", "repos/"+fork.FullName+"/merge-upstream", map[string]any{"branch": s.BaseBranch}, nil)
+
+	for _, old := range s.Drop {
+		_ = c.DeleteBranch(fork.FullName, old)
+	}
 
 	// parent: existing head branch if we already have one (stack commits on the open PR), else BaseCommit
 	parent := s.BaseCommit
@@ -176,12 +286,27 @@ func (c *Client) Submit(s Submission) (Result, error) {
 		}
 		return Result{PRURL: open[0].HTMLURL, PRNumber: open[0].Number, Fork: fork.FullName}, nil
 	}
+	if s.BeforeOpen != nil {
+		if err := s.BeforeOpen(); err != nil {
+			if !branchExists {
+				_ = c.DeleteBranch(fork.FullName, s.Branch)
+			}
+			return Result{}, err
+		}
+	}
 	var pr struct {
 		HTMLURL string `json:"html_url"`
 		Number  int    `json:"number"`
 	}
 	if err := c.do("POST", "repos/"+s.Upstream+"/pulls", map[string]any{
 		"title": s.Title, "head": owner + ":" + s.Branch, "base": s.BaseBranch, "body": s.Body, "maintainer_can_modify": true}, &pr); err != nil {
+		if refused(err) {
+			// Without a clear answer the branch stays: the pull request may exist, and its branch name finds it.
+			if !branchExists {
+				_ = c.DeleteBranch(fork.FullName, s.Branch)
+			}
+			err = &RefusedError{err}
+		}
 		return Result{}, err
 	}
 	return Result{PRURL: pr.HTMLURL, PRNumber: pr.Number, Fork: fork.FullName}, nil
