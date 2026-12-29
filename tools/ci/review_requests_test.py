@@ -138,6 +138,14 @@ class Test(unittest.TestCase):
         self.assertNotEqual(moved, head)
         self.assertIn(moved, self.fake.counted, "a request moved to the newest main is unlocked again")
 
+    def test_a_run_nobody_approved_does_not_hide_the_checks(self) -> None:
+        self.fake.unapproved = True
+        self.held("team/quest", "one")
+        self.assertIn("#1: checks passed", self.go())
+        self.assertEqual(self.fake.started, [self.open()[0]["head"]["ref"]])
+        self.assertIn("#1: checks passed", self.go(), "the same after main moved")
+        self.assertEqual(len(self.fake.started), 2)
+
     def test_a_lost_report_does_not_stop_the_other_requests(self) -> None:
         self.held("team/one", "one")
         self.held("team/two", "two")
