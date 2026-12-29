@@ -12,8 +12,8 @@
     {
       "repo": "Armusss/geist-decompiled",
       "repoId": 1430533778,
-      "commit": "da48b16efd7b1df89577b246823f2efefb063b4f",
-      "scripts": "56a517fb020c94acab3da5f9cdf92ac406fc0774b6e76f4873d952da2b61210b",
+      "commit": "e20a6751bd0275068919a09ae27e3a921e7cfa8d",
+      "scripts": "3b5a83463562851141efd50da4bd0c14a165f550d2579c900313edf0a6d56349",
       "how": "template"
     },
     {
@@ -54,7 +54,7 @@
     {
       "repo": "doldecomp/sms",
       "repoId": 367915061,
-      "commit": "c565b1296cad0e92fa37ef6864ef762934d80a1a",
+      "commit": "ec4c9917d04dde904c9395db9a4b149ad10e34ca",
       "scripts": "04dd2dcd911f0b2e4589407129ae59f93aa79a5c8ef33b486983a117b68a6999",
       "how": "starting point, not read by a person"
     },
@@ -84,7 +84,17 @@
       "repoId": 1380470765,
       "commit": "c5a162264c50cfd1dd74acecee2cc16ac87cae34",
       "scripts": "849db4c7a9695598eeae6dbe6b710e9a30f965a794533ae7d3faedf7bab84186",
-      "how": "starting point, not read by a person"
+      "how": "starting point, not read by a person",
+      "held": "The build scripts changed.",
+      "waiting": "6fedb31c4c43626d7deb583aee74bafc4001a628ba1fadc5dc4bedd75e4f8c18",
+      "look": [
+        "tools/ninja_syntax.py differs from the public template.",
+        "tools/project.py differs from the public template.",
+        "tools/m2c is a link to another repository.",
+        "configure.py, line 16: it loads extra Python code.",
+        "configure.py, line 17: it loads extra Python code.",
+        "and more"
+      ]
     },
     {
       "repo": "jeejfaafq1-deu/shsm-decomp",
@@ -107,7 +117,7 @@
       "scripts": "d552dc444b581f6e4c8ad85ea9c2dfbbe5c2b84953a6feaedf5bae1c112b2350",
       "how": "starting point, not read by a person",
       "held": "The build scripts changed.",
-      "waiting": "4e879088e6f1f296a899593e21aa56a9254f5214df11351339c4e33aac3ec383",
+      "waiting": "218299c303b2689ab0632709d88a654ba13a3d72bef6161f5cc5ee71ddb8c6d2",
       "look": [
         "tools/download_tool.py differs from the public template.",
         "tools/project.py differs from the public template.",
@@ -136,7 +146,17 @@
       "repoId": 1395498524,
       "commit": "b0a43684004355ab0a19f1117df047b793a107bd",
       "scripts": "8a03ef72c5f3679aa6c3f97e485f8a07ca7cce63b88e6a307074906253169eba",
-      "how": "starting point, not read by a person"
+      "how": "starting point, not read by a person",
+      "held": "The build scripts changed.",
+      "waiting": "8117545556e88d1621b1ae53cb86e259cc390cec8e9a1d5c9f1f89e95557e98a",
+      "look": [
+        "tools/project.py differs from the public template.",
+        "configure.py, line 20: it loads extra Python code.",
+        "configure.py, line 32: a setting calls a function.",
+        "configure.py, line 33: the list of game versions is not a plain list.",
+        "configure.py, line 34: a setting calls a function.",
+        "and more"
+      ]
     },
     {
       "repo": "mitsevox/n100f",
@@ -159,13 +179,13 @@
       "scripts": "d729780f3808f10132deadca0943836c68f1bd0890af4754293e5e3a7050dc52",
       "how": "starting point, not read by a person",
       "held": "The build scripts changed.",
-      "waiting": "94c6251e425cce4a7c6050138cbf429bb8bfd446067bb0e1931584ddd40c60c8",
+      "waiting": "673c399845586d523ae123a4df0fb243eed08c0d141fb07c67aa9f3deae64e95",
       "look": [
         "tools/download_tool.py differs from the public template.",
         "tools/project.py differs from the public template.",
         "configure.py, line 16: it loads extra Python code.",
-        "configure.py, line 416: a setting calls a function.",
-        "configure.py, line 417: a setting uses 'HAVE_MSL_CPP', which is not a plain value.",
+        "configure.py, line 429: a setting calls a function.",
+        "configure.py, line 430: a setting uses 'HAVE_MSL_CPP', which is not a plain value.",
         "and more"
       ]
     },
@@ -194,7 +214,7 @@
     {
       "repo": "pbr-ret/pbr-decomp",
       "repoId": 992859343,
-      "commit": "7b3dbe7fd7f3f6c7739945cce035b72eebffc76d",
+      "commit": "e2ec4741d15499d017f398abfc3db8d9cdb4686f",
       "scripts": "952640c4324ec01172c3102a16b13c59f3932eb2d58cdf47ee0183f79301a6bd",
       "how": "starting point, not read by a person"
     },
@@ -229,7 +249,7 @@
     {
       "repo": "sh1ftmaker/fsa",
       "repoId": 1210908637,
-      "commit": "149e2d9990acaa898074eb3afae0f925060b040e",
+      "commit": "2177174b36e85ec5dc99003e4abd05da36df4d84",
       "scripts": "58dca54bcabee312265c769472def67d9da2f0e70bd26871265718a75aa5a8fd",
       "how": "starting point, not read by a person"
     },
@@ -245,7 +265,16 @@
       "repoId": 1415715141,
       "commit": "17e0b773acba0fb6c119a5af0603a5f15370d059",
       "scripts": "c9519391a9bc026f404692fa9b89d1ee96024470f15b5ab06fad6c09f77dbdc0",
-      "how": "starting point, not read by a person"
+      "how": "starting point, not read by a person",
+      "held": "The build scripts changed.",
+      "waiting": "5db6eed02d272fef8bc34a125636f8ae33bd2c2b5b68dffc7b31ba53b72d2178",
+      "look": [
+        "tools/project.py differs from the public template.",
+        "configure.py, line 349: the function 'load_ref_libs' does more than return settings.",
+        "configure.py, line 381: a setting calls a function.",
+        "configure.py, line 386: the function 'load_game_units' does more than return settings.",
+        "configure.py, line 401: it holds program code that is not part of the template."
+      ]
     },
     {
       "repo": "zcanann/FFCC-Decomp",
