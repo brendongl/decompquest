@@ -3,12 +3,14 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
@@ -21,6 +23,10 @@ const batchSize = 3 // hand in once this many pieces are ready (or after 12 h)
 
 var (
 	handMu           sync.Mutex
+	scanMu           sync.Mutex
+	pendingScans     map[string]Project
+	workingProjects  = map[string]int{} // includes preparation, guarded by stMu
+	resetPending     = map[string]bool{}
 	acceptedMu       sync.Mutex               // publish files and ready status together; always before stMu
 	handRetry        = map[string]time.Time{} // after a failed hand-in, wait before trying again
 	disableHandIn    bool
@@ -28,20 +34,41 @@ var (
 )
 
 // Keep at most one scan in flight across scheduler ticks and worker pools.
-// Ready pieces persist, so a busy scan can be retried on the next tick.
+// A pool can run for an hour. Keep requests for other projects even when
+// the pool asks for another scan of its own project during an upload.
 func scheduleHandIns(ps []Project) {
-	if !handMu.TryLock() {
-		return
+	scanMu.Lock()
+	defer scanMu.Unlock()
+	start := pendingScans == nil
+	if start {
+		if !beginUpdateActivity() {
+			return
+		}
+		pendingScans = make(map[string]Project)
 	}
-	if !beginUpdateActivity() {
-		handMu.Unlock()
+	for _, p := range ps {
+		pendingScans[p.ID] = p
+	}
+	if !start {
 		return
 	}
 	go func() {
+		handMu.Lock()
 		defer handMu.Unlock()
-		defer endUpdateActivity()
-		for _, p := range ps {
-			maybeHandIn(p)
+		for {
+			scanMu.Lock()
+			if len(pendingScans) == 0 {
+				pendingScans = nil
+				endUpdateActivity()
+				scanMu.Unlock()
+				return
+			}
+			batch := pendingScans
+			pendingScans = make(map[string]Project)
+			scanMu.Unlock()
+			for _, p := range batch {
+				maybeHandIn(p)
+			}
 		}
 	}()
 }
@@ -63,15 +90,18 @@ func maybeHandIn(p Project) {
 	}
 }
 
-// Capture the ready list and standard overlay in one save-lock interval.
+// Capture the pieces and their overlay in one save-lock interval.
 // DD verifies individual pieces later, without holding up other workers.
 func captureBatch(p Project, readFile func(string) ([]byte, error)) ([]*Piece, map[string]*string, error) {
 	acceptedMu.Lock()
 	defer acceptedMu.Unlock()
 	stMu.Lock()
-	var ready []*Piece
+	var ready, sent []*Piece
 	oldest := time.Now()
 	for _, pc := range st.Pieces {
+		if pc.Project == p.ID && isDD(p) && pc.Status == "sent" {
+			sent = append(sent, pc)
+		}
 		if pc.Project == p.ID && pc.Status == "ready" {
 			ready = append(ready, pc)
 			if pc.Updated.Before(oldest) {
@@ -87,14 +117,11 @@ func captureBatch(p Project, readFile func(string) ([]byte, error)) ([]*Piece, m
 	if len(ready) == 0 || (len(ready) < batch && time.Since(oldest) < 12*time.Hour) {
 		return nil, nil, nil
 	}
-	if isDD(p) {
-		return ready, nil, nil
-	}
-	files, err := acceptedSnapshot(p.ID, readFile)
+	files, err := acceptedSnapshot(p, readFile)
 	if err != nil {
 		return nil, nil, fmt.Errorf("could not read all verified files: %w", err)
 	}
-	return ready, files, nil
+	return append(ready, sent...), files, nil
 }
 
 func handIn(p Project, readFile func(string) ([]byte, error)) error {
@@ -112,7 +139,7 @@ func handIn(p Project, readFile func(string) ([]byte, error)) error {
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 		defer cancel()
-		sub, sending, err := ddSubmission(ctx, p, ready)
+		sub, sending, err := ddSubmission(ctx, p, ready, files)
 		if err != nil {
 			return err
 		}
@@ -172,26 +199,66 @@ gate/CI as usual. Happy to have this closed if it doesn't fit the project.`, len
 	return nil
 }
 
-// Caller holds acceptedMu. Never submit a partial overlay.
-func acceptedSnapshot(id string, readFile func(string) ([]byte, error)) (map[string]*string, error) {
+// Caller holds acceptedMu. Check both the paths and the exact contents
+// against the record saved with ready status, outside the work tree.
+func acceptedSnapshot(p Project, readFile func(string) ([]byte, error)) (map[string]*string, error) {
+	stMu.Lock()
+	expected := st.Verified[p.ID]
+	// Older DD batches have one known source per piece. These are independently
+	// compiled again before submission. Standard overlays cannot be inferred.
+	legacySources := map[string]bool{}
+	legacyDeletes := map[string]bool{}
+	if expected == nil {
+		for _, pc := range st.Pieces {
+			if pc.Project != p.ID || (pc.Status != "ready" && pc.Status != "sent") {
+				continue
+			}
+			if !isDD(p) || !validDDSource(pc) {
+				stMu.Unlock()
+				return nil, fmt.Errorf("older work has no verification record and must be checked again")
+			}
+			legacySources[pc.Source] = true
+			legacyDeletes["best/"+pc.Function+".c"] = true
+		}
+	}
+	stMu.Unlock()
 	files := map[string]*string{}
 	var deleted []string
-	err := walkTrackedEntries(acceptedDir(id), func(rel, abs string, info os.FileInfo, err error) error {
+	root := acceptedDir(p.ID)
+	err := filepath.Walk(root, func(abs string, info os.FileInfo, err error) error {
 		if err != nil {
 			return err
 		}
-		if strings.HasSuffix(rel, ".tmp") {
+		rel, err := filepath.Rel(root, abs)
+		if err != nil {
+			return err
+		}
+		rel = filepath.ToSlash(rel)
+		if info.IsDir() {
+			if rel == ".deleted.json" {
+				return fmt.Errorf("expected a file for the deletion list")
+			}
 			return nil
 		}
 		if !info.Mode().IsRegular() {
 			return fmt.Errorf("expected an ordinary file at %s", rel)
 		}
+		if rel == ".deleted.json" {
+			data, err := readFile(abs)
+			if err != nil {
+				return err
+			}
+			return json.Unmarshal(data, &deleted)
+		}
+		if (!safeDraftPath(rel) && rel != "configure.py") || (expected[rel] == "" && !legacySources[rel]) {
+			return fmt.Errorf("unexpected file in verified work: %s", rel)
+		}
 		data, err := readFile(abs)
 		if err != nil {
 			return err
 		}
-		if rel == ".deleted.json" {
-			return json.Unmarshal(data, &deleted)
+		if !legacySources[rel] && expected[rel] != fmt.Sprintf("%x", sha256.Sum256(data)) {
+			return fmt.Errorf("verified file has changed: %s", rel)
 		}
 		s := string(data)
 		files[rel] = &s
@@ -200,8 +267,19 @@ func acceptedSnapshot(id string, readFile func(string) ([]byte, error)) (map[str
 	if err != nil {
 		return nil, err
 	}
+	if len(files) < len(legacySources) {
+		return nil, fmt.Errorf("missing source from an older batch")
+	}
 	for _, rel := range deleted {
-		files[rel] = nil // deletion
+		hash, recorded := expected[rel]
+		_, duplicate := files[rel]
+		if !safeDraftPath(rel) || duplicate || hash != "" || (!recorded && !legacyDeletes[rel]) {
+			return nil, fmt.Errorf("unexpected deletion in verified work: %s", rel)
+		}
+		files[rel] = nil
+	}
+	if expected != nil && len(files) != len(expected) {
+		return nil, fmt.Errorf("verified work is incomplete")
 	}
 	return files, nil
 }
@@ -407,12 +485,20 @@ func resetAfterPR(id string) {
 	// locked from the eligibility check through removal so none can start here.
 	stMu.Lock()
 	defer stMu.Unlock()
+	if workingProjects[id] > 0 {
+		resetPending[id] = true
+		return
+	}
 	for _, pc := range st.Pieces {
 		if pc.Project == id && (pc.Status == "ready" || pc.Status == "sent" || pc.Status == "working") {
 			return
 		}
 	}
-	_ = os.RemoveAll(acceptedDir(id))
+	if err := os.RemoveAll(acceptedDir(id)); err != nil {
+		return
+	}
+	delete(st.Verified, id)
+	_ = saveStateLocked()
 	_ = os.Remove(manifestPath(id)) // workOnce downloads the latest code next time
 }
 

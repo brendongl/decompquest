@@ -72,8 +72,13 @@ func ddServeChecks(ctx context.Context, p Project, slug, name string, slot int) 
 
 // ddPool keeps the workers busy until usage, the shift or a limit stops them.
 func ddPool(ctx context.Context, p Project, s ddState, claimed map[string]bool) error {
+	return runDDPool(ctx, p, s, claimed, 30*time.Second, ddPick, ddAttempt)
+}
+
+func runDDPool(ctx context.Context, p Project, s ddState, claimed map[string]bool, scanInterval time.Duration,
+	pick func(context.Context, Project, ddState, int, map[string]bool) (ddTarget, error),
+	attempt func(context.Context, Project, ddState, ddTarget, int) error) error {
 	workers := ddWorkers()
-	capWorkSlice()
 	free := make(chan int, workers)
 	for i := 0; i < workers; i++ {
 		free <- i
@@ -90,7 +95,7 @@ func ddPool(ctx context.Context, p Project, s ddState, claimed map[string]bool) 
 	defer wg.Wait()
 	for ctx.Err() == nil && canWork() == "" && time.Since(started) < ddResync {
 		// Send finished batches while the others keep working.
-		if time.Since(lastHandIn) >= 30*time.Second {
+		if time.Since(lastHandIn) >= scanInterval {
 			scheduleHandIns([]Project{p})
 			lastHandIn = time.Now()
 		}
@@ -118,7 +123,7 @@ func ddPool(ctx context.Context, p Project, s ddState, claimed map[string]bool) 
 		if broken {
 			return why
 		}
-		t, err := ddPick(ctx, p, s, slot, skip)
+		t, err := pick(ctx, p, s, slot, skip)
 		if err != nil {
 			return err
 		}
@@ -137,7 +142,7 @@ func ddPool(ctx context.Context, p Project, s ddState, claimed map[string]bool) 
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			err := ddAttempt(ctx, p, s, t, slot)
+			err := attempt(ctx, p, s, t, slot)
 			mu.Lock()
 			delete(busy, t.Name)
 			if err != nil && ctx.Err() == nil {

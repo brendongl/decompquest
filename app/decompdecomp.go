@@ -589,7 +589,9 @@ func ddAttempt(ctx context.Context, p Project, s ddState, t ddTarget, slot int) 
 	if best := "best/" + name + ".c"; fileExists(filepath.Join(baseDir(p.ID), filepath.FromSlash(best))) {
 		dels = append(dels, best)
 	}
-	saveAccepted(piece, map[string]string{"src/" + name + ".c": stage}, dels)
+	if err := saveAccepted(piece, map[string]string{"src/" + name + ".c": stage}, dels); err != nil {
+		return err
+	}
 	go sendStats()
 	return nil
 }
@@ -608,12 +610,54 @@ func ddOverlayNote(pieces []*Piece) string {
 	return "\n\n**Note on overlay functions:** " + strings.Join(names, ", ") + " are in the `ovl_ntgui2` overlay, which loads at the same addresses as the main program. `tools/verify_functions.py` compares names without an `ovl_` prefix against the main program's bytes, so it reports these as mismatches. They match the overlay's bytes, which is what decompdecomp compares."
 }
 
+func validDDSource(pc *Piece) bool {
+	return ddName.MatchString(pc.Function) && !strings.Contains(pc.Function, "..") && pc.Source == "src/"+pc.Function+".c"
+}
+
+// Older submissions include the upstream revision in the branch name. Find
+// our active branch even if the upstream has advanced since the last batch.
+func ddBranch(p Project, who, head, token string) (string, error) {
+	prefix := "decompquest/" + branchSafe(who) + "-"
+	for page := 1; page <= 10; page++ {
+		b, err := githubAPI("GET", fmt.Sprintf("repos/%s/pulls?state=open&per_page=100&page=%d", p.Repo, page), nil, token)
+		if err != nil {
+			return "", err
+		}
+		var prs []struct {
+			Head struct {
+				User struct{ Login string }
+				Ref  string
+			}
+		}
+		if err := json.Unmarshal(b, &prs); err != nil {
+			return "", err
+		}
+		for _, pr := range prs {
+			suffix, ok := strings.CutPrefix(pr.Head.Ref, prefix)
+			if ok && strings.EqualFold(pr.Head.User.Login, who) && ddRevisionPrefix.MatchString(suffix) {
+				return pr.Head.Ref, nil
+			}
+		}
+		if len(prs) < 100 {
+			if len(head) < 8 || !ddRevisionPrefix.MatchString(head[:8]) {
+				return "", fmt.Errorf("invalid upstream revision")
+			}
+			return prefix + head[:8], nil
+		}
+	}
+	return "", fmt.Errorf("could not check all open pull requests")
+}
+
+var ddRevisionPrefix = regexp.MustCompile(`^[0-9a-f]{8}$`)
+var ddHandInTools = ddTools
+var ddHandInRun = ddRun
+
 // ddSubmission builds the pull request on the project's newest code: the matched files, the removed
 // attempts and decompdecomp.json with those functions credited. Every file is compiled and compared
 // again here before it leaves this computer.
-func ddSubmission(ctx context.Context, p Project, ready []*Piece) (ghpr.Submission, []*Piece, error) {
+func ddSubmission(ctx context.Context, p Project, all []*Piece, snapshot map[string]*string) (ghpr.Submission, []*Piece, error) {
 	var sub ghpr.Submission
-	if err := ddTools(ctx, p); err != nil {
+	if err := ddHandInTools(ctx, p); err != nil {
 		return sub, nil, err
 	}
 	s := ddLoadState(p.ID)
@@ -635,22 +679,26 @@ func ddSubmission(ctx context.Context, p Project, ready []*Piece) (ghpr.Submissi
 	if err := download("https://raw.githubusercontent.com/"+p.Repo+"/"+head.SHA+"/decompdecomp.json", upstream); err != nil {
 		return sub, nil, err
 	}
-	// Pieces already in our open pull request stay in the file we rewrite.
-	all := append([]*Piece(nil), ready...)
-	stMu.Lock()
-	for _, pc := range st.Pieces {
-		if pc.Project == p.ID && pc.Status == "sent" {
-			all = append(all, pc)
-		}
+	// Compile private copies of the captured bytes. Workers may replace the
+	// accepted overlay at any time after captureBatch returns.
+	dir, err := os.MkdirTemp(projDir(p.ID), ".verify-hand-in-")
+	if err != nil {
+		return sub, nil, err
 	}
-	stMu.Unlock()
+	defer os.RemoveAll(dir)
 	names := map[string]int{}
 	for _, pc := range all {
-		source := filepath.Join(acceptedDir(p.ID), filepath.FromSlash(pc.Source))
+		if !validDDSource(pc) || snapshot[pc.Source] == nil {
+			return sub, nil, fmt.Errorf("missing or invalid verified source")
+		}
+		source := filepath.Join(dir, pc.Function+".c")
+		if err := os.WriteFile(source, []byte(*snapshot[pc.Source]), 0400); err != nil {
+			return sub, nil, err
+		}
 		var v struct {
 			Matched bool `json:"matched"`
 		}
-		if err := ddRun(ctx, p, &v, "verify", "--home", ddHome(p.ID), "--slug", s.Slug, "--name", pc.Function, "--source", source); err != nil {
+		if err := ddHandInRun(ctx, p, &v, "verify", "--home", ddHome(p.ID), "--slug", s.Slug, "--name", pc.Function, "--source", source); err != nil {
 			return sub, nil, err
 		}
 		if !v.Matched {
@@ -673,7 +721,7 @@ func ddSubmission(ctx context.Context, p Project, ready []*Piece) (ghpr.Submissi
 	var res struct {
 		Names []string `json:"names"`
 	}
-	if err := ddRun(ctx, p, &res, "manifest", "--manifest", upstream, "--names", namesFile, "--out", out, "--who", who); err != nil {
+	if err := ddHandInRun(ctx, p, &res, "manifest", "--manifest", upstream, "--names", namesFile, "--out", out, "--who", who); err != nil {
 		return sub, nil, err
 	}
 	headerNote := ""
@@ -708,14 +756,10 @@ func ddSubmission(ctx context.Context, p Project, ready []*Piece) (ghpr.Submissi
 			})
 			continue
 		}
-		data, err := os.ReadFile(filepath.Join(acceptedDir(p.ID), filepath.FromSlash(pc.Source)))
-		if err != nil {
-			return sub, nil, err
-		}
-		text := string(data)
-		files[pc.Source] = &text
-		if readDeleted(p.ID)["best/"+pc.Function+".c"] {
-			files["best/"+pc.Function+".c"] = nil
+		files[pc.Source] = snapshot[pc.Source]
+		best := "best/" + pc.Function + ".c"
+		if content, ok := snapshot[best]; ok && content == nil {
+			files[best] = nil
 		}
 		sending = append(sending, pc)
 	}
@@ -752,9 +796,13 @@ func ddSubmission(ctx context.Context, p Project, ready []*Piece) (ghpr.Submissi
 with my own copy of the game by decompdecomp's judge (%s). No inline assembly or pragmas. Game behaviour was not
 tested. %s
 Happy to have this closed if it doesn't fit the project.`, len(sending), projectHome, providerLabel(c), strings.Join(lines, "\n"), who, headerNote, ddRevision[:7], ddOverlayNote(sending))
+	branch, err := ddBranch(p, who, head.SHA, token)
+	if err != nil {
+		return sub, nil, err
+	}
 	sub = ghpr.Submission{
 		Upstream: p.Repo, BaseBranch: p.Branch, BaseCommit: head.SHA,
-		Branch: "decompquest/" + branchSafe(who) + "-" + head.SHA[:8], Files: files,
+		Branch: branch, Files: files,
 		Title:   fmt.Sprintf("Match %d function(s) via DecompQuest", len(sending)),
 		Body:    body,
 		Message: fmt.Sprintf("Match %d function(s)\n\nContributed via DecompQuest (AI-assisted).", len(sending)),

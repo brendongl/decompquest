@@ -29,7 +29,9 @@ func TestStartShiftDuringHandIn(t *testing.T) {
 	}
 	previous := &Piece{Project: p.ID, Status: "working", Source: "previous.c"}
 	st.Pieces = []*Piece{previous}
-	saveAccepted(previous, map[string]string{previous.Source: source}, nil)
+	if err := saveAccepted(previous, map[string]string{previous.Source: source}, nil); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(manifestPath(p.ID), []byte("{}"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +87,9 @@ func TestStartShiftDuringHandIn(t *testing.T) {
 			}
 			pc := &Piece{Project: got.ID, Status: "working", Source: "match.c"}
 			withState(func() { st.Pieces = append(st.Pieces, pc) })
-			saveAccepted(pc, map[string]string{pc.Source: source}, nil)
+			if err := saveAccepted(pc, map[string]string{pc.Source: source}, nil); err != nil {
+				t.Error(err)
+			}
 			return nil
 		})
 	}()
@@ -107,6 +111,10 @@ func TestStartShiftDuringHandIn(t *testing.T) {
 	if active != 1 {
 		t.Fatalf("blocked hand-in has %d activities, want 1", active)
 	}
+	// In Docker the endpoint rejects installation before reaching this gate.
+	if beginDesktopInstall() {
+		t.Fatal("desktop installation started during detached hand-in")
+	}
 	change, _ := json.Marshal(map[string]string{"workDir": t.TempDir()})
 	for path, body := range map[string]string{"/api/config": string(change), "/api/update/install": "{}"} {
 		r := httptest.NewRequest(http.MethodPost, "http://127.0.0.1"+path, strings.NewReader(body))
@@ -124,7 +132,7 @@ func readyHandIn(t *testing.T) (Project, *Piece) {
 	isolateShift(t)
 	cfg.HandIn, cfg.RelayURL = "bot", "https://relay.invalid"
 	p := Project{ID: "game", Template: "dtk"}
-	pc := &Piece{Project: p.ID, Status: "ready", Source: "match.c", Pretty: "first", Updated: time.Now().Add(-13 * time.Hour)}
+	pc := &Piece{Project: p.ID, Status: "working", Source: "match.c", Pretty: "first"}
 	st.Pieces = []*Piece{pc}
 	if err := os.MkdirAll(acceptedDir(p.ID), 0700); err != nil {
 		t.Fatal(err)
@@ -132,9 +140,14 @@ func readyHandIn(t *testing.T) (Project, *Piece) {
 	if err := os.WriteFile(manifestPath(p.ID), []byte("{}"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(acceptedDir(p.ID), pc.Source), []byte("first"), 0600); err != nil {
+	source := filepath.Join(dataDir, pc.Source)
+	if err := os.WriteFile(source, []byte("first"), 0600); err != nil {
 		t.Fatal(err)
 	}
+	if err := saveAccepted(pc, map[string]string{pc.Source: source}, nil); err != nil {
+		t.Fatal(err)
+	}
+	pc.Updated = time.Now().Add(-13 * time.Hour)
 	oldTransport := http.DefaultTransport
 	t.Cleanup(func() { http.DefaultTransport = oldTransport })
 	return p, pc
@@ -197,7 +210,9 @@ func TestHandInCapturesFilesAndPiecesTogether(t *testing.T) {
 		t.Error("save lock released before copying the source")
 	}
 	close(resume)
-	saveAccepted(next, map[string]string{next.Source: source}, nil)
+	if err := saveAccepted(next, map[string]string{next.Source: source}, nil); err != nil {
+		t.Fatal(err)
+	}
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
@@ -327,5 +342,151 @@ func TestMaybeHandInBatchThresholds(t *testing.T) {
 				t.Fatalf("attempted hand-in = %v, want %v", attempted, tc.wantAttempt)
 			}
 		})
+	}
+}
+
+func TestFailedSavePreservesReadyBatch(t *testing.T) {
+	for _, failure := range []string{"missing staged file", "write conflict", "state write"} {
+		t.Run(failure, func(t *testing.T) {
+			p, first := readyHandIn(t)
+			next := &Piece{Project: p.ID, Source: "new.c", Status: "working"}
+			st.Pieces = append(st.Pieces, next)
+			stage := filepath.Join(dataDir, "stage.c")
+			if err := os.WriteFile(stage, []byte("new"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			files := map[string]string{first.Source: stage, next.Source: stage}
+			switch failure {
+			case "missing staged file":
+				files[next.Source] = stage + ".missing"
+			case "write conflict":
+				// One of these writes must fail regardless of map order.
+				files[next.Source+"/child.c"] = stage
+			case "state write":
+				if err := os.Mkdir(filepath.Join(dataDir, "state.json.tmp"), 0700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := saveAccepted(next, files, []string{"removed.c"}); err == nil {
+				t.Fatal("incomplete save succeeded")
+			}
+			pieces, snapshot, err := captureBatch(p, os.ReadFile)
+			if err != nil || len(pieces) != 1 || pieces[0] != first || next.Status != "tricky" ||
+				len(snapshot) != 1 || snapshot[first.Source] == nil || *snapshot[first.Source] != "first" {
+				t.Fatalf("previous batch changed after failure: %v, %v, %v", pieces, snapshot, err)
+			}
+		})
+	}
+}
+
+func TestHandInRejectsUnverifiedChanges(t *testing.T) {
+	for _, tc := range []struct{ path, data string }{
+		{"disc.iso", "private"}, {"other.c", "unverified"}, {"match.c", "replacement"},
+		{".deleted.json", `["../outside.c"]`}, {".deleted.json", `["other.c"]`},
+		{".deleted.json", `["match.c"]`},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			p, pc := readyHandIn(t)
+			cfg.HandIn, cfg.GitHubToken = "github", "fixture"
+			http.DefaultTransport = toolDownloadTransport(func(*http.Request) (*http.Response, error) {
+				t.Error("unverified work reached GitHub")
+				return nil, io.ErrUnexpectedEOF
+			})
+			if err := os.WriteFile(filepath.Join(acceptedDir(p.ID), tc.path), []byte(tc.data), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := handIn(p, os.ReadFile); err == nil || pc.Status != "ready" {
+				t.Fatalf("unexpected change accepted: %v, %s", err, pc.Status)
+			}
+		})
+	}
+}
+
+func TestStandardBatchWithoutVerificationRecordStaysLocal(t *testing.T) {
+	p, pc := readyHandIn(t)
+	st.Verified = nil
+	if _, _, err := captureBatch(p, os.ReadFile); err == nil || pc.Status != "ready" {
+		t.Fatal("a source name alone cannot authenticate an older standard batch")
+	}
+}
+
+func TestResetDuringWorkerPreparation(t *testing.T) {
+	p, pc := readyHandIn(t)
+	finishPiece(pc, "accepted", 100, "")
+	oldProjects, oldCtx := projects, shCtx
+	t.Cleanup(func() { projects, shCtx = oldProjects, oldCtx })
+	p.Supported = true
+	projects = []Project{p}
+	cfg.Projects = []ProjectChoice{{ID: p.ID, Enabled: true, GameOK: true}}
+	startShift(1)
+	preparing, resume, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		tickWithWorker(func(context.Context, Project) error {
+			close(preparing)
+			<-resume
+			return nil
+		})
+	}()
+	select {
+	case <-preparing:
+	case <-done:
+		t.Fatal("worker did not enter preparation")
+	}
+	resetAfterPR(p.ID)
+	if !fileExists(manifestPath(p.ID)) || !fileExists(filepath.Join(acceptedDir(p.ID), pc.Source)) {
+		t.Error("cleanup removed the baseline before a piece was registered")
+	}
+	close(resume)
+	<-done
+	waitForHandIns(t)
+	if fileExists(manifestPath(p.ID)) || fileExists(acceptedDir(p.ID)) {
+		t.Fatal("deferred cleanup did not run when preparation ended")
+	}
+}
+
+func waitForHandIns(t *testing.T) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		scanMu.Lock()
+		idle := pendingScans == nil
+		scanMu.Unlock()
+		if idle {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("hand-in queue did not drain")
+		}
+		runtime.Gosched()
+	}
+}
+
+func TestVerifiedOverlaySurvivesRestart(t *testing.T) {
+	p, first := readyHandIn(t)
+	next := &Piece{Project: p.ID, Status: "working", Source: "other.c"}
+	st.Pieces = append(st.Pieces, next)
+	source := filepath.Join(dataDir, first.Source)
+	if err := saveAccepted(next, map[string]string{next.Source: source, "src/helper.h": source, "configure.py": source}, []string{first.Source}); err != nil {
+		t.Fatal(err)
+	}
+	loadState()
+	pieces, files, err := captureBatch(p, os.ReadFile)
+	if err != nil || len(pieces) != 2 || len(files) != 4 {
+		t.Fatalf("after restart: pieces %d, files %v, error %v", len(pieces), files, err)
+	}
+	for _, rel := range []string{next.Source, "src/helper.h", "configure.py"} {
+		if files[rel] == nil || *files[rel] != "first" {
+			t.Fatalf("missing verified change %s", rel)
+		}
+	}
+	if content, ok := files[first.Source]; !ok || content != nil || fileExists(filepath.Join(acceptedDir(p.ID), first.Source)) {
+		t.Fatal("expected a recorded deletion")
+	}
+	if err := os.Remove(deletedPath(p.ID)); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := captureBatch(p, os.ReadFile); err == nil {
+		t.Fatal("missing deletion silently dropped from batch")
 	}
 }

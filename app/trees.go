@@ -13,7 +13,9 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -109,17 +111,6 @@ func readDeleted(id string) map[string]bool {
 		}
 	}
 	return out
-}
-
-func writeDeleted(id string, d map[string]bool) {
-	var l []string
-	for k := range d {
-		l = append(l, k)
-	}
-	sort.Strings(l)
-	b, _ := json.Marshal(l)
-	_ = os.MkdirAll(acceptedDir(id), 0o755)
-	_ = writeFileAtomic(deletedPath(id), b)
 }
 
 // desired maps every tracked file to the file it should be copied from.
@@ -741,7 +732,9 @@ func attempt(ctx context.Context, p Project, base *Report, t FnInfo) error {
 		return nil
 	}
 	recordEmptySession(false)
-	saveAccepted(piece, files, dels)
+	if err := saveAccepted(piece, files, dels); err != nil {
+		return err
+	}
 	go sendStats()
 	return nil
 }
@@ -957,12 +950,13 @@ func tryFlipMatching(p Project, vd, source string) (string, bool) {
 		return "", false
 	}
 	nb := []byte(strings.Join(lines, "\n"))
+	stable := filepath.Join(projDir(p.ID), "stage", "configure.py")
+	if err := os.MkdirAll(filepath.Dir(stable), 0o755); err != nil || os.WriteFile(stable, nb, 0o644) != nil {
+		return "", false
+	}
 	if err := os.WriteFile(cfgPath, nb, 0o644); err != nil {
 		return "", false
 	}
-	stable := filepath.Join(projDir(p.ID), "stage", "configure.py")
-	_ = os.MkdirAll(filepath.Dir(stable), 0o755)
-	_ = os.WriteFile(stable, nb, 0o644)
 	return stable, true
 }
 
@@ -1000,27 +994,122 @@ func addedLinesMatch(oldPath, newPath string, re *regexp.Regexp) bool {
 	return false
 }
 
-// Publish the verified overlay and its piece together for captureBatch.
-func saveAccepted(piece *Piece, files map[string]string, dels []string) {
+// Build the replacement beside the current overlay. Keep the original until
+// both the directory swap and the state write have succeeded.
+func saveAccepted(piece *Piece, files map[string]string, dels []string) (err error) {
 	acceptedMu.Lock()
 	defer acceptedMu.Unlock()
-	id := piece.Project
-	d := readDeleted(id)
-	for rel, from := range files {
-		dst := filepath.Join(acceptedDir(id), filepath.FromSlash(rel))
-		_ = os.MkdirAll(filepath.Dir(dst), 0o755)
-		b, err := os.ReadFile(from)
-		if err == nil {
-			_ = writeFileAtomic(dst, b)
+	defer func() {
+		if err != nil {
+			finishPiece(piece, "tricky", piece.StartMatch, "Could not save the complete match. Nothing from this attempt was sent. Check space and permissions in your work folder, then retry.")
 		}
-		delete(d, rel)
+	}()
+	id := piece.Project
+	p, _ := projectByID(id)
+	p.ID = id
+	root := acceptedDir(id)
+	if err := os.MkdirAll(root, 0700); err != nil {
+		return err
+	}
+	overlay, err := acceptedSnapshot(p, os.ReadFile)
+	if err != nil {
+		return err
+	}
+	if len(files)+len(dels) == 0 {
+		return fmt.Errorf("no verified changes to save")
+	}
+	for rel, from := range files {
+		if !safeDraftPath(rel) && rel != "configure.py" {
+			return fmt.Errorf("unsafe file in verified changes: %s", rel)
+		}
+		info, err := os.Lstat(from)
+		if err != nil {
+			return err
+		}
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("expected an ordinary staged file for %s", rel)
+		}
+		data, err := os.ReadFile(from)
+		if err != nil {
+			return err
+		}
+		text := string(data)
+		overlay[rel] = &text
 	}
 	for _, rel := range dels {
-		d[rel] = true
-		_ = os.Remove(filepath.Join(acceptedDir(id), filepath.FromSlash(rel)))
+		if _, conflict := files[rel]; conflict || !safeDraftPath(rel) {
+			return fmt.Errorf("invalid deletion in verified changes: %s", rel)
+		}
+		overlay[rel] = nil
 	}
-	writeDeleted(id, d)
-	finishPiece(piece, "ready", 100, "Perfect match, ready to hand in")
+	tmp, err := os.MkdirTemp(projDir(id), ".accept-")
+	if err != nil {
+		return err
+	}
+	next, backup := filepath.Join(tmp, "next"), filepath.Join(tmp, "previous")
+	keepBackup := false
+	defer func() {
+		if !keepBackup {
+			_ = os.RemoveAll(tmp)
+		}
+	}()
+	if err := os.Mkdir(next, 0700); err != nil {
+		return err
+	}
+	hashes := make(map[string]string, len(overlay))
+	var deleted []string
+	for rel, content := range overlay {
+		if content == nil {
+			hashes[rel] = ""
+			deleted = append(deleted, rel)
+			continue
+		}
+		dst := filepath.Join(next, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(dst), 0755); err != nil {
+			return err
+		}
+		data := []byte(*content)
+		if err := os.WriteFile(dst, data, 0600); err != nil {
+			return err
+		}
+		hashes[rel] = fmt.Sprintf("%x", sha256.Sum256(data))
+	}
+	sort.Strings(deleted)
+	b, err := json.Marshal(deleted)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(next, ".deleted.json"), b, 0600); err != nil {
+		return err
+	}
+	if err := os.Rename(root, backup); err != nil {
+		return err
+	}
+	restore := func(cause error) error {
+		if err := os.Rename(backup, root); err != nil {
+			keepBackup = true
+			return errors.Join(cause, fmt.Errorf("previous work retained in %s: %w", backup, err))
+		}
+		return cause
+	}
+	if err := os.Rename(next, root); err != nil {
+		return restore(err)
+	}
+	stMu.Lock()
+	defer stMu.Unlock()
+	if st.Verified == nil {
+		st.Verified = map[string]map[string]string{}
+	}
+	old := st.Verified[id]
+	st.Verified[id] = hashes
+	piece.Status, piece.Match, piece.Note, piece.Updated = "ready", 100, "Perfect match, ready to hand in", time.Now()
+	if err := saveStateLocked(); err != nil {
+		piece.Status = "working"
+		st.Verified[id] = old
+		return restore(errors.Join(err, os.Rename(root, next)))
+	}
+	live.PieceID = ""
+	return nil
 }
 
 func writeFileAtomic(path string, b []byte) error {

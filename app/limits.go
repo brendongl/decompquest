@@ -32,18 +32,16 @@ func currentLimits() Limits {
 // Every limited process shares this slice, so several at once stay within one allowance.
 const workSlice = "decompquest.slice"
 
-func capWorkSlice() {
+var capWorkSlice = func() error {
 	if runtime.GOOS != "linux" || !hasSystemdUser() {
-		return
+		return nil
 	}
 	l := currentLimits()
 	args := []string{"--user", "set-property", "--runtime", workSlice, fmt.Sprintf("CPUQuota=%d%%", l.CPUPct*effectiveCPUs())}
 	if l.RAMBytes > 256<<20 {
 		args = append(args, fmt.Sprintf("MemoryMax=%d", l.RAMBytes))
 	}
-	if err := newCmd("systemctl", args...).Run(); err != nil {
-		logf("could not cap %s: %v", workSlice, err)
-	}
+	return newCmd("systemctl", args...).Run()
 }
 
 func limitedCmd(ctx context.Context, dir string, env []string, name string, args ...string) *exec.Cmd {

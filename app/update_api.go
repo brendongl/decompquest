@@ -50,6 +50,16 @@ func updateStartAllowed() bool {
 	return !updateState.Installing
 }
 
+func beginDesktopInstall() bool {
+	updateMu.Lock()
+	defer updateMu.Unlock()
+	if updateState.Installing || updateActivities > 0 || getConfig().ShiftActive {
+		return false
+	}
+	updateState.Installing = true
+	return true
+}
+
 func updateConfigured() bool {
 	k, err := base64.StdEncoding.DecodeString(updatePublicKey)
 	return err == nil && len(k) == 32
@@ -129,14 +139,10 @@ func registerUpdateRoutes(get func(string, func(http.ResponseWriter, *http.Reque
 			httpErr(w, 409, "Use your Docker manager to update this container. Your data volume keeps your settings and work.")
 			return
 		}
-		updateMu.Lock()
-		if updateState.Installing || updateActivities > 0 || getConfig().ShiftActive {
-			updateMu.Unlock()
+		if !beginDesktopInstall() {
 			httpErr(w, 409, "Pause your shift and wait for active builds, file checks and folder scans to finish before updating. Nothing was changed.")
 			return
 		}
-		updateState.Installing = true
-		updateMu.Unlock()
 		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Minute)
 		defer cancel()
 		if err := prepareDesktopUpdate(ctx, true); err != nil {

@@ -43,6 +43,8 @@ type Piece struct {
 }
 
 type State struct {
+	Verified map[string]map[string]string `json:"verified,omitempty"` // project -> path -> SHA-256 (empty for deletion)
+
 	BuildSeconds  map[string]float64 `json:"buildSeconds,omitempty"`
 	EmptySessions int                `json:"emptySessions"`
 	Pieces        []*Piece           `json:"pieces"`
@@ -110,12 +112,16 @@ func loadState() {
 	live = Live{Mode: "off"}
 }
 
-func saveStateLocked() {
-	b, _ := json.MarshalIndent(st, "", " ")
-	tmp := filepath.Join(dataDir, "state.json.tmp")
-	if os.WriteFile(tmp, b, 0o644) == nil {
-		_ = os.Rename(tmp, filepath.Join(dataDir, "state.json"))
+func saveStateLocked() error {
+	b, err := json.MarshalIndent(st, "", " ")
+	if err != nil {
+		return err
 	}
+	tmp := filepath.Join(dataDir, "state.json.tmp")
+	if err := os.WriteFile(tmp, b, 0o644); err != nil {
+		return err
+	}
+	return os.Rename(tmp, filepath.Join(dataDir, "state.json"))
 }
 
 func withState(f func()) {
@@ -273,6 +279,12 @@ func tick() {
 }
 
 func tickWithWorker(work func(context.Context, Project) error) {
+	// Pending DD verification may overlap even the first standard build.
+	if err := capWorkSlice(); err != nil {
+		logf("could not cap %s: %v", workSlice, err)
+		setLive("waiting", "Linux could not apply your CPU and memory limits. No new work started. Check your systemd session and DecompQuest will retry.")
+		return
+	}
 	scheduleHandIns(allProjects())
 	// spend window resets weekly
 	withState(func() {
@@ -330,12 +342,31 @@ func tickWithWorker(work func(context.Context, Project) error) {
 		return
 	}
 	defer endUpdateActivity()
-	if err := work(ctx, p); err != nil {
+	if err := runProjectWorker(ctx, p, work); err != nil {
 		liveLog("Problem: " + err.Error())
 		logf("work error: %v", err)
 		setLive("waiting", "DecompQuest could not finish this piece. Nothing was handed in. It will try again in one minute. You do not need to do anything unless this message keeps returning.")
 		time.Sleep(60 * time.Second)
 	}
+}
+
+func runProjectWorker(ctx context.Context, p Project, work func(context.Context, Project) error) error {
+	stMu.Lock()
+	workingProjects[p.ID]++
+	stMu.Unlock()
+	defer func() {
+		stMu.Lock()
+		workingProjects[p.ID]--
+		reset := workingProjects[p.ID] == 0 && resetPending[p.ID]
+		if reset {
+			delete(resetPending, p.ID)
+		}
+		stMu.Unlock()
+		if reset {
+			resetAfterPR(p.ID)
+		}
+	}()
+	return work(ctx, p)
 }
 
 func finishPiece(pc *Piece, status string, match float64, note string) {
