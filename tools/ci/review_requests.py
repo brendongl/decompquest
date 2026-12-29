@@ -24,6 +24,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import unicodedata
 from collections import Counter
 from pathlib import Path
@@ -31,7 +32,7 @@ from typing import Any, Callable
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import script_facts  # noqa: E402
-from hub import BOT, PERSON, STOP, Hub, HubError  # noqa: E402
+from hub import BOT, PERSON, REQUEST_SUCCESS, STOP, Hub, HubError  # noqa: E402
 from registry_merge import COMMIT, REPO, REVIEWED, START  # noqa: E402
 
 MOST_OPEN = 5
@@ -163,7 +164,7 @@ def describe(one: dict[str, Any], info: dict[str, Any], folder: Path) -> tuple[s
         counts = [f"**{len({what for what, _ in fresh[kind]})}** {SHORT[kind]}" for kind in TITLES if fresh[kind]]
         lines = [
             f"**Should DecompQuest run these build scripts on its users' computers?** The project is {game} by {quiet(info['repo'].split('/')[0], 40)}.", "",
-            "- **Yes:** merge this request. If the button is grey, the automatic tests still run; try again in about 20 minutes.",
+            "- **Yes:** merge this request. If the button is grey, the request is being tested or brought up to date; try again in an hour or two.",
             "- **No:** close this request. These same scripts are never asked about again.",
             "- **Not now:** do nothing. " + ("People keep building the last approved version." if before else "The project stays under \"Coming later\"."), "",
             "## What this is", "",
@@ -312,8 +313,26 @@ def close(hub: Hub, pull: dict[str, Any], why: str) -> None:
             raise
 
 
-def refresh(hub: Hub, root: Path, collect: Collector, today: str = "") -> list[str]:
+def unlock(hub: Hub, heads: dict[int, str], minutes: float, pause: float) -> list[str]:
+    """Let GitHub's merge rule see the passed checks. It does not count checks a workflow was started for by hand, so
+    without this the owner's merge button stays grey for ever. This reports a result; only the owner merges."""
+    said, end = [], time.monotonic() + minutes * 60
+    for number, head in heads.items():
+        try:
+            if hub.counted(head):
+                continue
+            state = hub.wait_for_checks(head, max(0.0, end - time.monotonic()) / 60, pause)
+            if state == "passed":
+                hub.count_checks(head, REQUEST_SUCCESS)
+            said.append(f"#{number}: checks {state}")
+        except HubError as error:
+            said.append(f"#{number}: {error}")
+    return said
+
+
+def refresh(hub: Hub, root: Path, collect: Collector, today: str = "", minutes: float = 15, pause: float = 20) -> list[str]:
     said: list[str] = []
+    heads: dict[int, str] = {}
     owner = hub.repo.split("/")[0]
     today = today or dt.datetime.now(dt.timezone.utc).date().isoformat()
     main = subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
@@ -347,6 +366,7 @@ def refresh(hub: Hub, root: Path, collect: Collector, today: str = "") -> list[s
                 head = write_branch(hub, main, branch, text, pull["title"], there=True)
                 said.append(f"moved #{pull['number']} to the newest main")
             hub.start_checks(branch, head)
+            heads[pull["number"]] = head
         except HubError as error:
             said.append(f"#{pull['number']}: {error}")
     order = first + [branch for branch in want if branch not in first]
@@ -376,9 +396,10 @@ def refresh(hub: Hub, root: Path, collect: Collector, today: str = "") -> list[s
             hub.add_labels(pull["number"], PERSON, STOP)
             hub.call("POST", f"issues/{pull['number']}/assignees", {"assignees": [owner]})
             hub.start_checks(branch, head)
+            heads[pull["number"]] = head
         except Exception as error:  # one strange project must not keep the others waiting
             said.append(f"{one['repo']}: {type(error).__name__}: {str(error)[:300]}")
-    return said
+    return said + unlock(hub, heads, minutes, pause)
 
 
 def check_approvals(hub: Hub) -> list[str]:

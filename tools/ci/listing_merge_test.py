@@ -29,8 +29,11 @@ class WorkflowTest(unittest.TestCase):
         listing, steps = workflow.split("\n  listing:\n", 1)[1].split("\n    steps:", 1)
         self.assertIn("    if: github.ref == 'refs/heads/main'", listing.splitlines())
         self.assertIn('      - run: test "$GITHUB_REF" = refs/heads/main', steps.split("      - uses:", 1)[0].splitlines())
-        self.assertEqual(workflow.count("statuses: write"), 1)
-        self.assertTrue(any(line.startswith("      statuses: write") for line in listing.splitlines()))
+        ask = workflow.split("\n  ask:\n", 1)[1].split("\n    steps:", 1)[0]
+        self.assertIn("    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}", ask.splitlines())
+        self.assertEqual(workflow.count("statuses: write"), 2)
+        for job in (listing, ask):
+            self.assertTrue(any(line.startswith("      statuses: write") for line in job.splitlines()))
 
 
 class Test(unittest.TestCase):
