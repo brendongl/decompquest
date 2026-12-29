@@ -87,7 +87,9 @@ class Hub:
 
     # The checks have to be started by hand: GitHub starts no workflow for what a workflow's own token pushed.
     def ci_runs(self, sha: str) -> list[dict[str, Any]]:
-        return self.get(f"actions/workflows/ci.yml/runs?head_sha={sha}&per_page=100")["workflow_runs"]
+        # GitHub also lists a run of its own that waits for a person's approval. That one never ran and says nothing.
+        return [run for run in self.get(f"actions/workflows/ci.yml/runs?head_sha={sha}&per_page=100")["workflow_runs"]
+                if run["conclusion"] != "action_required"]
 
     def check_state(self, sha: str) -> str:
         """"passed", "failed", "running" or "missing". Only GitHub Actions' own result counts, and only the newest."""
