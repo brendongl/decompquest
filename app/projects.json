@@ -47,7 +47,7 @@
     "gate": "",
     "rules": "CONTRIBUTING.md",
     "finished": false,
-    "pin": "da48b16efd7b1df89577b246823f2efefb063b4f"
+    "pin": "e20a6751bd0275068919a09ae27e3a921e7cfa8d"
   },
   {
     "id": "fsa",
@@ -72,7 +72,7 @@
     "gate": "python3 tools/gate.py",
     "rules": "CONTRIBUTING.md",
     "finished": false,
-    "pin": "149e2d9990acaa898074eb3afae0f925060b040e"
+    "pin": "2177174b36e85ec5dc99003e4abd05da36df4d84"
   },
   {
     "id": "rb3",
@@ -429,7 +429,7 @@
     "gate": "",
     "rules": "CONTRIBUTING.md",
     "finished": false,
-    "pin": "7b3dbe7fd7f3f6c7739945cce035b72eebffc76d"
+    "pin": "e2ec4741d15499d017f398abfc3db8d9cdb4686f"
   },
   {
     "id": "n100f",
@@ -583,7 +583,7 @@
     "gate": "",
     "rules": "",
     "finished": false,
-    "pin": "c565b1296cad0e92fa37ef6864ef762934d80a1a"
+    "pin": "ec4c9917d04dde904c9395db9a4b149ad10e34ca"
   },
   {
     "id": "graffito",
