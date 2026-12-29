@@ -30,7 +30,7 @@ def main() -> None:
     unit_dir = home / ".config/systemd/user"
     for directory in (install_dir, config_dir, state_dir, unit_dir):
         directory.mkdir(parents=True, exist_ok=True)
-    for name in ("__init__.py", "agent.py", "controller.py", "policy.py"):
+    for name in ("__init__.py", "agent.py", "controller.py", "policy.py", "script_reader.py"):
         shutil.copy2(source / name, install_dir / name)
     github_login = args.github_login
     if not github_login:

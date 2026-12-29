@@ -1,0 +1,114 @@
+    <section class="hero launch-hero" id="top">
+      <div class="hero-copy">
+        <h1>Put your leftover AI time to work.</h1>
+        <p class="hero-lede">DecompQuest has your AI rebuild the code of GameCube and Wii games, one small piece at a time. A piece counts only when it matches the original game exactly.</p>
+        <div class="actions">
+          <a class="button button-primary" href="https://github.com/brendongl/decompquest/releases/latest">Download for Windows or Linux</a>
+          <a class="button button-secondary" href="#demo">See the demo first</a>
+        </div>
+        <p class="hero-note">Free and open source. Runs the official Claude Code or Codex tool on your PC, signed in by you, or your own API key.</p>
+      </div>
+
+      <figure class="match" aria-labelledby="match-title">
+        <figcaption class="match-title" id="match-title">What a match looks like</figcaption>
+        <div class="match-row">
+          <span class="match-label">The original game</span>
+          <code class="bytes"><i>7C</i><i>63</i><i>22</i><i>14</i><i>4E</i><i>80</i><i>00</i><i>20</i></code>
+        </div>
+        <div class="match-row">
+          <span class="match-label">First try: <code>return have - found;</code></span>
+          <code class="bytes" aria-label="7C 64 18 50 4E 80 00 20. Three of the eight are wrong."><i>7C</i><i class="miss">64</i><i class="miss">18</i><i class="miss">50</i><i>4E</i><i>80</i><i>00</i><i>20</i></code>
+          <span class="match-result">5 of 8 are right. Thrown away.</span>
+        </div>
+        <div class="match-row matched">
+          <span class="match-label">Second try: <code>return have + found;</code></span>
+          <code class="bytes"><i>7C</i><i>63</i><i>22</i><i>14</i><i>4E</i><i>80</i><i>00</i><i>20</i></code>
+          <span class="match-result">8 of 8. This piece is done.</span>
+        </div>
+        <p class="match-note">An example written for this page, not code from a real game.</p>
+      </figure>
+    </section>
+
+    <section class="section split" id="demo">
+      <div class="section-intro">
+        <h2>Try it in one minute</h2>
+        <p>Press <strong>Try the demo</strong> on the first screen. You need no game, no AI account and no internet.</p>
+        <p>The demo rebuilds pieces of a tiny game we made ourselves. Your PC really builds and checks each one. The AI's answers were recorded earlier, and the demo says so on screen.</p>
+      </div>
+      <!-- PLACEHOLDER demo-recording: 30 to 60 second recording of the demo from the release build, as a local video file with controls -->
+      <div class="shot-slot"><strong>Demo recording goes here</strong><span>30 to 60 seconds, from the release build</span></div>
+    </section>
+
+    <section class="section split" id="need">
+      <div class="section-intro">
+        <h2>What you need for a real game</h2>
+      </div>
+      <dl class="needs">
+        <div><dt>A PC</dt><dd>64-bit Windows 11 or Linux, with about 20 GB free.</dd></div>
+        <div><dt>Your own copy of a listed game</dt><dd>GameCube or Wii, as a disc image. It has to be the exact version the project uses, and the app tells you if it is not.</dd></div>
+        <div><dt>An AI</dt><dd>Claude Code or Codex, installed and signed in by you, or an API key with a weekly money limit.</dd></div>
+      </dl>
+    </section>
+
+    <section class="section split" id="how">
+      <div class="section-intro">
+        <h2>What happens when you press Start</h2>
+        <p>These projects write new code that builds into exactly the same program as the original. It keeps old games understandable, and people can study, fix and preserve them.</p>
+      </div>
+      <ol class="steps">
+        <li><span class="step-number">1</span><div><h3>It takes one free piece</h3><p>A piece is one function: a small job inside the game, like adding up your coins.</p></div></li>
+        <li><span class="step-number">2</span><div><h3>Your AI writes the code</h3><p>It works in its own copy of the project and can check itself as often as it likes.</p></div></li>
+        <li><span class="step-number">3</span><div><h3>Your PC rebuilds the game</h3><p>DecompQuest does this itself, from a clean copy. If anything else got worse, the work is thrown away.</p></div></li>
+        <li><span class="step-number">4</span><div><h3>Exact matches go to the project</h3><p>Finished pieces are sent as one public request that says AI helped. The project's own people decide whether to accept it.</p></div></li>
+      </ol>
+    </section>
+
+    <section class="product-showcase" aria-labelledby="control-heading">
+      <div class="showcase-copy">
+        <h2 id="control-heading">You stay in charge</h2>
+        <ul class="check-list">
+          <li>Nothing runs until you press Start, and Pause stops it</li>
+          <li>A quarter of your AI week is kept for you, unless you change it</li>
+          <li>You set how much processor, memory and disk it may use</li>
+          <li>Your game file is never uploaded. <a href="faq.html#is-my-game-uploaded">See exactly what the AI is sent</a></li>
+        </ul>
+      </div>
+      <figure class="dashboard-frame">
+        <img src="assets/dashboard.png" width="1440" height="1112" alt="DecompQuest dashboard with example tasks, AI allowance and computer limits">
+        <figcaption>Demo screenshot. Names and progress are examples, not live work.</figcaption>
+      </figure>
+    </section>
+
+    <section class="section split" id="open">
+      <div class="section-intro">
+        <h2>What you will see when you open the download</h2>
+        <p>Windows will probably show a blue box that says <strong>Windows protected your PC</strong>. It does that for new programs few people have downloaded yet. Signing the file does not stop it straight away.</p>
+        <p>Choose <strong>More info</strong>, check the file name and publisher, then <strong>Run anyway</strong>. If Windows says it found a threat, stop and <a href="https://github.com/brendongl/decompquest/issues">tell us</a>.</p>
+      </div>
+      <!-- PLACEHOLDER windows-first-open: real screenshot of the first open on a clean Windows 11 PC, taken from a fresh download of this release; correct the text beside it to match, including the publisher name -->
+      <div class="shot-slot"><strong>Windows 11 screenshot goes here</strong><span>From a fresh download of the release</span></div>
+    </section>
+
+    <section class="section split" id="limits">
+      <div class="section-intro">
+        <h2>What it cannot do yet</h2>
+      </div>
+      <ul class="plain-list">
+        <li><strong>Other consoles.</strong> This release is for GameCube and Wii. Three games for other consoles are Linux-only experiments.</li>
+        <li><strong>Mac.</strong> There is no Mac download.</li>
+        <li><strong>Finish a game overnight.</strong> A game has thousands of pieces. The AI gets stuck on many of them and hands them back.</li>
+        <li><strong>Make a PC version.</strong> The result is source code. It is not a game you can play.</li>
+        <li><strong>Decide what gets accepted.</strong> Only projects that agreed to AI help are listed, and their people have the last word.</li>
+      </ul>
+    </section>
+
+    <section class="closing">
+      <div>
+        <h2>AI agents build this app too</h2>
+        <p>Every merged change is on one public page, including the ones a person had to approve and the ones nobody recorded properly.</p>
+      </div>
+      <div class="actions">
+        <a class="button button-secondary" href="how-its-built.html">Check the record</a>
+        <a class="button button-secondary" href="faq.html">Read the questions</a>
+      </div>
+    </section>

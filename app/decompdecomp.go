@@ -27,7 +27,6 @@ const (
 	ddTemplate = "decompdecomp"
 	// The revision the save's own verifier pins. Changing it needs an application release.
 	ddRevision = "4edd17e11987ba2ac03ebdd6b226cc8b799b081b"
-	ddBatch    = 10 // matches per hand-in: these maintainers merge big batches, not a stream of small ones
 )
 
 //go:embed decompdecomp/dq_dd.py
@@ -259,7 +258,7 @@ func ddRestoreHeaders(p Project, commit string) (bool, error) {
 func ddPrepare(ctx context.Context, p Project) (ddState, error) {
 	s := ddLoadState(p.ID)
 	if !fileExists(manifestPath(p.ID)) || !fileExists(filepath.Join(baseDir(p.ID), "decompdecomp.json")) {
-		setLive("setup", "Downloading "+p.Game)
+		setLiveFor(p.ID, "setup", "Downloading "+p.Game)
 		if _, err := fetchProject(ctx, p); err != nil {
 			return s, err
 		}
@@ -281,7 +280,7 @@ func ddPrepare(ctx context.Context, p Project) (ddState, error) {
 		if !fileExists(disc) {
 			return s, fmt.Errorf("your game file for %s is missing, add it again", p.Game)
 		}
-		setLive("setup", "First run: reading your disc and loading the project's saved work")
+		setLiveFor(p.ID, "setup", "First run: reading your disc and loading the project's saved work")
 		_ = os.RemoveAll(ddHome(p.ID))
 		err = ddRun(ctx, p, &res, "setup", "--home", ddHome(p.ID), "--save", baseDir(p.ID), "--game", disc)
 		s.Slug = res.Slug
@@ -289,7 +288,7 @@ func ddPrepare(ctx context.Context, p Project) (ddState, error) {
 			_ = os.Remove(disc) // our own copy; the import keeps what it needs
 		}
 	} else {
-		setLive("setup", "Catching up with the project's latest work")
+		setLiveFor(p.ID, "setup", "Catching up with the project's latest work")
 		err = ddRun(ctx, p, &res, "sync", "--home", ddHome(p.ID), "--slug", s.Slug, "--save", baseDir(p.ID))
 	}
 	if err != nil {
@@ -302,58 +301,29 @@ func ddPrepare(ctx context.Context, p Project) (ddState, error) {
 }
 
 // ddClaimed lists functions that already have an open pull request, so two people never send the same one.
-func ddClaimed(p Project) (map[string]bool, error) {
-	token, out := getConfig().GitHubToken, map[string]bool{}
-	b, err := githubAPI("GET", "repos/"+p.Repo+"/pulls?state=open&per_page=30", nil, token)
-	if err != nil {
-		return nil, err
-	}
-	var prs []struct {
-		Number int `json:"number"`
-	}
-	if err := json.Unmarshal(b, &prs); err != nil {
-		return nil, err
-	}
-	for _, pr := range prs {
-		for page := 1; page <= 10; page++ {
-			b, err := githubAPI("GET", fmt.Sprintf("repos/%s/pulls/%d/files?per_page=100&page=%d", p.Repo, pr.Number, page), nil, token)
-			if err != nil {
-				return nil, err
-			}
-			var files []struct {
-				Filename string `json:"filename"`
-			}
-			if err := json.Unmarshal(b, &files); err != nil {
-				return nil, err
-			}
-			for _, f := range files {
-				if strings.HasPrefix(f.Filename, "src/") {
-					out[strings.TrimSuffix(filepath.Base(f.Filename), ".c")] = true
-				}
-			}
-			if len(files) < 100 {
-				break
-			}
+func ddClaimed(p Project) map[string]bool {
+	out := map[string]bool{}
+	for file := range claimedSources(p) {
+		if strings.HasPrefix(file, "src/") || !strings.Contains(file, "/") {
+			out[strings.TrimSuffix(filepath.Base(file), ".c")] = true
 		}
 	}
-	return out, nil
+	return out
 }
 
 func ddWorkOnce(ctx context.Context, p Project) error {
-	setLive("setup", "Getting build tools ready")
-	if err := ddTools(ctx, p); err != nil {
+	setLiveFor(p.ID, "setup", "Getting build tools ready")
+	toolsMu.Lock()
+	err := ddTools(ctx, p)
+	toolsMu.Unlock()
+	if err != nil {
 		return err
 	}
 	s, err := ddPrepare(ctx, p)
 	if err != nil {
 		return err
 	}
-	skip, err := ddClaimed(p)
-	if err != nil {
-		logf("open pull requests could not be read: %v", err)
-		skip = map[string]bool{}
-	}
-	return ddPool(ctx, p, s, skip)
+	return ddPool(ctx, p, s, ddClaimed(p))
 }
 
 // ddCheckScript is all the AI may run: it asks the app to compile attempt.c and prints the answer.
@@ -381,7 +351,12 @@ sys.exit("the check did not answer")
 	return path, os.WriteFile(path, []byte(script), 0600)
 }
 
+// ddPrompt describes one function. check is the check script, or empty when the AI has the app's own tools.
 func ddPrompt(p Project, name, check string) string {
+	how := fmt.Sprintf("Check your work any time with exactly this command:  python %q", check)
+	if check == "" {
+		how = "You have six tools and no command line: list_files, read_file, search, edit_file, write_file and check.\nCheck your work any time with the check tool."
+	}
 	return fmt.Sprintf(`You are helping the %s decompilation project (%s, %s) through DecompQuest.
 Goal: write C or C++ for ONE function, %s, that compiles to exactly the original bytes.
 
@@ -391,7 +366,7 @@ Everything you need is in this folder:
 - context.h: the shared header the function is compiled with. Read what you need from it; you cannot change it.
 - attempt.c: your file. Only this file counts. It is compiled after context.h.
 
-Check your work any time with exactly this command:  python "%s"
+%s
 It prints the instruction differences and MATCH nn%%.
 
 Rules (the app compiles your file again itself and throws the work away if any is broken):
@@ -401,7 +376,7 @@ Rules (the app compiles your file again itself and throws the work away if any i
 
 Finally write ONE line to title.txt: an emoji, a space, then a short plain-English description of what
 this function does in the game for a non-programmer (max 9 words).
-`, p.Game, p.Console, p.Version, name, check)
+`, p.Game, p.Console, p.Version, name, how)
 }
 
 // readSmall returns a short ordinary file the AI wrote.
@@ -435,7 +410,9 @@ func ddAttempt(ctx context.Context, p Project, s ddState, t ddTarget, slot int) 
 		if !reused {
 			st.Pieces = append(st.Pieces, piece)
 		}
-		live.PieceID, live.Log = piece.ID, nil
+		l := liveOf(p.ID)
+		l.PieceID, l.Log = piece.ID, nil
+		headline()
 	})
 	defer func() { // however this ends, the function must not stay marked as being worked on
 		stMu.Lock()
@@ -458,16 +435,18 @@ func ddAttempt(ctx context.Context, p Project, s ddState, t ddTarget, slot int) 
 	stMu.Unlock()
 	model, why := chooseModel(c, size, piece.Attempts, used)
 	withState(func() { piece.Model, piece.ModelReason = model, why })
-	setLive("working", "AI is working on: "+piece.Title)
+	setLiveFor(p.ID, "working", "AI is working on: "+piece.Title)
 	serve, stopServing := context.WithCancel(ctx)
 	served := make(chan struct{})
 	go func() { defer close(served); ddServeChecks(serve, p, s.Slug, name, slot) }()
-	onLine := func(ln string) { liveLog(summarizeEvent(ln)) }
+	onLine := func(ln string) { liveLogFor(p.ID)(summarizeEvent(ln)) }
 	session := func(effort, note string) RunResult {
 		if c.Provider == "codex" {
 			return runCodexConfined(ctx, work, ddPrompt(p, name, check)+note, model, effort, scDir(p.ID), onLine)
 		}
-		return runAI(ctx, work, ddPrompt(p, name, check)+note, check, model, c.Provider, onLine)
+		bench := &workbench{root: work, mayWrite: func(rel string) bool { return rel == "attempt.c" || rel == "title.txt" },
+			check: func(ctx context.Context) string { return ddTry(ctx, p, s.Slug, name, slot) }}
+		return runWorkbench(ctx, p, bench, ddPrompt(p, name, "")+note, model, c.Provider, onLine)
 	}
 	res := session("high", "")
 	defer func() { stopServing(); <-served }()
@@ -487,6 +466,10 @@ func ddAttempt(ctx context.Context, p Project, s ddState, t ddTarget, slot int) 
 		finishPiece(piece, "tricky", piece.Match, note)
 		return nil
 	}
+	if res.Blocked {
+		skipBlocked(piece, key)
+		return ddRun(ctx, p, &struct{}{}, "give-up", "--home", ddHome(p.ID), "--slug", s.Slug, "--name", name, "--agent", ddAgent(slot))
+	}
 	if res.Err != nil {
 		withState(func() { st.Tried[key]--; piece.Attempts = st.Tried[key] })
 		finishPiece(piece, "tricky", piece.Match, "The AI session failed before verification. No work from this attempt was accepted.")
@@ -494,7 +477,7 @@ func ddAttempt(ctx context.Context, p Project, s ddState, t ddTarget, slot int) 
 		return fmt.Errorf("the AI session failed. Check sign-in and model access in Settings: %s", tail(res.Text, 200))
 	}
 
-	setLive("verifying", "Double-checking the AI's work")
+	setLiveFor(p.ID, "verifying", "Double-checking the AI's work")
 	source, err := ddSource(work)
 	if err != nil || len(strings.TrimSpace(string(source))) == 0 {
 		finishPiece(piece, "tricky", 0, "The AI didn't change anything")
@@ -527,7 +510,7 @@ func ddAttempt(ctx context.Context, p Project, s ddState, t ddTarget, slot int) 
 	}
 	// Close but not there: one more session with more thought, keeping whichever file scores higher.
 	if c.Provider == "codex" && !v.Matched && v.Percent >= ddNearMiss && ctx.Err() == nil && canWork() == "" {
-		setLive("working", "AI is taking a second, harder look at: "+piece.Title)
+		setLiveFor(p.ID, "working", "AI is taking a second, harder look at: "+piece.Title)
 		second := session("xhigh", fmt.Sprintf("\nAn earlier worker got this to %s; attempt.c holds that file. Keep a copy, work out why the remaining instructions differ, and improve on it.\n", pctText(v.Percent)))
 		noteUsage(c, piece, second)
 		if better, err := ddSource(work); err == nil && second.Err == nil && !bytes.Equal(better, source) {

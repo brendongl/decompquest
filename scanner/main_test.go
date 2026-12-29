@@ -232,3 +232,9 @@ func TestDecompdecompSaveKeepsReviewedIdentity(t *testing.T) {
 		t.Fatalf("older clients must not be offered this adapter: %+v", p)
 	}
 }
+
+func TestKnownNamesReplaceUnclearOnes(t *testing.T) {
+	if got := gameName(repoInfo{FullName: "Grien25/SDWiiDecomp"}, "decomp-toolkit Project Template"); got != "Spider-Man: Shattered Dimensions" {
+		t.Fatalf("got %q", got)
+	}
+}

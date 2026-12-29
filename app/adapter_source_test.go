@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -76,7 +77,7 @@ func TestRecipeSourceFetchNeverRequestsExcludedAssets(t *testing.T) {
 		}
 	}
 	info, err := os.Stat(filepath.Join(baseDir(p.ID), "tools/gcc"))
-	if err != nil || info.Mode()&0111 == 0 {
+	if err != nil || (runtime.GOOS != "windows" && info.Mode()&0111 == 0) { // Windows has no such mode
 		t.Fatalf("compiler executable mode lost: %v, %v", info, err)
 	}
 	b, err := os.ReadFile(manifestPath(p.ID))

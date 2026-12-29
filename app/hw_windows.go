@@ -2,11 +2,12 @@ package main
 
 import (
 	"runtime"
-	"strconv"
-	"strings"
+	"sync"
 	"syscall"
 	"time"
 	"unsafe"
+
+	"golang.org/x/sys/windows"
 )
 
 func effectiveCPUs() int { return runtime.NumCPU() }
@@ -72,20 +73,77 @@ func userIdle() (time.Duration, bool) {
 	return time.Duration(uint32(now)-li.Time) * time.Millisecond, true
 }
 
-// procUsageOS: memory of our process trees on Windows via tasklist (CPU not sampled here).
+var (
+	usageMu   sync.Mutex
+	usageAt   time.Time
+	usageCPU  = map[uintptr]int64{} // job handle -> CPU time used so far, in 100 ns
+	usageLast struct {
+		cpu float64
+		rss int64
+	}
+	pGetProcessMemoryInfo = k32.NewProc("K32GetProcessMemoryInfo")
+)
+
+type jobAccounting struct {
+	TotalUserTime, TotalKernelTime, PeriodUserTime, PeriodKernelTime int64
+	PageFaults, Processes, Active, Terminated                        uint32
+}
+type jobProcessList struct {
+	Assigned, Listed uint32
+	IDs              [512]uintptr
+}
+type processMemory struct {
+	Size, PageFaults                                               uint32
+	PeakWorkingSet, WorkingSet, PeakPagedPool, PagedPool           uintptr
+	PeakNonPagedPool, NonPagedPool, PagefileUsage, PeakPagefileUse uintptr
+}
+
+// procUsageOS reads CPU % (of the whole machine) and memory for our jobs, which hold every process we
+// started and everything those started. The dashboard polls this, so answers are reused for a second.
 func procUsageOS(roots []int) (float64, int64) {
-	var rss int64
+	usageMu.Lock()
+	defer usageMu.Unlock()
+	now := time.Now()
+	elapsed := now.Sub(usageAt)
+	if elapsed < time.Second {
+		return usageLast.cpu, usageLast.rss
+	}
+	var used, rss int64
+	seen := map[uintptr]int64{}
+	jobMu.Lock()
 	for _, pid := range roots {
-		out, err := newCmd("tasklist", "/fi", "PID eq "+strconv.Itoa(pid), "/fo", "csv", "/nh").Output()
-		if err != nil {
+		j := jobs[pid]
+		if j == 0 {
 			continue
 		}
-		f := strings.Split(string(out), "\",\"")
-		if len(f) >= 5 {
-			s := strings.NewReplacer(",", "", ".", "", " K", "", "\"", "", "\r", "", "\n", "").Replace(f[4])
-			kb, _ := strconv.ParseInt(strings.TrimSpace(s), 10, 64)
-			rss += kb * 1024
+		var a jobAccounting
+		if windows.QueryInformationJobObject(windows.Handle(j), 1, uintptr(unsafe.Pointer(&a)), uint32(unsafe.Sizeof(a)), nil) == nil {
+			seen[j] = a.TotalUserTime + a.TotalKernelTime
+			used += seen[j] - usageCPU[j]
+		}
+		var list jobProcessList
+		if windows.QueryInformationJobObject(windows.Handle(j), 3, uintptr(unsafe.Pointer(&list)), uint32(unsafe.Sizeof(list)), nil) != nil {
+			continue
+		}
+		for _, id := range list.IDs[:min(int(list.Listed), len(list.IDs))] {
+			h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(id))
+			if err != nil {
+				continue
+			}
+			var m processMemory
+			m.Size = uint32(unsafe.Sizeof(m))
+			if r, _, _ := pGetProcessMemoryInfo.Call(uintptr(h), uintptr(unsafe.Pointer(&m)), uintptr(m.Size)); r != 0 {
+				rss += int64(m.WorkingSet)
+			}
+			windows.CloseHandle(h)
 		}
 	}
-	return 0, rss
+	jobMu.Unlock()
+	cpu := 0.0
+	if !usageAt.IsZero() && used > 0 {
+		cpu = min(100, float64(used)*100/float64(elapsed.Nanoseconds()/100)/float64(effectiveCPUs()))
+	}
+	usageAt, usageCPU = now, seen
+	usageLast.cpu, usageLast.rss = cpu, rss
+	return cpu, rss
 }

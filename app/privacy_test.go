@@ -109,6 +109,9 @@ func TestSendStatsRequiresSetupAndOptIn(t *testing.T) {
 		cfg = Config{SetupDone: setup, StatsOptIn: optIn, RelayURL: srv.URL}
 		cfgMu.Unlock()
 	}
+	originalService := serviceURL
+	serviceURL = srv.URL
+	t.Cleanup(func() { serviceURL = originalService })
 
 	set(false, true)
 	sendStats()
@@ -150,9 +153,9 @@ func TestStopShiftClearsDeadlineButKeepsDuration(t *testing.T) {
 	cfgMu.Unlock()
 	stMu.Lock()
 	originalState := st
-	originalCancel := shCancel
+	originalLives := lives
 	st = State{ShiftEnd: time.Now().Add(30 * time.Minute)}
-	shCancel = nil
+	lives = map[string]*Live{}
 	stMu.Unlock()
 	dataDir = t.TempDir()
 	t.Cleanup(func() {
@@ -163,7 +166,7 @@ func TestStopShiftClearsDeadlineButKeepsDuration(t *testing.T) {
 		cfgMu.Unlock()
 		stMu.Lock()
 		st = originalState
-		shCancel = originalCancel
+		lives = originalLives
 		stMu.Unlock()
 	})
 
