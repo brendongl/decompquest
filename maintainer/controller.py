@@ -24,11 +24,12 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from collections import Counter
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
+from io import StringIO
+from itertools import chain
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable, Iterable
 
 if __package__:
     from . import agent, script_reader
@@ -51,6 +52,7 @@ class AuthError(ControllerError):
 # Things that must never reach a public issue written by an agent.
 PERSONAL = re.compile(r"/home/|/Users/|[\w.+-]+@[\w-]+\.\w+|\b(?:\d{1,3}\.){3}(?!0\b)\d{1,3}\b")
 STOP_LABELS = {"no-auto-merge", "agent:blocked", "agent:failed"}
+MAX_PULL_PAGES = 2  # 30 pulls per page, including those still waiting for CI.
 
 
 @dataclass(frozen=True)
@@ -62,6 +64,12 @@ class Conflict:
 
 def public_text(text: object) -> str:
     return public_reason(text, private=(Path.home().name, os.uname().nodename))
+
+
+def public_risks(reasons: tuple[str, ...]) -> str:
+    # Keep the fixed policy categories readable. Only the path comes from the checkout.
+    return "\n- ".join(category + separator + public_text(path)
+                       for category, separator, path in (reason.partition(": ") for reason in reasons))
 
 
 def utcnow() -> str:
@@ -395,23 +403,44 @@ class Controller:
         def marker(line: str) -> bool:
             return line in separators or bool(line and line.split(None, 1)[0] in labelled)
 
-        remaining: Counter[str] = Counter()
-        with (checkout / name).open(encoding="utf-8", errors="replace") as proposed:
-            for line in proposed:
-                if "\0" in line:
-                    return True
-                line = line.strip()
-                if marker(line):
-                    remaining[line] += 1
+        def contexts(lines: Iterable[str]) -> set | None:
+            # Match both position and neighbours so repeated text cannot disguise a moved separator.
+            found = set()
+            before = line = None
+            for number, after in enumerate(chain(lines, [None])):
+                if line is not None:
+                    if "\0" in line:
+                        return None
+                    if marker(line.strip()):
+                        found.add((number, before, line, after))
+                before, line = line, after
+            return found
+
+        with (checkout / name).open(encoding="utf-8", errors="surrogateescape") as proposed:
+            remaining = contexts(proposed)
+        if remaining is None:
+            return True
         if not remaining:
             return False
-        # Allow literal marker lines only up to their common count in both original blobs.
         for blob in conflict.originals:
             original = subprocess.check_output(["git", "cat-file", "blob", blob], cwd=checkout)
-            lines = (line.strip() for line in original.decode("utf-8", "replace").splitlines())
-            if remaining - Counter(line for line in lines if marker(line)):
+            allowed = contexts(StringIO(original.decode("utf-8", "surrogateescape"), newline=None))
+            if allowed is None or not remaining <= allowed:
                 return True
         return False
+
+    def conflict_current(self, number: int, branch: str, sha: str, trusted: bool, main: str) -> bool:
+        self.auth_preflight()
+        latest = self.gh_json(["pr", "view", str(number), "--json",
+                               "state,isDraft,labels,author,isCrossRepository,headRefName,headRefOid,baseRefName,baseRefOid"])
+        if (latest.get("state") != "OPEN" or latest.get("isDraft") is not False
+                or latest.get("isCrossRepository") is not False or latest.get("headRefName") != branch
+                or latest.get("headRefOid") != sha or latest.get("baseRefName") != "main" or latest.get("baseRefOid") != main
+                or {label["name"] for label in latest["labels"]} & (STOP_LABELS | {"human-review-required"})
+                or not (self.owns_pull(latest) if trusted else self.is_agent_pull(latest))):
+            self.log("pr_conflict_changed", number=number, sha=sha)
+            return False
+        return True
 
     def push_conflict(self, checkout: Path, number: int, branch: str, sha: str, trusted: bool, names: list[str]) -> bool:
         if self.dry_run:
@@ -419,33 +448,32 @@ class Controller:
             return False
         self.run(["git", "commit", "-m", f"Merge main into #{number}"], cwd=checkout)
         new, previous, main = self.run(["git", "show", "-s", "--format=%H %P", "HEAD"], cwd=checkout).split()
-        self.auth_preflight()
-        latest = self.gh_json(["pr", "view", str(number), "--json",
-                               "state,isDraft,labels,author,isCrossRepository,headRefName,headRefOid,baseRefName,baseRefOid"])
-        if (previous != sha or latest.get("state") != "OPEN" or latest.get("isDraft") is not False
-                or latest.get("isCrossRepository") is not False or latest.get("headRefName") != branch
-                or latest.get("headRefOid") != sha or latest.get("baseRefName") != "main" or latest.get("baseRefOid") != main
-                or {label["name"] for label in latest["labels"]} & (STOP_LABELS | {"human-review-required"})
-                or not (self.owns_pull(latest) if trusted else self.is_agent_pull(latest))):
+        if previous != sha:
             self.log("pr_conflict_changed", number=number, sha=sha)
+            return False
+        if not self.conflict_current(number, branch, sha, trusted, main):
             return False
         ref = f"refs/heads/{branch}"
         try:
             self.run(["git", "push", f"--force-with-lease={ref}:{sha}", "origin", f"HEAD:{ref}"], cwd=checkout)
         except ControllerError:
             remote = self.run(["git", "ls-remote", "--refs", "origin", ref], cwd=checkout)
-            if remote.split()[:1] == [sha]:
+            actual = [oid for oid, name in (line.split() for line in remote.splitlines()) if name == ref]
+            if actual == [sha]:
                 raise
-            self.log("pr_repair_stale", number=number, expected=sha, actual=remote.split()[:1])
-            return False
+            if actual != [new]:
+                self.log("pr_repair_stale", number=number, expected=sha, actual=actual)
+                return False
         self.log("pr_conflict_resolved", number=number, old_sha=sha, main_sha=main, new_sha=new, files=names)
         self.record("conflict_resolved", number, new, main, previous=sha)
         return True
 
-    def revision_exhausted(self, number: int, sha: str) -> bool:
+    def revision_exhausted(self, number: int, sha: str, *, can_label: Callable[[], bool] | None = None) -> bool:
         maximum = min(3, int(self.config.get("max_attempts_per_item", 3)))
         if int(self.state.setdefault("attempts", {}).get(f"pr:{number}:{sha}", 0)) < maximum:
             return False
+        if can_label is not None and not can_label():
+            return True
         self.labels(number, "human-review-required", "agent:failed")
         self.comment_once(number, f"review-cap-{sha}", f"The attempt cap ({maximum}) was reached for this revision.")
         return True
@@ -458,14 +486,21 @@ class Controller:
         trusted = self.owns_pull(pull)
         if not (trusted or self.is_agent_pull(pull)) or not self.safe_branch(branch):
             return False
+        main = str(pull.get("baseRefOid", ""))
+
+        def can_label() -> bool:
+            return not conflicted or self.conflict_current(number, branch, sha, trusted, main)
+
         if conflicted:
             if pull.get("baseRefName") != "main" or branch == "main" or pull.get("isCrossRepository") is not False:
                 return False
-            if self.revision_exhausted(number, sha):
+            if self.revision_exhausted(number, sha, can_label=can_label):
                 return True
         # Conflicts come from other merges, not from this change, so they do not use up its repairs.
         repairs = self.state.setdefault("conflict_repairs" if conflicted else "repairs", {})
         if int(repairs.get(str(number), 0)) >= int(self.config.get("max_repairs_per_pull", 4)):
+            if not can_label():
+                return True
             self.labels(number, "agent:failed")
             self.comment_once(number, "repair-cap", "Automatic repairs did not converge; this needs a decision.")
             return True
@@ -496,18 +531,21 @@ class Controller:
             if conflicts is None:
                 self.log("pr_conflict_already_current", number=number, sha=sha)
                 return True
-            if any(not conflict.width for conflict in conflicts.values()):
-                self.labels(number, "human-review-required", "agent:blocked")
-                self.comment_once(number, f"conflict-type-{sha}",
-                                  "This merge includes a conflict I cannot safely resolve as text. "
-                                  "Nothing was pushed. Please resolve the merge manually.")
-                self.log("pr_conflict_unsupported", number=number, sha=sha, files=list(conflicts))
-                return True
             if conflicted and not conflicts:
                 # GitHub's answer was out of date, or git manages by itself: no worker needed.
                 self.push_conflict(checkout, number, branch, sha, trusted, [])
                 return True
             if conflicted:
+                main = (checkout / ".git/MERGE_HEAD").read_text().strip()
+                if any(not conflict.width for conflict in conflicts.values()) or not classify(list(conflicts)).autonomous:
+                    if not can_label():
+                        return True
+                    self.labels(number, "human-review-required", "agent:blocked")
+                    self.comment_once(number, f"conflict-type-{sha}",
+                                      "This merge includes a protected file or an unsupported conflict. "
+                                      "Nothing was pushed. Please resolve the merge manually.")
+                    self.log("pr_conflict_unsupported", number=number, sha=sha, files=list(conflicts))
+                    return True
                 reviews = [{"verdict": "request_changes", "summary": (
                     "This branch was merged with main and these files have conflict markers: " + ", ".join(conflicts)
                     + ". Resolve every marker so that both main's behaviour and this pull request's intent survive. "
@@ -528,14 +566,16 @@ class Controller:
                 self.state.setdefault("pending_repairs", {})[str(number)] = {"sha": sha, "reviews": reviews}
             try:
                 with self.count_attempt(repairs, str(number)):
-                    result = agent.revise(checkout, context, trusted=trusted)
+                    result = agent.revise(checkout, context, trusted=trusted and not conflicted)
             finally:
                 self.restore_git_metadata(checkout, metadata)
             file_metadata = self.worker_changes(checkout, include_ignored=conflicted)
             names = [entry["filename"] for entry in file_metadata]
-            decision = classify(file_metadata, trusted=trusted)
+            decision = classify(file_metadata, trusted=trusted and not conflicted)
             outside = conflicted and set(names) != set(conflicts)
             if result.get("result") != "changed" or not names or not decision.autonomous or outside:
+                if not can_label():
+                    return True
                 self.state.setdefault("pending_repairs", {}).pop(str(number), None)
                 self.save()
                 self.labels(number, "human-review-required", "agent:blocked")
@@ -631,22 +671,20 @@ class Controller:
         decision = classify(self.add_tree_modes(sha, files), trusted=trusted)
         if not decision.autonomous:
             self.labels(number, "human-review-required")
-            # The public record reads the fixed policy categories. Only the path comes from the PR.
-            reasons = [category + separator + public_text(path)
-                       for category, separator, path in (reason.partition(": ") for reason in decision.reasons)]
             self.comment_once(number, f"risk-{sha}", "Autonomous merge is disabled for this exact revision:\n\n- "
-                              + "\n- ".join(reasons))
+                              + public_risks(decision.reasons))
             escalated[str(number)] = revision
             self.save()
             self.log("pr_high_risk", number=number, sha=sha, reasons=decision.reasons)
             return True
         # GitHub does not run checks on a branch that conflicts with main, so this comes before waiting for them.
         if trusted or self.is_agent_pull(pull):
-            status = self.gh_json(["pr", "view", str(number), "--json", "mergeStateStatus,baseRefName"])
+            status = self.gh_json(["pr", "view", str(number), "--json", "mergeStateStatus,baseRefName,baseRefOid"])
             if status.get("mergeStateStatus") == "DIRTY":
                 if status.get("baseRefName") != "main":
                     return False
-                return self.repair_agent_pull({**pull, "baseRefName": "main"}, sha, [], conflicted=True)
+                return self.repair_agent_pull({**pull, "baseRefName": "main", "baseRefOid": status["baseRefOid"]},
+                                              sha, [], conflicted=True)
         if not self.required_check_passed(sha):
             failure = self.check_failure(sha) if trusted else ""
             if failure and self.state.setdefault("repaired_ci", {}).get(str(number)) != sha:
@@ -771,11 +809,13 @@ class Controller:
             decision = classify(metadata, trusted=trusted)
             if result.get("result") != "changed" or not names:
                 self.labels(number, "human-review-required", "agent:blocked")
-                self.comment_once(number, f"blocked-{attempts[key]}", "The confined builder could not make a safe change: " + str(result.get("summary", "blocked")))
+                self.comment_once(number, f"blocked-{attempts[key]}", "The confined builder could not make a safe change: "
+                                  + public_text(result.get("summary", "blocked")))
                 return True
             if not decision.autonomous:
                 self.labels(number, "human-review-required", "agent:blocked")
-                self.comment_once(number, f"builder-risk-{attempts[key]}", "The proposed edit crossed the autonomous boundary:\n\n- " + "\n- ".join(decision.reasons))
+                self.comment_once(number, f"builder-risk-{attempts[key]}", "The proposed edit crossed the autonomous boundary:\n\n- "
+                                  + public_risks(decision.reasons))
                 return True
             if self.dry_run:
                 self.log("dry_run_issue_build", number=number, files=names, result=result)
@@ -875,11 +915,14 @@ class Controller:
         self.post_records()
         handled = 0
         maximum = int(self.config.get("max_items_per_run", 2))
+        if maximum <= 0:
+            self.log("run_complete", handled=0, agent_jobs=self.state.get("agent_jobs", 0))
+            return
         asked = []
         has_pulls = False
-        cursor = None
-        while handled < maximum:
-            pulls, cursor = self.pull_page(cursor)
+        start = cursor = self.state.get("pull_cursor")
+        for _ in range(MAX_PULL_PAGES):
+            pulls, next_cursor = self.pull_page(cursor)
             for pull in sorted(pulls, key=lambda pull: (pull.get("createdAt", ""), int(pull["number"]))):
                 if script_reader.is_request(pull):
                     asked.append(pull)
@@ -887,9 +930,16 @@ class Controller:
                     has_pulls = True
                     if handled < maximum and self.review_pr(pull):
                         handled += 1
-            if not cursor:
+            if handled >= maximum:
+                # The work budget may have run out midway through this page. Revisit it first.
                 break
-        script_reader.handle(self, asked, complete=cursor is None)
+            cursor = next_cursor
+            if cursor is None:
+                break
+        self.state["pull_cursor"] = cursor
+        self.save()
+        complete = start is None and next_cursor is None
+        script_reader.handle(self, asked, complete=complete)
         if handled < maximum:
             issues = self.gh_json(["issue", "list", "--state", "open", "--limit", "20",
                                    "--json", "number,title,body,url,labels,author"])
@@ -907,7 +957,7 @@ class Controller:
                         handled += 1
                     elif "agent:ready" not in labels and self.triage_issue(issue):
                         handled += 1
-        if not handled and not has_pulls and self.full_auto() and self.config.get("scout"):
+        if complete and not handled and not has_pulls and self.full_auto() and self.config.get("scout"):
             handled += self.scout(issues)
         self.save()
         self.log("run_complete", handled=handled, agent_jobs=self.state.get("agent_jobs", 0))

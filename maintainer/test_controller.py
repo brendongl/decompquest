@@ -209,6 +209,29 @@ class ControllerTests(unittest.TestCase):
         self.assertTrue(handled)
         controller.labels.assert_called_once_with(14, "agent:ready")
 
+    def test_builder_risk_comment_sanitizes_literal_filenames(self) -> None:
+        controller, root = self.make_controller()
+        _, env = self.conflicted_repository(root)
+        controller.auth_preflight = mock.Mock()
+        controller.labels = mock.Mock()
+        controller.comment_once = mock.Mock()
+
+        def build(checkout, *_args, **_kwargs):
+            directory = checkout / "maintainer"
+            directory.mkdir()
+            (directory / "notes\n@team `code` [link](url)").touch()
+            (directory / "private\ntoken=example").touch()
+            return {"result": "changed"}
+
+        with mock.patch.dict("os.environ", env), mock.patch("maintainer.controller.agent.build", side_effect=build):
+            self.assertTrue(controller.implement_issue({"number": 6}))
+        controller.labels.assert_called_once_with(6, "human-review-required", "agent:blocked")
+        controller.comment_once.assert_called_once()
+        self.assertEqual(controller.comment_once.call_args.args[2].splitlines()[2:], [
+            "- protected path: `maintainer/notes (at)team 'code' [link](url)`",
+            "- protected path: " + WITHHELD,
+        ])
+
     @mock.patch("maintainer.controller.agent.review")
     def test_behind_pr_is_not_reviewed(self, review: mock.Mock) -> None:
         controller, _ = self.make_controller()
@@ -295,7 +318,7 @@ class ControllerTests(unittest.TestCase):
         git("clone", "-q", str(origin), str(work), cwd=root)
         git("checkout", "-q", "-b", "main")
         target = work / name
-        target.parent.mkdir(exist_ok=True)
+        target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(prefix + "start\n")
         if width != 7:
             (work / ".gitattributes").write_text(f"*.md conflict-marker-size={width}\n")
@@ -450,6 +473,58 @@ class ControllerTests(unittest.TestCase):
                 controller.remove_labels.assert_not_called()
                 self.assertFalse(any(call.args[0][0] == "gh" for call in controller.run.call_args_list))
 
+    def test_conflict_push_lost_response_still_records_success_once(self) -> None:
+        controller, root = self.make_controller()
+        head, env = self.conflicted_repository(root)
+        pull = self.dirty_pull(controller, head)
+        run = controller.run.side_effect
+
+        def lose_response(command, **kwargs):
+            output = run(command, **kwargs)
+            if command[:2] == ["git", "push"]:
+                raise ControllerError("lost response")
+            return output
+
+        def resolve(checkout, *_args, **_kwargs):
+            (checkout / "README.md").write_text("resolved\n")
+            return {"result": "changed"}
+
+        controller.run.side_effect = lose_response
+        with mock.patch.dict("os.environ", env), mock.patch("maintainer.controller.agent.revise", side_effect=resolve):
+            self.assertTrue(controller.review_pr(pull))
+        self.assertNotEqual(self.remote_head(root), head)
+        self.assert_conflict_audit(controller, root, head)
+        controller.remove_labels.assert_called_once_with(5, "agent:changes-requested")
+
+    def test_stale_conflict_failures_do_not_block_or_comment(self) -> None:
+        for failure in ("blocked", "outside", "unsupported", "revision-cap", "repair-cap"):
+            with self.subTest(failure=failure):
+                controller, root = self.make_controller()
+                head, env = self.conflicted_repository(root, mixed=failure == "unsupported")
+                pull = self.dirty_pull(controller, head)
+                initial = controller.gh_json.return_value
+                if failure == "revision-cap":
+                    controller.state["attempts"][f"pr:5:{head}"] = 3
+                if failure == "repair-cap":
+                    controller.state["conflict_repairs"] = {"5": 4}
+                if failure not in ("blocked", "outside"):
+                    controller.gh_json.side_effect = [initial, {**initial, "headRefOid": "0" * 40}]
+
+                def fail(checkout, *_args, **_kwargs):
+                    if failure == "outside":
+                        initial["labels"] = [{"name": "no-auto-merge"}]
+                        (checkout / "other.md").touch()
+                        return {"result": "changed"}
+                    initial["headRefOid"] = "0" * 40
+                    return {"result": "blocked"}
+
+                with mock.patch.dict("os.environ", env), mock.patch("maintainer.controller.agent.revise", side_effect=fail) as worker:
+                    self.assertTrue(controller.review_pr(pull))
+                self.assertEqual(worker.call_count, int(failure in ("blocked", "outside")))
+                controller.labels.assert_not_called()
+                controller.comment_once.assert_not_called()
+                self.assertEqual(self.remote_head(root), head)
+
     def test_conflict_push_requires_fresh_eligibility(self) -> None:
         for change in ({"state": "CLOSED"}, {"isDraft": True}, {"isCrossRepository": True}, {"headRefName": "other"},
                        {"headRefOid": "0" * 40}, {"baseRefName": "release"}, {"baseRefOid": "1" * 40}, {"labels": []},
@@ -536,6 +611,39 @@ class ControllerTests(unittest.TestCase):
         worker.assert_not_called()
         controller.labels.assert_called_once_with(5, "human-review-required", "agent:blocked")
         self.assertEqual(self.remote_head(root), head)
+
+    def test_merge_separator_cannot_replace_a_heading_underline(self) -> None:
+        for prefix in ("Heading\n=======\n\n", "branch\n=======\nmain\n\n"):
+            with self.subTest(prefix=prefix):
+                controller, root = self.make_controller()
+                head, env = self.conflicted_repository(root, prefix=prefix)
+                pull = self.dirty_pull(controller, head)
+
+                def partial(checkout, *_args, **_kwargs):
+                    (checkout / "README.md").write_text(prefix.replace("=======\n", "") + "branch\n=======\nmain\n")
+                    return {"result": "changed"}
+
+                with mock.patch.dict("os.environ", env), mock.patch("maintainer.controller.agent.revise", side_effect=partial):
+                    self.assertTrue(controller.review_pr(pull))
+                self.assertEqual(self.remote_head(root), head)
+                self.assertIn("pr_conflict_unresolved", controller.log_path.read_text())
+
+    def test_owner_conflicts_in_protected_files_stop_before_worker(self) -> None:
+        for name in (".github/workflows/ci.yml", "maintainer/controller.py"):
+            with self.subTest(name=name):
+                controller, root = self.make_controller()
+                controller.config["full_auto"] = True
+                head, env = self.conflicted_repository(root, name)
+                pull = self.dirty_pull(controller, head, name)
+                pull["labels"].clear()
+                pull["author"] = controller.gh_json.return_value["author"] = {"login": "bot"}
+                self.assertTrue(controller.owns_pull(pull))
+                with mock.patch.dict("os.environ", env), mock.patch("maintainer.controller.agent.revise") as worker:
+                    self.assertTrue(controller.review_pr(pull))
+                worker.assert_not_called()
+                controller.labels.assert_called_once_with(5, "human-review-required", "agent:blocked")
+                controller.comment_once.assert_called_once()
+                self.assertEqual(self.remote_head(root), head)
 
     def test_partial_markers_are_never_pushed(self) -> None:
         for width, marker in ((7, "="), (5, "|"), (10, "<"), (10, ">")):
@@ -667,7 +775,12 @@ class ControllerTests(unittest.TestCase):
             controller.run.assert_not_called()
             self.assertEqual(worker.call_count, 4)
             self.assertEqual(controller.state.get("repairs", {}), {})
-            self.assertTrue(controller.repair_agent_pull(pull, head, [{"summary": "ordinary review"}]))
+            controller.state["pending_repairs"] = {"5": {"sha": head, "reviews": [{"summary": "ordinary review"}]}}
+            pull["labels"].append({"name": "agent:failed"})
+            self.assertFalse(controller.review_pr(pull))
+            self.assertEqual(worker.call_count, 4)
+            pull["labels"].remove({"name": "agent:failed"})
+            self.assertTrue(controller.review_pr(pull))
             self.assertEqual(worker.call_count, 5)
             self.assertEqual(controller.state["repairs"], {"5": 1})
             self.assertEqual(controller.state["conflict_repairs"], {"5": 4})
@@ -727,6 +840,43 @@ class ControllerTests(unittest.TestCase):
         self.assertIn("after=cursor30", controller.run.call_args.args[0])
         controller.changed_files.assert_called_once_with(31)
         controller.labels.assert_called_once_with(31, "human-review-required")
+
+    def test_zero_budget_preserves_request_attempts_and_never_scouts(self) -> None:
+        controller, _ = self.make_controller()
+        controller.config.update(max_items_per_run=0, full_auto=True, scout=True)
+        controller.state.update(script_requests={"5": {"tries": 3}}, pull_cursor="next")
+        controller.save()
+        controller.auth_preflight = mock.Mock()
+        controller.run = mock.Mock(side_effect=AssertionError("no queue queries"))
+        controller.scout = mock.Mock()
+        controller.once()
+        controller.scout.assert_not_called()
+        saved = Controller(controller.config).state
+        self.assertEqual(saved["script_requests"], {"5": {"tries": 3}})
+        self.assertEqual(saved["pull_cursor"], "next")
+
+    def test_waiting_pulls_have_a_bounded_scan_that_resumes_after_restart(self) -> None:
+        controller, _ = self.make_controller()
+        controller.config.update(full_auto=True, scout=True)
+        controller.state["script_requests"] = {"5": {"tries": 3}}
+        pages = [self.pull_response([{"number": n} for n in range(start, start + 30)], f"after{start + 29}")
+                 for start in (1, 31)]
+        for responses, first, last in ((pages, 1, 60), ([self.pull_response([{"number": 61}])], 61, 61)):
+            controller.auth_preflight = mock.Mock()
+            controller.run = mock.Mock(side_effect=responses)
+            controller.gh_json = mock.Mock(return_value=[])
+            controller.review_pr = mock.Mock(return_value=False)
+            controller.scout = mock.Mock()
+            controller.once()
+            self.assertEqual(controller.run.call_count, len(responses))
+            self.assertEqual([call.args[0]["number"] for call in controller.review_pr.call_args_list],
+                             list(range(first, last + 1)))
+            if first == 61:
+                self.assertIn("after=after60", controller.run.call_args.args[0])
+            controller.scout.assert_not_called()
+            controller = Controller(controller.config)
+            self.assertEqual(controller.state["script_requests"], {"5": {"tries": 3}})
+        self.assertIsNone(controller.state.get("pull_cursor"))
 
     def test_pull_pages_keep_apps_separate_from_the_owner_and_require_progress(self) -> None:
         controller, _ = self.make_controller()
