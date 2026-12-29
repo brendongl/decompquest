@@ -23,6 +23,7 @@ class FakeHub:
         self.checks: dict[str, str] = {}  # commit -> conclusion, "running", or absent
         self.auto_check = "success"  # what a started check ends with
         self.check_app = "github-actions"
+        self.unapproved = False  # like the real one: a newer run of the same commit waits for a person and never starts
         self.started: list[str] = []
         self.refs: dict[str, str] = {}
         self.objects: dict[str, Any] = {}
@@ -169,8 +170,10 @@ class FakeHub:
             return 201, {}
         if match("GET", "actions/workflows/ci.yml/runs"):
             sha = query["head_sha"]
-            return 200, {"workflow_runs": [] if sha not in self.checks else [{
-                **self.check(sha), "id": list(self.checks).index(sha) + 1, "run_attempt": 1}]}
+            return 200, {"workflow_runs": ([] if sha not in self.checks else [{
+                **self.check(sha), "id": list(self.checks).index(sha) + 1, "run_attempt": 1}]) + ([{
+                "head_sha": sha, "status": "completed", "conclusion": "action_required", "id": 999, "run_attempt": 1}]
+                if self.unapproved else [])}
         if found := match("GET", r"actions/runs/(\d+)/attempts/(\d+)/jobs"):
             run = int(found[1])
             if not 1 <= run <= len(self.checks) or found[2] != "1":
