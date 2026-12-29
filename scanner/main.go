@@ -454,7 +454,7 @@ func settle(r scanResult, old Project) (*Project, string) {
 		return nil, r.Reason
 	case r.P != nil:
 		p := *r.P
-		p.ID = old.ID // people's settings and saved work use it, also after a rename
+		p.ID = old.ID                                             // people's settings and saved work use it, also after a rename
 		p.Game, p.Emoji, p.Color = old.Game, old.Emoji, old.Color // names on the list were put right by hand
 		if p.Version == "" {
 			p.Version, p.Region = old.Version, old.Region
