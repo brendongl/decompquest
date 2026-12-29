@@ -151,6 +151,7 @@ def run(hub: Hub, root: Path, again: Path, switch: str, minutes: float, pause: f
                  "stops" if verdict["stops_only"] else "same"]
         # The public record comes first: a merge nobody can read about must not happen.
         comment = hub.say(number, RECORD, record(number, head, main, rules))
+        hub.count_checks(head)
         try:
             done = hub.call("PUT", f"pulls/{number}/merge", {
                 "merge_method": "squash", "sha": head, "commit_title": f"Update submitted projects (#{number})",

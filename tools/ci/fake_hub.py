@@ -31,6 +31,7 @@ class FakeHub:
         self.writes: list[str] = []
         self.actor = BOT
         self.refuse_merge = 0
+        self.counted: set[str] = set()  # commits whose required check GitHub's merge rule has seen
         self.before_merge = lambda: None
         self.fail: set[str] = set()  # "METHOD path-prefix" answers 500
         hub = self
@@ -115,6 +116,8 @@ class FakeHub:
             pull = self.pulls[int(found[1])]
             if self.refuse_merge or body["sha"] != pull["head"]["sha"]:
                 return self.refuse_merge or 409, {"message": "no"}
+            if body["sha"] not in self.counted:  # like the real one: a check started by hand does not count
+                return 405, {"message": "Required status check \"Required PR checks\" is expected."}
             pull.update(merged=True, state="closed", merged_by={"login": self.actor})
             return 200, {"merged": True}
         if found := match("GET", r"issues/(\d+)"):
@@ -145,6 +148,10 @@ class FakeHub:
             return 200, {"check_runs": [] if state is None else [{
                 "id": 1, "name": "Required PR checks", "app": {"slug": self.check_app},
                 "status": "in_progress" if state == "running" else "completed", "conclusion": None if state == "running" else state}]}
+        if found := match("POST", r"statuses/([0-9a-f]+)"):
+            if (body["context"], body["state"]) == ("Required PR checks", "success"):
+                self.counted.add(found[1])
+            return 201, {}
         if match("GET", "actions/workflows/ci.yml/runs"):
             return 200, {"workflow_runs": [{}] if query["head_sha"] in self.checks else []}
         if match("POST", "actions/workflows/ci.yml/dispatches"):

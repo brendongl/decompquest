@@ -101,6 +101,12 @@ class Hub:
         if not runs:
             self.call("POST", "actions/workflows/ci.yml/dispatches", {"ref": branch})
 
+    def count_checks(self, sha: str) -> None:
+        """Tell GitHub's merge rule that the required check passed. It does not count checks a workflow was started for
+        by hand, so the merge would be refused. Call this only after check_state said "passed" for this commit."""
+        self.call("POST", f"statuses/{sha}", {"state": "success", "context": REQUIRED_CHECK,
+                                              "description": "Passed for this commit in the checks the listing job started"})
+
     def wait_for_checks(self, sha: str, minutes: float, pause: float = 20) -> str:
         end = time.monotonic() + minutes * 60
         while True:

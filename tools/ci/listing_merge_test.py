@@ -166,6 +166,13 @@ class Test(unittest.TestCase):
         self.refused(pull, "is running", "waiting")
         self.hub.checks[pull["head"]["sha"]], self.hub.check_app = "success", "someone-else"
         self.refused(pull, "is missing", "waiting")
+        self.assertEqual(self.hub.counted, set(), "a check that did not pass must never be reported as passed")
+
+    def test_the_merge_rule_sees_the_check(self) -> None:
+        pull = self.propose(paused)
+        self.assertEqual(self.run_job(), "merged")
+        self.assertEqual(self.hub.counted, {pull["head"]["sha"]})
+        self.assertLess(self.hub.writes.index(f"POST statuses/{pull['head']['sha']}"), self.hub.writes.index("PUT pulls/1/merge"))
 
     def test_main_moved(self) -> None:
         pull = self.propose(paused)

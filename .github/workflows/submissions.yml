@@ -70,6 +70,7 @@ jobs:
       issues: write
       actions: write # starts the pull request checks, which GitHub does not start for a workflow's own changes
       checks: read
+      statuses: write # reports the passed check to the merge rule, which does not count checks started this way
     steps:
       # The judge and everything else that runs here comes from main. The pull request's files are only read.
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
