@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 const (
@@ -353,7 +354,11 @@ func runWorkbench(ctx context.Context, p Project, bench *workbench, prompt, mode
 	}
 	env := []string{toolTokenEnv + "=" + token, "NO_PROXY=" + noProxy, "no_proxy=" + noProxy}
 	ask := func(bin string, args ...string) string {
-		out, _ := newCmd(bin, args...).CombinedOutput()
+		ctx, cancel := context.WithTimeout(ctx, time.Minute) // only prints a list; no answer counts as "too old"
+		defer cancel()
+		cmd := newCmdContext(ctx, bin, args...)
+		cmd.WaitDelay = time.Second
+		out, _ := cmd.CombinedOutput()
 		return string(out)
 	}
 	var res RunResult
