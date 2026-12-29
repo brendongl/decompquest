@@ -264,10 +264,10 @@ func TestFunctionListing(t *testing.T) {
 }
 
 func TestDecompdecompPromptNamesTheRightCheck(t *testing.T) {
-	if s := ddPrompt(Project{}, "fn", "/x/check-0.py"); !strings.Contains(s, `python "/x/check-0.py"`) || strings.Contains(s, "six tools") {
+	if s := ddPrompt(Project{}, "fn", "/x/check-0.py", "lesson.txt"); !strings.Contains(s, `python "/x/check-0.py"`) || strings.Contains(s, "six tools") {
 		t.Error(s)
 	}
-	if s := ddPrompt(Project{}, "fn", ""); strings.Contains(s, "python") || !strings.Contains(s, "with the check tool") {
+	if s := ddPrompt(Project{}, "fn", "", "lesson.txt"); strings.Contains(s, "python") || !strings.Contains(s, "with the check tool") {
 		t.Error(s)
 	}
 }

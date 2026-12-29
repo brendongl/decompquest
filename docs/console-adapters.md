@@ -80,10 +80,17 @@ under its own name in the database. The AI never runs the compiler itself: the a
 `attempt.c` in decompdecomp's sandbox and hands back the answer. With Codex the check script leaves a request in
 the folder, and Codex runs inside its own sandbox (no network; reads limited to its folder and the app's tools).
 With Claude or an API key the session works as described below.
-Code fragments that no C can produce, and overlay names sitting on other code, are not handed out.
+Import and sync use the overlay unit to distinguish functions that share an address. They correct the names
+in place, keeping matches and attempts with the original code. The app skips unresolved overlay names and
+code fragments that no C can produce.
 
 With Codex, an attempt that reaches 90% gets one more session with more reasoning, and the higher-scoring file
 is kept.
+
+After a verified match, the app can add one compiler observation from the worker to the project's local
+`knowledge.md` for future sessions. It keeps up to 64 distinct observations, each one plain-text line of at
+most 400 bytes. The match verifies the code only. Workers treat observations as untrusted hints, and the app
+leaves them out of hand-ins.
 
 ## What an AI session can reach
 
