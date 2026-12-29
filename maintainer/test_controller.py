@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from maintainer import agent
 from maintainer.controller import AuthError, Controller, ControllerError
 from maintainer.policy import WITHHELD, record_id
 
@@ -845,6 +846,18 @@ class ControllerTests(unittest.TestCase):
         self.assertIn("after=cursor30", controller.run.call_args.args[0])
         controller.changed_files.assert_called_once_with(31)
         controller.labels.assert_called_once_with(31, "human-review-required")
+
+    @mock.patch("maintainer.controller.script_reader.handle")
+    def test_script_requests_are_read_even_when_a_review_fails(self, handle: mock.Mock) -> None:
+        controller, _ = self.make_controller()
+        controller.auth_preflight = mock.Mock()
+        controller.review_pr = mock.Mock(side_effect=agent.UsageLimit("usage limit"))
+        request = {"number": 1, "headRefName": "review/game", "createdAt": "1"}
+        controller.pull_page = mock.Mock(return_value=([request, {"number": 2, "headRefName": "x", "createdAt": "2"}], None))
+        with mock.patch("maintainer.controller.script_reader.is_request", side_effect=lambda pull: pull is request), \
+                self.assertRaises(agent.UsageLimit):
+            controller.once()
+        handle.assert_called_once_with(controller, [request], complete=False)
 
     def test_zero_budget_preserves_request_attempts_and_never_scouts(self) -> None:
         controller, _ = self.make_controller()

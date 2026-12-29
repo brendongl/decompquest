@@ -703,7 +703,8 @@ class Controller:
         if merge_state == "BEHIND" and (trusted or self.is_agent_pull(pull)):
             if not self.dry_run:
                 self.auth_preflight()
-                self.run(["gh", "pr", "update-branch", str(number), "--repo", self.repo, "--rebase"])
+                # A merge, not a rebase: replaying the commits would run into conflicts that were already resolved.
+                self.run(["gh", "pr", "update-branch", str(number), "--repo", self.repo])
             self.log("agent_pr_branch_updated", number=number, old_sha=sha)
             return True
         if merge_state != "CLEAN":
@@ -924,25 +925,29 @@ class Controller:
         asked = []
         has_pulls = False
         start = cursor = self.state.get("pull_cursor")
-        for _ in range(MAX_PULL_PAGES):
-            pulls, next_cursor = self.pull_page(cursor)
-            for pull in sorted(pulls, key=lambda pull: (pull.get("createdAt", ""), int(pull["number"]))):
-                if script_reader.is_request(pull):
-                    asked.append(pull)
-                elif pull.get("headRefName") != "automation/submitted-projects":
-                    has_pulls = True
-                    if handled < maximum and self.review_pr(pull):
-                        handled += 1
-            if handled >= maximum:
-                # The work budget may have run out midway through this page. Revisit it first.
-                break
-            cursor = next_cursor
-            if cursor is None:
-                break
-        self.state["pull_cursor"] = cursor
-        self.save()
-        complete = start is None and next_cursor is None
-        script_reader.handle(self, asked, complete=complete)
+        complete = False
+        try:
+            for _ in range(MAX_PULL_PAGES):
+                pulls, next_cursor = self.pull_page(cursor)
+                for pull in sorted(pulls, key=lambda pull: (pull.get("createdAt", ""), int(pull["number"]))):
+                    if script_reader.is_request(pull):
+                        asked.append(pull)
+                    elif pull.get("headRefName") != "automation/submitted-projects":
+                        has_pulls = True
+                        if handled < maximum and self.review_pr(pull):
+                            handled += 1
+                if handled >= maximum:
+                    # The work budget may have run out midway through this page. Revisit it first.
+                    break
+                cursor = next_cursor
+                if cursor is None:
+                    break
+            self.state["pull_cursor"] = cursor
+            self.save()
+            complete = start is None and next_cursor is None
+        finally:
+            # Also when a review fails or the AI account runs out: these requests have a limit of their own.
+            script_reader.handle(self, asked, complete=complete)
         if handled < maximum:
             issues = self.gh_json(["issue", "list", "--state", "open", "--limit", "20",
                                    "--json", "number,title,body,url,labels,author"])
