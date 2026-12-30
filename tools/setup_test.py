@@ -126,6 +126,7 @@ def check_first_run(browser, app_bin, width, height):
             assert len(second) == 1 and second[0] != first, "choosing another team swaps it, never adds it"
             page.locator('[data-act="showlist"]').click()  # looking at the full list keeps the tick
             page.wait_for_selector(".wiz-list")
+            page.evaluate("W.selected.add(S.projects.find(p => isAvailable(p) && !W.selected.has(p.id)).id); render()")  # ticked, then left with Back
             page.locator('[data-act="back"]').click()
             page.wait_for_selector('[data-act="usematches"]')
             assert page.evaluate("[...W.selected]") == second and page.locator('[data-act="usematches"]').is_enabled()

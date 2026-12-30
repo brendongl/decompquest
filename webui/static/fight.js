@@ -288,6 +288,8 @@ function nextReplay() {
 let W = 0, H = 0, K = 2, ground = 0;
 const slotWidth = () => W / clamp(scene.list.length, 1, room());
 const room = () => Math.max(1, Math.floor(W / 94));
+// With every game paused the fighter rests too, even while the shift itself is still on.
+const awake = () => S.shift.active && (!(S.projects || []).some(x => x.selected) || S.projects.some(x => x.selected && x.enabled));
 const shownFights = () => scene.list.slice(0, room());
 function place(f) { const list = shownFights(), i = list.indexOf(f), w = slotWidth(); return { x: Math.round(w * (i + .5)), y: ground + (i % 2 ? 7 : 0), i }; }
 function enemyBox(f) {
@@ -382,7 +384,7 @@ function heroPose(f, dt) {
 
 function step(dt) {
   scene.t += dt;
-  if (!scene.list.length && !calm.matches && S && S.shift && S.shift.active) scene.camTo += dt * .03; // on the way to the next piece
+  if (!scene.list.length && !calm.matches && S && S.shift && awake()) scene.camTo += dt * .03; // on the way to the next piece
   scene.cam = mix(scene.cam, scene.camTo, 1 - Math.pow(.12, dt / 1000 * 2));
   scene.shake = Math.max(0, scene.shake - dt / 40);
   for (const f of scene.list) {
@@ -390,7 +392,7 @@ function step(dt) {
     f.pose = heroPose(f, dt); // also for fights that do not fit on a narrow screen, so they end too
   }
   // Nothing to fight for a while: show earlier wins, marked as a replay, until real work comes back.
-  if (scene.list.length || calm.matches) scene.idle = 0; else if ((scene.idle = (scene.idle || 0) + dt) > 4000 && finished().length && (!S.shift || S.shift.active)) {
+  if (scene.list.length || calm.matches) scene.idle = 0; else if ((scene.idle = (scene.idle || 0) + dt) > 4000 && finished().length && (!S.shift || awake())) {
     scene.idle = 0; scene.auto = true; scene.queue = finished().slice(0, 12).reverse(); nextReplay();
   }
   const gone = scene.list.filter(f => f.endAt && scene.t - f.endAt > 2000 && !f.moves.length);
@@ -422,7 +424,7 @@ function draw(dt) {
   else { c.fillStyle = s.look[3]; for (let x = -Math.floor(scene.cam % 34); x < W + 34; x += 34) { c.fillRect(x, ground + 3, 20, 1); c.fillRect(x + 15, ground + 10, 26, 1); c.fillRect(x + 4, ground + 17, 30, 1); } }
   const list = shownFights();
   if (!list.length) { c.fillStyle = '#0006'; c.fillRect(W / 2 - 14, ground + 2, 34, 3); 
-    const on = S && S.shift && S.shift.active, at = scene.t / 120, run = ['runA', 'runB', 'runC', 'runB'];
+    const on = S && S.shift && awake(), at = scene.t / 120, run = ['runA', 'runB', 'runC', 'runB'];
     drawLead(c, Math.round(W / 2), ground + 3, null, !on || calm.matches ? POSE.rest : blend(POSE[run[Math.floor(at) % 4]], POSE[run[Math.floor(at + 1) % 4]], at % 1), calm.matches ? 0 : scene.t);
     if (!on) { c.fillStyle = '#0c0d1c77'; c.fillRect(-4, 0, W + 8, H); c.fillStyle = '#fff'; c.textAlign = 'center'; c.font = `700 ${22 / K}px ${FONT}`; c.fillText('Paused', W / 2, ground - 42); }
   }
@@ -471,7 +473,7 @@ function words() {
     const x = f.piece, done = f.mode === 'beaten' || f.mode === 'ending' && f.pct === 100;
     const how = scene.replay ? 'Already rebuilt' : done ? 'Rebuilt, exactly like the original' : f.mode === 'fled' || f.mode === 'ending' ? `Not solved yet${f.pct ? ', ' + pctWords(f.pct) + ' right' : ''}. It gets another turn later` : f.hits ? `${pctWords(f.pct)} right so far` : x.match > 0 ? `${pctWords(x.match)} right so far` : 'Your AI is having a first look';
     return `<div><b>${esc(x.emoji || '')} ${esc(x.title)}${f.boss ? ' (boss)' : ''}</b><small>${many ? esc(nameOf(x.project)) + '. ' : ''}${how}.</small></div>`;
-  }).join('') || `<div><b>${!S.shift.active ? 'Resting' : none ? 'Resting' : S.pieces.length ? 'Choosing the next piece' : 'Choosing the first piece'}</b><small>${esc(!S.shift.active ? 'Press Start to carry on.' : none ? 'Start a game to see it here.' : live.mode === 'off' ? 'It shows up here soon.' : live.reason || 'It shows up here by itself.')}</small></div>`;
+  }).join('') || `<div><b>${!S.shift.active || none ? 'Resting' : S.pieces.length ? 'Choosing the next piece' : 'Choosing the first piece'}</b><small>${esc(!S.shift.active ? 'Press Start to carry on.' : none ? 'Start a game to see it here.' : live.mode === 'off' ? 'It shows up here soon.' : live.reason || 'It shows up here by itself.')}</small></div>`;
   const soon = now.filter(g => g.mode === 'setup' && !S.pieces.some(x => x.status === 'working' && x.project === g.id)).map(g => `<div><b>${esc(g.game)}</b><small>Getting ready. ${esc(g.reason || '')}</small></div>`).join('');
   set('.fightcards', cards + (scene.list.length ? soon : ''));
   set('.fightfoot', `${scene.list.some(f => f.mode === 'fight') || scene.replay ? '<small>Each creature is one small piece of the game. Squares turn green as your AI gets it right.</small>' : '<small></small>'}

@@ -140,6 +140,7 @@ function stepBack() {
   const was = W.trail.pop();
   if (!was && W.forceWizard) return leaveWizard();
   W.apiOpen = false;
+  if (step === 'list' && was === 'matches' && W.kept) { W.selected = W.kept.selected; W.team = W.kept.team; } // Back undoes what was ticked in the full list
   step = was || 'first'; W.err = ''; render(); window.scrollTo(0, 0); return loadStepData();
 }
 
@@ -324,7 +325,7 @@ function wFiles() {
   <button class="card drop" id="drop" data-act="choosefile"><h2>Drop a game file here</h2><small>or click to choose it. ZIP, RAR and 7z files work too.</small><small class="kinds">GameCube and Wii disc images${runs('N64') ? ' · N64 .z64/.v64/.n64' : ''}${runs('PS2') ? ' · PS2 .iso or .elf' : ''}</small></button>
   <input type="file" id="file" class="hidden">
   <div class="games">${sel.map(row).join('')}</div>
-  ${W.forceWizard ? foot('endwiz', 'Done →', true, !allOK) : foot('next', 'Next →', true, !allOK)}`;
+  ${W.forceWizard ? foot('endwiz', allOK ? 'Done →' : 'Add your file first', true, !allOK) : foot('next', allOK ? 'Next →' : 'Add your file first', true, !allOK)}`;
 }
 
 /* ---------- connect AI ---------- */
@@ -447,7 +448,7 @@ function advanced(c, H) {
   const free = num((W.advice || {}).freeGB), maxDisk = free ? Math.max(10, Math.min(500, free - 5)) : 200;
   const custom = !TIMERS.some(([h]) => h === c.shiftHours);
   return `<div class="card adv">
-    ${c.provider === 'api' ? '' : `<div class="kv"><span>Keep for me</span><b class="mono" id="lv-reserve">${c.reservePct}% of my AI week</b></div>
+    ${c.provider === 'api' ? '' : `<div class="kv"><span>Keep for me (drag the bar)</span><b class="mono" id="lv-reserve">${c.reservePct}% of my AI week</b></div>
     <div class="range"><div class="bar"><b id="lb-reserve" style="width:${c.reservePct / .95}%"></b></div><input type="range" id="reserve" aria-label="Share of my AI week to keep for me" min="0" max="95" step="5" value="${c.reservePct}"></div>`}
     ${howHard(c)}
     ${W.advMore ? '' : '<button class="linkbtn" id="advmore" data-act="advmore">More options</button>'}
@@ -570,7 +571,7 @@ const wizardActions = {
   librarypick: async () => { const r = await api('api/folder/pick', {}); if (r.path) addFolder(r.path); else W.typePath = true; render(); },
   libraryscan: async () => { W.library = await api('api/library/start', { paths: W.folders.filter(f => f.on).map(f => f.path) }); render(); await watchScan(); },
   librarycancel: async () => { W.library = await api('api/library/cancel', {}); render(); },
-  showlist: () => { if (step !== 'matches') { W.selected = null; W.team = {}; } return go('list'); },
+  showlist: () => { W.kept = step === 'matches' ? { selected: W.selected, team: W.team } : null; W.selected = W.kept ? new Set(W.selected) : null; W.team = W.kept ? { ...W.team } : {}; return go('list'); },
   showlater: () => go('later'),
   unused: () => { W.unused = !W.unused; render(); },
   otherteams: el => { W.open = W.open === el.dataset.k ? null : el.dataset.k; render(); },
@@ -633,7 +634,7 @@ function pieceNote(p, gameName) {
   if (p.status === 'working') return 'Not finished yet';
   if (p.status !== 'tricky') return esc(p.note || '');
   const cut = /Paused|Interrupted|usage mid-way/i.test(p.note || '');
-  return (cut ? 'Stopped halfway. It carries on from here.' : p.improved ? 'It got closer, so your AI carries on with it.' : `${p.attempts > 1 ? `Tried ${p.attempts} times.` : 'Not solved yet.'} It gets another turn later.`) + (num(p.startMatch) && p.startMatch <= Math.max(p.match, p.bestMatch || 0) ? ` It was at ${mtext(p.startMatch)}% before your AI began.` : '');
+  return (cut ? 'Stopped halfway. It carries on from here.' : p.improved ? 'It got closer, so your AI carries on with it.' : `${p.attempts > 1 ? `Tried ${p.attempts} times. ` : ''}It gets another turn later.`) + (num(p.startMatch) && p.startMatch <= Math.max(p.match, p.bestMatch || 0) ? ` It was at ${mtext(p.startMatch)}% before your AI began.` : '');
 }
 function ago(t) {
   const s = (Date.now() - new Date(t)) / 1000;
@@ -800,7 +801,7 @@ function settingsModal() {
       : `<div><label class="lbl">Keep for myself (% of my AI week)</label><input id="s_reservePct" class="field mono" type="number" min="0" max="95" value="${c.reservePct}"></div>
         <div style="grid-column:1/-1"><label class="lbl" for="s_paceWeek">When it uses the rest</label><select id="s_paceWeek" class="field"><option value="0" ${c.paceWeek ? '' : 'selected'}>As soon as it can</option><option value="1" ${c.paceWeek ? 'selected' : ''}>Spread it over the week</option></select><small style="display:block;margin-top:6px;line-height:1.45">${esc(paceWords())}</small></div>`}
       <div><label class="lbl" for="s_remoteMode">Use it from my phone</label><div class="selwrap"><div class="field">${esc(remoteModes.find(([v]) => v === rm)?.[1] || remoteModes[0][1])} ▾</div><select id="s_remoteMode">
-        ${remoteModes.map(([v, n]) => `<option value="${v}" ${rm === v ? 'selected' : ''}>${n}</option>`).join('')}</select></div>${rm === 'tunnel' ? '<small style="display:block;margin-top:6px">Makes a private link through Cloudflare. It is free and needs no account. Only people with the link can get in.</small>' : ''}</div>
+        ${remoteModes.map(([v, n]) => `<option value="${v}" ${rm === v ? 'selected' : ''}>${n}</option>`).join('')}</select></div>${rm === 'tunnel' ? '<small style="display:block;margin-top:6px">Makes a private link for your phone, free through Cloudflare. Keep it to yourself: anyone with the link can get in.</small>' : ''}</div>
     </div>
     <div class="card setcard"><b>Tell me when a piece is finished</b><small id="pwaStatus">${ps.enabled ? 'Notifications are on.' : ps.notifications === 'Blocked by browser' ? 'Your browser blocks notifications for this page. To allow them, click the icon left of the page address, then turn on Notifications.' : 'Notifications are off.'}</small>${W.pwaNote ? `<p class="pwanote" role="status">${esc(W.pwaNote)}</p>` : ''}
       <div class="pills">${ps.notifications === 'Blocked by browser' ? '' : `<button class="btn ghost sm" data-act="${ps.enabled ? 'disablenotify' : 'enablenotify'}">${ps.enabled ? 'Turn off' : 'Turn on'}</button>`}</div></div>
