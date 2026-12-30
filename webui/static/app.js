@@ -331,7 +331,7 @@ function provCard(id, name, plan, icon) {
   const state = st.loggedIn ? `<span class="pill ok">✓ Connected${st.account && st.account.length < 40 ? ' as ' + esc(st.account) : ''}</span>`
     : mine && busy ? `<span class="pill warn" role="status">${installing ? esc(ins.step) + '…' : signing ? 'Finish in your browser…' : 'One moment…'}</span>`
       : id === 'claude' ? '<span class="pill warn">Could risk your account</span>' : '';
-  return `<button class="card click prov ${mine && (busy || st.loggedIn) ? 'sel' : ''}" data-act="${st.loggedIn ? 'useprov' : st.installed ? 'login' : 'install'}" data-p="${id}" ${W.aiBusy || installing ? 'disabled' : ''}><span class="ico">${icon}</span><span class="names"><b>${name}</b><small>${plan}</small>${state}</span><span class="go btn">Continue</span></button>${ins.error ? `<div class="err">${esc(ins.error)}</div>` : ''}`;
+  return `<button class="card click prov ${mine && (busy || st.loggedIn) ? 'sel' : ''}" data-act="${st.loggedIn ? 'useprov' : st.installed ? 'login' : 'install'}" data-p="${id}" ${W.aiBusy || installing ? 'disabled' : ''}><span class="ico">${icon}</span><span class="names"><b>${name}</b><small>${plan}</small>${state}</span><span class="go btn">Continue<i> with ${name}</i></span></button>${ins.error ? `<div class="err">${esc(ins.error)}</div>` : ''}`;
 }
 function aiButton() {
   if (S.config.provider !== 'api') return bar('<button class="btn ghost" data-act="back">Back</button>', '<span></span>');
@@ -367,9 +367,9 @@ function aiReady() {
 function wAI() {
   const c = S.config, api = c.provider === 'api';
   return `${stepsBar()}
-  ${askRow('Which AI do you have?', 'We never see your password.')}
+  ${askRow('Which AI do you have?', 'We never see your password.', 'wave')}
   <div class="provs">${provCard('claude', 'Claude', 'Pro or Max plan', ART.chat.replaceAll(PX.g, PX.a).replaceAll(PX.e, PX.d))}${provCard('codex', 'ChatGPT', 'Plus or Pro plan', ART.bot)}</div>
-  ${api ? `<div class="card gap-s">${apiForm(c)}</div>` : loginBox() || `<p class="next1">${['claude', 'codex'].some(id => ((W.provider || {})[id] || {}).installed) ? '' : 'The first time, this adds a free helper app: Claude Code or Codex. '}<button class="linkbtn" data-act="pickprov" data-p="api">Use an API key instead</button></p>`}
+  ${api ? `<div class="card gap-s">${apiForm(c)}</div>` : loginBox() || `<p class="next1">${['claude', 'codex'].some(id => ((W.provider || {})[id] || {}).installed) ? '' : 'The first time, this adds a free helper app: Claude Code or Codex.<br>'}<button class="linkbtn" data-act="pickprov" data-p="api">Use an API key instead</button></p>`}
   ${aiButton()}`;
 }
 
