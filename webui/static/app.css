@@ -202,7 +202,7 @@ a.btn{text-decoration:none}
 .wiz button.drop{width:100%;color:inherit}
 .provs{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
 .prov{display:flex;flex-direction:column;gap:4px}.prov small{line-height:1.45}
-.prov-act{margin-top:auto;padding-top:14px}.prov .btn{white-space:normal;text-align:left;line-height:1.35}.prov .pill{white-space:normal;border-radius:10px}
+.prov-act{margin-top:auto;padding-top:14px}.prov .btn{gap:.3em;white-space:normal;text-align:left;line-height:1.35}.prov .pill{white-space:normal;border-radius:10px}
 
 .split{display:grid;grid-template-columns:90px 1fr 150px;gap:14px;align-items:center;margin-bottom:14px;font-size:14px}
 .split .bar{height:12px}.split .bar b{background:var(--acc)}.split>b{text-align:right;font-size:13px}

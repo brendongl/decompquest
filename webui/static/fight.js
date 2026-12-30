@@ -465,7 +465,7 @@ function words() {
   const hud = `<div><b>${esc(place)}</b><span>${esc(under)}</span></div><div><b>${scene.replay ? 'Replay' : `${num(won)} finished today`}</b><span>${scene.replay ? (scene.auto ? 'Earlier wins, until the next piece' : 'Not happening now') : ''}</span></div>`;
   set('.fighthud', hud);
   const none = S.shift.active && !S.projects.some(x => x.selected && x.enabled);
-  const told = !view && !scene.replay && scene.list.length === 1 && scene.list[0].mode === 'fight'; // the card above says the same
+  const told = !view && !scene.replay && (!S.shift.active || scene.list.length === 1 && scene.list[0].mode === 'fight'); // the card above says the same
   const cards = told ? '' : scene.list.map(f => {
     const x = f.piece, done = f.mode === 'beaten' || f.mode === 'ending' && f.pct === 100;
     const how = scene.replay ? 'Already rebuilt' : done ? 'Rebuilt, exactly like the original' : f.mode === 'fled' || f.mode === 'ending' ? `Not solved yet${f.pct ? ', ' + pctWords(f.pct) + ' right' : ''}. It gets another turn later` : f.hits ? `${pctWords(f.pct)} right so far` : x.match > 0 ? `${pctWords(x.match)} right so far` : 'Your AI is having a first look';
