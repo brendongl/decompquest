@@ -567,13 +567,7 @@ func readReportIn(p Project, dir string) (*Report, error) {
 
 func workOnce(ctx context.Context, p Project) error {
 	setLiveFor(p.ID, "setup", "Getting build tools ready")
-	toolsMu.Lock()
-	err := ensureBuildTools()
-	if err == nil {
-		err = ensureAdapterTools(ctx, p)
-	}
-	toolsMu.Unlock()
-	if err != nil {
+	if err := ensureProjectTools(ctx, p); err != nil {
 		return err
 	}
 	recipe, adapted := recipes.Lookup(p.Repo)
@@ -615,7 +609,7 @@ func workOnce(ctx context.Context, p Project) error {
 	}
 	setLiveFor(p.ID, "setup", "Preparing a clean build of "+p.Game+" for the next attempt")
 	stopWatching := watchFirstBuild("proj:"+p.ID, verifyDir(p.ID))
-	err = buildIn(ctx, p, verifyDir(p.ID), adapted, liveLogFor(p.ID))
+	err := buildIn(ctx, p, verifyDir(p.ID), adapted, liveLogFor(p.ID))
 	stopWatching()
 	if err != nil {
 		return err

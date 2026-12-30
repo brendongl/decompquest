@@ -123,10 +123,54 @@ func adapterEnv(p Project) []string {
 	return env
 }
 
+// projectPackages: exact Python packages without which a project's build scripts stop at once. The versions are written
+// here on purpose, never read from the project, so nothing a project changes can install something. Every game shares
+// one Python, so a package must have the same version in every entry.
+var projectPackages = map[string][]string{
+	"sh1ftmaker/fsa": {"libclang==18.1.1", "PyYAML==6.0.5"},
+}
+
+// ensureProjectPackages puts them into the app's own Python once. The caller holds toolsMu.
+func ensureProjectPackages(ctx context.Context, p Project) error {
+	packages := projectPackages[strings.ToLower(p.Repo)]
+	if len(packages) == 0 {
+		return nil
+	}
+	stamp := filepath.Join(toolsDir(), "venv", "decompquest-"+p.ID+".json") // goes away with the Python it describes
+	want, _ := json.Marshal(packages)
+	if got, err := os.ReadFile(stamp); err == nil && string(got) == string(want) {
+		return nil
+	}
+	uv, err := ensureUV()
+	if err != nil {
+		return fmt.Errorf("could not get the Python package installer for %s. Your game and saved work are unchanged. Check your internet connection. The app will retry automatically. (%w)", p.Game, err)
+	}
+	setupProgress("proj:"+p.ID, "Getting Python packages for "+p.Game+", one time only (about 27 MB)")
+	// Ready-made packages only: building one would run its own setup code.
+	args := append([]string{"--no-config", "pip", "install", "--python", venvBin("python"), "--only-binary", ":all:", "--no-deps"}, packages...)
+	cmd := limitedCmd(ctx, toolsDir(), nil, uv, args...)
+	cmd.Env = buildUVEnv(cmd.Env)
+	out, err := runCaptured(cmd)
+	if err != nil {
+		return fmt.Errorf("could not get the Python packages %s needs (%s). Check the internet connection; the app tries again by itself. Your game and saved work have not been changed: %w\n%s",
+			p.Game, strings.Join(packages, ", "), err, tail(out, 800))
+	}
+	return os.WriteFile(stamp, want, 0600)
+}
+
+func ensureProjectTools(ctx context.Context, p Project) error {
+	toolsMu.Lock()
+	defer toolsMu.Unlock()
+	if err := ensureBuildTools(); err != nil {
+		return err
+	}
+	return ensureAdapterTools(ctx, p)
+}
+
 func ensureAdapterTools(ctx context.Context, p Project) error {
 	r, ok := recipes.Lookup(p.Repo)
 	if !ok {
-		return nil
+		return ensureProjectPackages(ctx, p)
 	}
 	if !r.PolicyVerified || (p.AIPolicy != "welcomes" && p.AIPolicy != "assisted") {
 		return fmt.Errorf("this repository has not confirmed that it accepts AI-assisted contributions; no worker was started")

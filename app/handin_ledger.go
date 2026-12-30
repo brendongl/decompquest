@@ -41,9 +41,6 @@ var (
 
 	// The two steps that need the network and the project's own compiler; tests replace them.
 	newestCode = func(ctx context.Context, p Project) error {
-		if err := ensureBuildTools(); err != nil {
-			return err
-		}
 		_, err := fetchProject(ctx, p)
 		return err
 	}
@@ -478,6 +475,9 @@ func checkWaitingWork(ctx context.Context, p Project) error {
 		return errParked
 	}
 	setLiveFor(p.ID, "setup", "Checking your waiting pieces against the newest code of "+p.Game)
+	if err := ensureProjectTools(ctx, p); err != nil {
+		return err
+	}
 	if time.Since(recheckAt[p.ID]) > time.Hour { // not again on every retry when the project does not build
 		if err := newestCode(ctx, p); err != nil {
 			return err

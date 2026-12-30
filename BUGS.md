@@ -134,3 +134,10 @@
 - **Fix:** The running app is asked first and the saved copy is only used when it cannot be reached. When a new version replaces an old one, open pages load again by themselves. Page files are sent with `private, no-cache`.
 - **Verified:** Firefox and Chromium with a saved profile, going from two older versions to this one: one visit shows the new page, and the saved copy still opens offline. `tools/pwa_test.py` passes; a unit test covers the header.
 - **Watch for:** Bump `CACHE` in `sw.js` whenever page files change, or open pages will not load again by themselves.
+
+## 2026-12-30: A new version of a game's build scripts would not start without its Python packages
+- **Symptom:** Found while reviewing the new Four Swords Adventures scripts, before anyone was affected: they stop at once with "libclang 18.1.1 is required, found: not installed".
+- **Cause:** That project now checks for exact Python packages on start. The app's own Python only held the build runner.
+- **Fix:** The app carries the exact versions this project needs and installs them once into its own Python, ready-made packages only. They are not read from the project, so a project cannot make the app install something (#70 tried that and needed far more code to stay safe).
+- **Verified:** See the pull request.
+- **Watch for:** When the project moves to other versions, its scripts stop with the same message. Update `projectPackages` in `app/adapters.go` before approving those scripts.
