@@ -139,7 +139,7 @@ function howItKnows() {
 function wFirst() {
   return `<div class="hello">${DQ.scene('fight')}<div><div class="first-logo">${LOGO(56)}</div>
   <h1>Help bring classic games back</h1>
-  <p class="sub">Your AI rebuilds them, piece by piece, so they are never lost.</p>
+  <p class="sub">Your AI rebuilds them piece by piece, so fans can keep playing them.</p>
   <div class="first-go"><button class="btn" data-act="findgames">Find my games</button>${DQ.actions.demo ? '<button class="btn ghost" data-act="demo">Try the demo</button>' : ''}</div></div></div>
   <div class="need"><b>You need</b><span><i>${ART.disc}</i>Your own copy of a game</span><span><i>${ART.chat}</i>A paid Claude or ChatGPT plan</span></div>
   <p class="legal">Not affiliated with or endorsed by Anthropic or OpenAI.</p>`;
@@ -326,7 +326,8 @@ function aiButton() {
   const back = '<button class="btn ghost" data-act="back">Back</button>';
   if (aiReady()) return foot('next', W.aiOnly ? 'Use this one' : 'Next →');
   if (id === 'api') return bar(back, typed.apiKey ? '<button class="btn" data-act="next">Next →</button>' : '<button class="btn" disabled>Paste your key first</button>');
-  if (W.aiBusy || ins.step && !ins.done && !ins.error) return bar(back, `<button class="btn" disabled>Installing ${tool}…</button>`);
+  if (W.aiBusy) return bar(back, '<button class="btn" disabled>One moment…</button>');
+  if (ins.step && !ins.done && !ins.error) return bar(back, `<button class="btn" disabled>Installing ${tool}…</button>`);
   if (lg.provider === id && lg.running) return bar(back, '<button class="btn" disabled>Waiting for your sign-in…</button>');
   return bar(back, st.installed ? `<button class="btn" data-act="login" data-p="${id}">Sign in to ${name}</button>` : `<button class="btn" data-act="install" data-p="${id}">Sign in to ${name}</button>`);
 }
@@ -362,8 +363,8 @@ function wAI() {
   return `${stepsBar()}
   ${askRow('Which AI do you have?', 'We never see your password.')}
   <div class="provs" role="radiogroup" aria-label="Your AI">${provCard('claude', 'Claude', 'Pro or Max plan', ART.chat.replaceAll(PX.g, PX.a).replaceAll(PX.e, PX.d))}${provCard('codex', 'ChatGPT', 'Plus or Pro plan', ART.bot)}
-    <button class="card click prov ${api ? 'sel' : ''}" data-act="pickprov" data-p="api" role="radio" aria-checked="${api}"><span class="ico">${ART.key}</span><span class="names"><b>API key</b><small>Pay per use</small></span>${api && aiReady() ? '<span class="pill ok">✓ Key saved</span>' : ''}<span class="dotmark"></span></button></div>
-  ${api ? `<div class="card gap-s">${apiForm(c)}</div>` : loginBox() || (aiReady() ? '' : `<p class="next1">${((W.provider || {})[c.provider] || {}).installed ? 'Next: sign in in your browser.' : `Next: this installs ${c.provider === 'codex' ? 'Codex' : 'Claude Code'} (free), then you sign in in your browser.`}</p>`)}
+    <button class="card click prov slim ${api ? 'sel' : ''}" data-act="pickprov" data-p="api" role="radio" aria-checked="${api}"><span class="ico">${ART.key}</span><span class="names"><b>Use an API key instead</b><small>Pay per use</small></span>${api && aiReady() ? '<span class="pill ok">✓ Key saved</span>' : ''}<span class="dotmark"></span></button></div>
+  ${api ? `<div class="card gap-s">${apiForm(c)}</div>` : loginBox() || (aiReady() ? '' : `<p class="next1">${((W.provider || {})[c.provider] || {}).installed ? 'Next: your browser opens and you sign in.' : `Next: we add a free helper app (${c.provider === 'codex' ? 'Codex' : 'Claude Code'}), then you sign in.`}</p>`)}
   ${aiButton()}`;
 }
 
@@ -392,7 +393,7 @@ const TIMERS = [[1, '1 hour'], [3, '3 hours'], [5, '5 hours'], [0, 'Until I stop
 const share = p => ({ 25: 'a quarter of', 50: 'half', 75: 'three quarters of', 100: 'all of' }[p] || p + '% of');
 function limitsSentence(c) {
   const who = { claude: 'Claude', codex: 'ChatGPT', api: 'Key' }[c.provider];
-  return `<span class="good">✓ ${who} ${c.provider === 'api' ? 'saved' : 'connected'}</span><span>${c.provider === 'api' ? `Spends <b>at most $${(+c.moneyCap).toFixed(2)} a week</b>` : `Leaves you <b>${c.reservePct}% of your AI week</b>`}</span>`;
+  return `<span>${c.provider === 'api' ? `Spends <b>at most $${(+c.moneyCap).toFixed(2)} a week</b>` : `Leaves you <b>${c.reservePct}% of your ${who} plan each week</b>`}</span>`;
 }
 // "Normal" is what the app advises for this computer. None of them goes below the memory a build needs.
 function presets() {
@@ -407,7 +408,7 @@ function wLimits() {
   <div class="quiet"><span id="lv-sentence" class="two">${limitsSentence(c)}</span><button class="linkbtn" id="advanced" data-act="advanced" aria-expanded="${!!W.adv}">${W.adv ? 'Done' : 'Change'}</button></div>
   ${A.tooFull ? `<div class="game-error" role="alert"><b>This drive is nearly full</b><span>Your games need about ${num(A.needGB)} GB and only ${free} GB is free. Free some space, pick fewer games, or press Change and choose another drive.</span></div>` : ''}
   ${W.adv ? howHard(c) + advanced(c, H) : ''}
-  ${foot('startfirst', W.starting ? 'Starting…' : 'Start', true, !consent || !!W.starting)}`;
+  ${foot('startfirst', W.starting ? 'Starting…' : consent ? 'Start' : c.provider === 'claude' ? 'Choose one to start' : 'Tick the box to start', true, !consent || !!W.starting)}`;
 }
 function howHard(c) {
   const P = presets(), now = P.find(p => p.cpu === c.cpuPct && p.ram === c.ramPct);
@@ -417,11 +418,11 @@ function howHard(c) {
 function consentCard() {
   const api = S.config.provider === 'api';
   const risk = !api && S.config.provider === 'claude'
-    ? ['Anthropic could limit or close your account', 'It has not said this use of a Claude plan is allowed. You choose.']
+    ? ['Claude’s maker could limit or close your account', 'Anthropic has not said this use of a Claude plan is allowed. You choose.']
     : ['The AI company could limit your account', api ? 'That can happen if it does not allow this use. It spends your own money, up to your weekly limit.' : 'That can happen if it does not allow this use. It uses part of your own AI plan.'];
-  return `<div class="consent"><p class="before">One thing to know first</p>${askRow(...risk)}
-    <button class="tick" id="consent" data-act="consent" role="checkbox" aria-checked="${!!W.consent}"><span class="chk ${W.consent ? 'on' : ''}">${W.consent ? '✓' : ''}</span><span>${!api && S.config.provider === 'claude' ? 'Use my Claude plan' : 'I understand'}<small>${!api && S.config.provider === 'claude' ? 'I understand the risk, and I own these games' : 'And I own these games'}</small></span></button>
-    ${!api && S.config.provider === 'claude' ? `<button class="tick other" data-act="useapikey"><span class="ico">${ART.key}</span><span>Use an API key instead<small>The safest choice. You pay per use</small></span></button>` : ''}
+  return `<div class="consent"><p class="before">✓ ${{ claude: 'Claude is connected', codex: 'ChatGPT is connected', api: 'Your key is saved' }[S.config.provider]}</p>${askRow(...risk)}
+    ${!api && S.config.provider === 'claude' ? `<button class="tick" id="consent" data-act="consent" role="checkbox" aria-checked="${!!W.consent}"><span class="ico">${ART.chat.replaceAll(PX.g, PX.a).replaceAll(PX.e, PX.d)}</span><span>Use my Claude plan<small>I understand the risk, and I own these games</small></span><span class="dotmark"></span></button>
+    <button class="tick other" data-act="useapikey"><span class="ico">${ART.key}</span><span>Use an API key instead<small>The safest choice. You pay per use</small></span><span class="dotmark"></span></button>` : `<button class="tick" id="consent" data-act="consent" role="checkbox" aria-checked="${!!W.consent}"><span class="chk ${W.consent ? 'on' : ''}">${W.consent ? '✓' : ''}</span><span>I understand<small>And I own these games</small></span></button>`}
     <small><a href="https://decompquest.com/terms.html" target="_blank" rel="noopener" style="text-decoration:underline">Read the full terms ↗</a></small></div>`;
 }
 function consentModal() {
@@ -481,7 +482,7 @@ function wDone() {
     ${bar(again || '<span></span>', '<button class="btn" data-act="endwiz">Done</button>')}`;
   const full = S.remote.fullLink || S.remote.link;
   return `${DQ.scene('win')}<div class="done"><div><h1>You're all set!</h1>
-    <p class="sub">${imp.running ? 'Your game is being copied in. Then your AI starts by itself.' : 'Your AI is picking its first piece now.'}</p><p class="next1">You can close this window: it carries on. Finished pieces stay on this computer${S.handInDisabled ? '.' : ' until you choose to send them.'}</p>
+    <p class="sub">${imp.running ? 'Your game is being copied in. Then your AI starts by itself.' : 'Your AI is picking its first piece. You can close this window.'}</p>
     ${imp.running || failed ? importRows() : ''}${again}</div>
     ${full ? `<div class="card qr">${qrSVG(full)}<b>Scan with your phone</b><br><small>to check in from anywhere</small></div>` : ''}</div>
     ${bar(full ? `<button class="btn ghost" data-act="copy" data-v="${esc(full)}">Copy phone link</button>` : '<span></span>', '<button class="btn" data-act="opendash">See it work →</button>')}`;
@@ -662,9 +663,9 @@ function aiBox(title = '') {
   const reset = date(u.resetAt), seen = date(u.observedAt), used = isApi ? (c.moneyCap ? Math.min(100, u.spendWeek / c.moneyCap * 100) : 0) : Math.max(0, Math.min(100, u.weeklyPct));
   const who = c.provider === 'codex' ? 'ChatGPT' : 'Claude';
   const line = isApi ? `$${u.spendWeek.toFixed(2)} of your $${(+c.moneyCap).toFixed(2)} limit spent this week.`
-    : !known ? `How much of your week is used shows here after the first piece.`
+    : !known ? `After the first piece you see here how much of your week is used.`
     : used >= stop ? `${used.toFixed(0)}% of your week is used, so DecompQuest has stopped. The rest is yours.` : `${used.toFixed(0)}% of your week is used, by all your apps together.`;
-  const rule = isApi ? 'DecompQuest stops when the limit is reached.' : `${known ? '' : 'From then on, '}DecompQuest stops at ${stop}%, so ${c.reservePct}% stays yours.${reset && known ? ` A new week starts ${reset.toLocaleDateString(undefined, { weekday: 'long' })} at ${formatClock(u.resetAt)}.` : ''}`;
+  const rule = isApi ? 'DecompQuest stops when the limit is reached.' : `DecompQuest stops at ${stop}%, so ${c.reservePct}% stays yours.${reset && known ? ` A new week starts ${reset.toLocaleDateString(undefined, { weekday: 'long' })} at ${formatClock(u.resetAt)}.` : ''}`;
   const row = (k, v) => `<div class="kv"><span>${k}</span><b class="mono">${v}</b></div>`, gb = b => (b / 2 ** 30).toFixed(1);
   return `<div class="card aibox">${title}<p>${esc(line)}</p>${`<div class="bar gauge"><b style="width:${known ? used : 0}%"></b>${isApi ? '' : `<i style="left:${stop}%" title="DecompQuest stops here"></i>`}</div>`}<p class="soft">${esc(rule)}</p>
     <button class="linkbtn" id="morenumbers" data-act="morenumbers" aria-expanded="${!!W.numbers}">${W.numbers ? 'Fewer numbers' : 'More numbers'}</button>
@@ -902,8 +903,8 @@ document.addEventListener('click', async e => {
       case 'moresettings': W.moreSettings = !W.moreSettings; render(); break;
       case 'preset': { const p = presets()[+el.dataset.i]; await setCfg({ cpuPct: p.cpu, ramPct: p.ram }); break; }
       case 'pickprov': if (S.config.provider !== el.dataset.p) await setCfg({ provider: el.dataset.p, ...(el.dataset.p === 'api' && !S.config.apiKey ? { apiModel: vendorOf(S.config)[3][0] || S.config.apiModel } : {}) }); if (el.dataset.p === 'api') api('api/provider/install', { provider: 'opencode' }); break;
-      case 'install': e.stopPropagation(); await setCfg({ provider: el.dataset.p }); await api('api/provider/install', { provider: el.dataset.p }); pollProvider(true); break;
-      case 'login': e.stopPropagation(); await setCfg({ provider: el.dataset.p }); await api('api/provider/login', { provider: el.dataset.p }); pollProvider(false); break;
+      case 'install': case 'login': e.stopPropagation(); W.aiBusy = true; render(); // the button answers at once
+        try { await setCfg({ provider: el.dataset.p }); await api('api/provider/' + a, { provider: el.dataset.p }); pollProvider(a === 'install'); } catch (err) { W.aiBusy = false; throw err; } break;
       case 'sendcode': await api('api/provider/code', { code: $('#code').value }); break;
       case 'pickfolder': { const r = await api('api/folder/pick', {}); if (r.path) await setCfg({ workDir: r.path }); await loadStepData(); break; }
       case 'timer': await setCfg({ shiftHours: +el.dataset.h }); break;
@@ -956,7 +957,7 @@ document.addEventListener('click', async e => {
 function pollProvider(install) {
   let n = 0;
   const t = setInterval(async () => {
-    W.provider = await api('api/provider').catch(() => W.provider);
+    W.provider = await api('api/provider').catch(() => W.provider); W.aiBusy = false;
     const p = S.config.provider, st = (W.provider || {})[p] || {}, ins = ((W.provider || {}).install || {})[p] || {};
     if (install && ins.done && !st.loggedIn && !(W.provider.login || {}).running && !W._loginStarted) {
       W._loginStarted = true; api('api/provider/login', { provider: p }).catch(() => { });

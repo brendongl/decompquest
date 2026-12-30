@@ -123,13 +123,13 @@ def check_first_run(browser, app_bin, width, height):
             click('[data-act="usematches"]')
             page.wait_for_selector('[data-act="install"][data-p="claude"]')
             text = page.locator("#app").inner_text()
-            assert "this installs Claude Code" in text and "Sign in to Claude" in text and "We never see your password" in text
+            assert "free helper app (Claude Code)" in text and "Sign in to Claude" in text and "We never see your password" in text
             assert "API key" in text
             fits()
             click('[data-act="install"][data-p="claude"]')
             page.wait_for_selector("#consent")
             page.wait_for_function("W.advice && W.advised")
-            assert "25% of your AI week" in page.locator("#app").inner_text()
+            assert "25% of your Claude plan each week" in page.locator("#app").inner_text()
             assert page.locator("#cpuPct").count() == 0, "today's controls stay behind Advanced"
             page.locator('[data-act="advanced"]').click()
             assert page.locator("#cpuPct, #ramPct, #diskGB, #reserve, #workDir").count() == 5

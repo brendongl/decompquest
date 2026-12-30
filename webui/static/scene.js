@@ -37,7 +37,7 @@ function paint(cv, now) {
   if (kind === 'ready') creature(c, small, mid + 26, ground, 5, 0, bob);
   if (kind === 'win') creature(c, beast, mid + 14, ground, 5, 1, Math.min(0, bob * 2));
   if (kind === 'win') for (let i = 0; i < 46; i++) { const x = (i * 53 + 11) % W, y = (i * 37 + (calm.matches ? 0 : now / (28 + i % 5 * 6))) % ground; c.fillStyle = ['#ffb547', '#7cf2c4', '#ff6fa8', '#6fa8ff'][i % 4]; c.fillRect(Math.round(x), Math.round(y), 2, 2); }
-  if (kind === 'fight') { drawHero(c, Math.round(W * .32), ground + 4, built >= 1 ? ASK.cheer(t) : ASK.wave(t), HEROES[0], t, front(HEROES[0]).bind(c)); return; }
+  if (kind === 'fight') { c.save(); c.translate(Math.round(W * .3), ground + 6); c.scale(1.4, 1.4); drawHero(c, 0, 0, built >= 1 ? ASK.cheer(t) : ASK.wave(t), HEROES[0], t, front(HEROES[0]).bind(c)); c.restore(); return; }
   drawHero(c, kind === 'run' ? mid : mid - 22, ground, pose, HEROES[0], t, kind === 'win' ? front(HEROES[0]).bind(c) : undefined);
 }
 // Seen from the front, so the fighter looks at the player.
@@ -60,7 +60,7 @@ function world(c, W, ground, t) {
   for (let y = -3; y < Math.floor(ground / z); y++) for (let x = 0; x < cols; x++) {
     const col = WORLD(x, y, cols); if (!col) continue;
     const when = x / cols * .55 + luck(x, y) * .45, px = x * z, py = ground - (y + 1) * z, fresh = at - when;
-    if (fresh < 0) { c.fillStyle = '#ffffff16'; c.fillRect(px + 1, py + 1, z - 2, z - 2); continue; }
+    if (fresh < 0) { c.fillStyle = '#ffffff0b'; c.fillRect(px + 1, py + 1, z - 2, z - 2); continue; }
     c.fillStyle = fresh < .02 && !calm.matches ? '#ffffff' : col; c.fillRect(px, py, z, z);
   }
   return at;

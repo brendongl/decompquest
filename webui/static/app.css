@@ -333,3 +333,7 @@ canvas.pix{display:block;width:100%;height:170px;border-radius:16px;margin-botto
 .stats4{grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}
 @media (max-width:760px){.provs .prov:not(.slim){flex-wrap:nowrap}.consent .tick small{font-size:14px}}
 .prov .names .pill{margin-top:7px;justify-self:inherit;width:max-content}
+.provs{grid-template-columns:1fr 1fr}.prov.slim .art{width:34px;height:28px}
+.consent .before{color:var(--acc2)}.consent .tick{align-items:center;border-color:var(--line);background:var(--panel);margin:12px 0}.consent .tick>span:nth-child(2){flex:1}.consent .tick .ico,.consent .tick.other .ico{width:52px}.consent .tick .ico .art,.consent .tick.other .ico .art{width:48px;height:40px}.consent .tick[aria-checked=true]{border-color:var(--acc)}.consent .tick[aria-checked=true] .dotmark{border:7px solid var(--acc)}.consent .tick>span:nth-child(2){display:grid;gap:4px;text-align:left}
+@media (max-width:760px){.provs{grid-template-columns:1fr}.provs .prov:not(.slim){min-height:104px}}
+@media (max-width:760px){.quiet{padding:0;gap:14px}.quiet>span:first-child{flex:1;max-width:none}}
