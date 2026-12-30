@@ -296,3 +296,13 @@ canvas.pix{display:block;width:100%;height:170px;border-radius:16px;margin-botto
 @media (min-width:761px){.wiz-games{min-height:100vh;display:flex;flex-direction:column}.wiz-games>.steps{margin-bottom:5vh}}
 @media (max-width:760px){.askrow{gap:12px;margin-bottom:20px}.askrow canvas.pix{width:72px;height:88px}.bubble{padding:14px 16px;flex:1}.bubble h1{font-size:22px}.bubble p{font-size:15px}.folder,.prov{padding:16px}.names b{font-size:17px}.folder .names{flex-basis:0}
   .need{flex-direction:column;align-items:flex-start;margin-top:26px}.quiet{gap:12px;font-size:15px}.consent ul{font-size:15px;gap:7px}.consent .tick{font-size:16px}.wiz-done h1{font-size:32px}.wiz-done canvas.pix{height:260px}}
+.quitline{margin-top:22px}.task-top~.btn{margin-top:10px}
+
+.legal{text-align:center;color:var(--mute);font-size:13px;margin-top:44px}
+.folder.other{border-style:dashed;padding-left:58px}
+.two{display:flex;flex-wrap:wrap;gap:4px 28px;color:var(--mute)}.two b{color:var(--ink)}
+.consent .tick{width:100%;border:2px solid var(--acc);border-radius:12px;padding:15px 16px;margin:14px 0 12px}.consent .tick[aria-checked=true]{border-color:var(--acc2)}.consent .tick .chk{border-color:var(--ink)}
+.game-nav .btn:not(.ghost):disabled{opacity:1;background:var(--panel2);color:var(--mute)}
+.wiz-games .how{margin-top:16px}
+.wiz-first .hello{margin-top:3vh}
+@media (max-width:760px){.folder.other{padding-left:46px}.two{flex-direction:column}.askrow canvas.pix{width:92px;height:112px}.legal{margin-top:26px}}

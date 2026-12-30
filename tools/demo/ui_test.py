@@ -41,7 +41,7 @@ def play(page, base):
     page.fill("#demo-edit", page.input_value("#demo-edit").replace("-58", "-59"))
     page.click('[data-try="check"]')
     page.wait_for_selector(".demo-verdict.miss")
-    assert "1 byte different" in page.inner_text(".demo-verdict") and page.locator(".sq.own").count() == 1
+    assert "1 number different" in page.inner_text(".demo-verdict") and page.locator(".sq.own").count() == 1
     page.click('[data-try="undo"]')
     page.wait_for_selector(".demo-verdict.ok")
     page.click('.demo-back [data-act="demodone"]')

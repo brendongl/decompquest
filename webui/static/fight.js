@@ -381,6 +381,7 @@ function heroPose(f, dt) {
 
 function step(dt) {
   scene.t += dt;
+  if (!scene.list.length && !calm.matches && S && S.shift && S.shift.active) scene.camTo += dt * .03; // on the way to the next piece
   scene.cam = mix(scene.cam, scene.camTo, 1 - Math.pow(.12, dt / 1000 * 2));
   scene.shake = Math.max(0, scene.shake - dt / 40);
   for (const f of scene.list) {
@@ -419,7 +420,11 @@ function draw(dt) {
   if (s.floor) for (let x = -Math.floor(scene.cam % s.floor.width); x < W; x += s.floor.width) c.drawImage(s.floor, x, ground + 1);
   else { c.fillStyle = s.look[3]; for (let x = -Math.floor(scene.cam % 34); x < W + 34; x += 34) { c.fillRect(x, ground + 3, 20, 1); c.fillRect(x + 15, ground + 10, 26, 1); c.fillRect(x + 4, ground + 17, 30, 1); } }
   const list = shownFights();
-  if (!list.length) { c.fillStyle = '#0006'; c.fillRect(W / 2 - 14, ground + 2, 34, 3); drawLead(c, Math.round(W / 2), ground + 3, null, POSE.rest, calm.matches ? 0 : scene.t); }
+  if (!list.length) { c.fillStyle = '#0006'; c.fillRect(W / 2 - 14, ground + 2, 34, 3); 
+    const on = S && S.shift && S.shift.active, at = scene.t / 120, run = ['runA', 'runB', 'runC', 'runB'];
+    drawLead(c, Math.round(W / 2), ground + 3, null, !on || calm.matches ? POSE.rest : blend(POSE[run[Math.floor(at) % 4]], POSE[run[Math.floor(at + 1) % 4]], at % 1), calm.matches ? 0 : scene.t);
+    if (!on) { c.fillStyle = '#0c0d1c77'; c.fillRect(-4, 0, W + 8, H); c.fillStyle = '#fff'; c.textAlign = 'center'; c.font = `700 ${22 / K}px ${FONT}`; c.fillText('Paused', W / 2, ground - 42); }
+  }
   for (const f of list.slice().sort((a, b) => place(a).y - place(b).y)) {
     const at = place(f), pose = f.pose, run = f.come * -34;
     c.fillStyle = '#0006'; c.fillRect(at.x - 30 + run, at.y - 1, 26, 3);

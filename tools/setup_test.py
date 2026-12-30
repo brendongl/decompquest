@@ -91,6 +91,7 @@ def check_first_run(browser, app_bin, width, height):
             assert page.locator('[data-act="demo"]').count() == 0, "no demo button without a demo"
             page.evaluate("DQ.actions.demo = () => {}; render()")
             assert page.locator('[data-act="demo"]').count() == 1
+            assert "Not affiliated with or endorsed by" in page.locator("#app").inner_text()
             fits()
             click('[data-act="findgames"]')
             page.wait_for_selector(".folder.sel")
@@ -117,13 +118,13 @@ def check_first_run(browser, app_bin, width, height):
             click('[data-act="usematches"]')
             page.wait_for_selector('[data-act="install"][data-p="claude"]')
             text = page.locator("#app").inner_text()
-            assert "Install Claude Code and sign in" in text and "Not affiliated with or endorsed by" in text
+            assert "This installs Claude Code" in text and "Sign in to Claude" in text and "We never see your password" in text
             assert "API key" in text
             fits()
             click('[data-act="install"][data-p="claude"]')
             page.wait_for_selector("#consent")
             page.wait_for_function("W.advice && W.advised")
-            assert "keeps 25% of your AI week for you" in page.locator("#app").inner_text()
+            assert "25% of your AI week" in page.locator("#app").inner_text()
             assert page.locator("#cpuPct").count() == 0, "today's controls stay behind Advanced"
             page.locator('[data-act="advanced"]').click()
             assert page.locator("#cpuPct, #ramPct, #diskGB, #reserve, #workDir").count() == 5
