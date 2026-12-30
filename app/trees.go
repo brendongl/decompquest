@@ -454,6 +454,11 @@ func buildIn(ctx context.Context, p Project, dir string, full bool, log func(str
 			}
 		}
 	}
+	if adapterPython(p) == venvBin("python") { // a console adapter has its own Python and packages
+		if err := ensureProjectPackages(ctx, p, dir); err != nil {
+			return err
+		}
+	}
 	steps = chooseVersion(p, dir, steps)
 	for _, s := range steps {
 		key := p.ID + "|" + manifestCommit(p.ID) + "|" + fmt.Sprint(full) + "|" + filepath.Base(s[0]) + "|" + strings.Join(s[1:], "\x1f")
