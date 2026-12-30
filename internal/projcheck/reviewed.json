@@ -1,4 +1,13 @@
 {
   "schema": 1,
-  "projects": []
+  "projects": [
+    {
+      "repo": "naari3/mkgp2-decomp",
+      "commit": "4178b2155b7809196a9ab746881bb00c8c74aad2",
+      "scripts": "65646a89485ad24802540a6ed3f2907118e16a70b3c7beccaec30a3e9f4601ea",
+      "by": "brendongl",
+      "at": "2026-12-30",
+      "note": "Approved by merging the review request."
+    }
+  ]
 }
