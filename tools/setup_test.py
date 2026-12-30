@@ -136,7 +136,7 @@ def check_first_run(browser, app_bin, width, height):
             click('[data-act="usematches"]')
             page.wait_for_selector('[data-act="install"][data-p="claude"]')
             text = page.locator("#app").inner_text()
-            assert "free helper app: Claude Code or Codex" in text and "Continue" in text and "Could risk your account" in text and "We never see your password" in text
+            assert "free helper app: Claude Code or Codex" in text and "Continue" in text and "grey area for your account" in text and "We never see your password" in text
             assert "API key" in text
             fits()
             page.locator(".provs .risk").click()
@@ -144,6 +144,8 @@ def check_first_run(browser, app_bin, width, height):
             click('[data-act="install"][data-p="claude"]')
             page.wait_for_selector("#consent")
             page.wait_for_function("W.advice && W.advised")
+            risk = page.locator(".warnbox").inner_text()
+            assert "grey area" in risk and "not approved this app" in risk and "limit or close your account" in risk, risk
             assert "25% of your Claude plan each week" in page.locator("#app").inner_text()
             assert page.locator("#cpuPct").count() == 0, "today's controls stay behind Advanced"
             page.locator('[data-act="advanced"]').click()

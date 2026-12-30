@@ -339,7 +339,7 @@ function provCard(id, name, plan, icon) {
   const state = st.loggedIn ? W.aiOnly && mine ? '<span class="pill ok">✓ In use now</span>' : `<span class="pill ok">✓ Connected${st.account && st.account.length < 40 ? ' as ' + esc(st.account) : ''}</span>`
     : mine && busy ? `<span class="pill warn" role="status">${installing ? esc(ins.step) + '…' : signing ? 'Finish in your browser…' : 'One moment…'}</span>` : '';
   // The warning sits outside the button: a tap on it, to read it, must not connect.
-  return `<button class="card click prov ${mine && (busy || W.aiOnly && st.loggedIn) ? 'sel' : ''}" data-act="${st.loggedIn ? 'useprov' : st.installed ? 'login' : 'install'}" data-p="${id}" ${W.aiBusy || installing ? 'disabled' : ''}><span class="ico">${icon}</span><span class="names"><b>Continue with ${name}</b><small>${plan}</small></span>${state || '<span class="chev" aria-hidden="true">›</span>'}</button>${id === 'claude' ? '<p class="risk">' + (S.config.consentAt ? 'Anthropic could limit or close your account. It has not said this use of a Claude plan is allowed.' : 'Could risk your account. You decide on the next screen.') + '</p>' : ''}${ins.error ? `<div class="err">${esc(ins.error)}</div>` : ''}`;
+  return `<button class="card click prov ${mine && (busy || W.aiOnly && st.loggedIn) ? 'sel' : ''}" data-act="${st.loggedIn ? 'useprov' : st.installed ? 'login' : 'install'}" data-p="${id}" ${W.aiBusy || installing ? 'disabled' : ''}><span class="ico">${icon}</span><span class="names"><b>Continue with ${name}</b><small>${plan}</small></span>${state || '<span class="chev" aria-hidden="true">›</span>'}</button>${id === 'claude' ? '<p class="risk">' + (S.config.consentAt ? 'A grey area: Anthropic has not approved this app, and could limit or close your account.' : 'A grey area for your account. You decide on the next screen.') + '</p>' : ''}${ins.error ? `<div class="err">${esc(ins.error)}</div>` : ''}`;
 }
 function aiButton() {
   if (!usesApi()) return bar('<button class="btn ghost" data-act="back">Back</button>', '<span></span>');
@@ -433,12 +433,12 @@ function howHard(c) {
 function consentCard() {
   const api = S.config.provider === 'api';
   const risk = !api && S.config.provider === 'claude'
-    ? ['Use your Claude plan?', '<b>Anthropic could limit or close your account.</b> It has not said this use of a Claude plan is allowed.']
+    ? ['Use your Claude plan?', '<b>This is a grey area.</b> You use Anthropic’s own Claude Code, signed in as you. But Anthropic has not approved this app, and could limit or close your account.']
     : ['Ready to start?', `<b>The AI company could limit your account</b> if it does not allow this use. ${api ? 'It spends your own money, up to your weekly limit.' : 'It uses part of your own AI plan.'}`];
   return `<div class="consent">${askRow(risk[0], `✓ ${{ claude: 'Claude is connected', codex: 'ChatGPT is connected', api: 'Your key is saved' }[S.config.provider]}`)}
     <div class="warnbox" role="note"><i aria-hidden="true">!</i><p>${risk[1]}</p></div>
-    ${!api && S.config.provider === 'claude' ? `<button class="tick" id="consent" data-act="consent" role="checkbox" aria-checked="${!!W.consent}"><span class="ico">${ART.chat.replaceAll(PX.g, PX.a).replaceAll(PX.e, PX.d)}</span><span>Yes, I accept the risk</span><span class="dotmark"></span></button>
-    <button class="tick other" data-act="otherai"><span class="ico">${ART.bot}</span><span>No, use another AI</span><span class="dotmark"></span></button>` : `<button class="tick" id="consent" data-act="consent" role="checkbox" aria-checked="${!!W.consent}"><span class="chk ${W.consent ? 'on' : ''}">${W.consent ? '✓' : ''}</span><span>I understand and accept</span></button>`}
+    ${!api && S.config.provider === 'claude' ? `<button class="tick" id="consent" data-act="consent" role="checkbox" aria-checked="${!!W.consent}"><span class="ico">${ART.chat.replaceAll(PX.g, PX.a).replaceAll(PX.e, PX.d)}</span><span>Use my Claude plan<small>I accept the risk</small></span><span class="dotmark"></span></button>
+    <button class="tick other" data-act="otherai"><span class="ico">${ART.bot}</span><span>Use something else<small>ChatGPT, or an API key (the safest)</small></span><span class="dotmark"></span></button>` : `<button class="tick" id="consent" data-act="consent" role="checkbox" aria-checked="${!!W.consent}"><span class="chk ${W.consent ? 'on' : ''}">${W.consent ? '✓' : ''}</span><span>I understand and accept</span></button>`}
     <small>You also confirm that you own these games. <a href="https://decompquest.com/terms.html" target="_blank" rel="noopener" style="text-decoration:underline">Full terms ↗</a></small></div>`;
 }
 function consentModal() {
