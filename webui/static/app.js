@@ -124,12 +124,15 @@ function wizard() {
 
 // go() remembers the way so Back always returns to the screen the player came from.
 // The browser's or phone's own Back does the same as our Back: one step, never out of the app.
-let ownBack = 0, popUp = false;
-const remember = () => history.pushState({ dq: 1 }, '');
-const forget = () => { if (history.state && history.state.dq) { ownBack++; history.back(); } };
+// Closing a pop-up with its own button leaves its history entry to be used again: calling history.back() here
+// cancelled a page reload that started at the same moment.
+let spare = 0, popUp = false;
+const ours = () => !!(history.state && history.state.dq);
+const remember = () => { if (spare) spare--; else history.pushState({ dq: 1 }, ''); };
+const forget = () => { if (ours()) spare++; };
 window.addEventListener('popstate', () => {
-  if (ownBack) { ownBack--; return; }
   if (modal) { popUp = false; modal = null; render(); } else if (W.trail.length) stepBack();
+  else if (ours()) { spare = Math.max(0, spare - 1); history.back(); } // nothing left to close: keep going back
 });
 function go(name) { if (step !== name) { W.trail.push(step); remember(); } step = name; W.err = ''; render(); window.scrollTo(0, 0); return loadStepData(); }
 function goBack() { if (W.trail.length) forget(); return stepBack(); }
@@ -329,10 +332,9 @@ function provCard(id, name, plan, icon) {
   const P = W.provider || {}, st = P[id] || {}, ins = (P.install || {})[id] || {}, lg = P.login || {}, mine = S.config.provider === id;
   const installing = ins.step && !ins.done && !ins.error, signing = lg.provider === id && lg.running, busy = W.aiBusy || installing || signing;
   const state = st.loggedIn ? `<span class="pill ok">✓ Connected${st.account && st.account.length < 40 ? ' as ' + esc(st.account) : ''}</span>`
-    : mine && busy ? `<span class="pill warn" role="status">${installing ? esc(ins.step) + '…' : signing ? 'Finish in your browser…' : 'One moment…'}</span>`
-      : id === 'claude' ? '<span class="pill warn">Could risk your account</span>' : '';
-  // Only the button connects: a tap on the warning, to read it, must not.
-  return `<div class="card prov ${mine && (busy || W.aiOnly && st.loggedIn) ? 'sel' : ''}"><span class="ico">${icon}</span><span class="names"><b>${name}</b><small>${plan}</small>${state}</span><button class="go btn" data-act="${st.loggedIn ? 'useprov' : st.installed ? 'login' : 'install'}" data-p="${id}" aria-label="Continue with ${name}" ${W.aiBusy || installing ? 'disabled' : ''}>Continue<i> with ${name}</i></button></div>${ins.error ? `<div class="err">${esc(ins.error)}</div>` : ''}`;
+    : mine && busy ? `<span class="pill warn" role="status">${installing ? esc(ins.step) + '…' : signing ? 'Finish in your browser…' : 'One moment…'}</span>` : '';
+  // The warning sits outside the button: a tap on it, to read it, must not connect.
+  return `<button class="card click prov ${mine && (busy || W.aiOnly && st.loggedIn) ? 'sel' : ''}" data-act="${st.loggedIn ? 'useprov' : st.installed ? 'login' : 'install'}" data-p="${id}" ${W.aiBusy || installing ? 'disabled' : ''}><span class="ico">${icon}</span><span class="names"><b>Continue with ${name}</b><small>${plan}</small></span>${state || '<span class="chev" aria-hidden="true">›</span>'}</button>${id === 'claude' ? '<p class="risk">Could risk your account. You decide on the next screen.</p>' : ''}${ins.error ? `<div class="err">${esc(ins.error)}</div>` : ''}`;
 }
 function aiButton() {
   if (S.config.provider !== 'api') return bar('<button class="btn ghost" data-act="back">Back</button>', '<span></span>');
@@ -369,8 +371,8 @@ function wAI() {
   const c = S.config, api = c.provider === 'api';
   return `${stepsBar()}
   ${askRow('Which AI do you have?', 'We never see your password.', 'wave')}
-  <div class="provs">${provCard('claude', 'Claude', 'Pro or Max plan', ART.chat.replaceAll(PX.g, PX.a).replaceAll(PX.e, PX.d))}${provCard('codex', 'ChatGPT', 'Plus or Pro plan', ART.bot)}</div>
-  ${api ? `<div class="card gap-s">${apiForm(c)}</div>` : loginBox() || `<p class="next1">${['claude', 'codex'].some(id => ((W.provider || {})[id] || {}).installed) ? '' : 'The first time, this adds a free helper app: Claude Code or Codex.<br>'}<button class="linkbtn" data-act="pickprov" data-p="api">Use an API key instead</button></p>`}
+  <div class="provs">${provCard('claude', 'Claude', 'Pro or Max plan', ART.chat.replaceAll(PX.g, PX.a).replaceAll(PX.e, PX.d))}${provCard('codex', 'ChatGPT', 'Plus or Pro plan', ART.bot)}<button class="card click prov ${api ? 'sel' : ''}" data-act="pickprov" data-p="api"><span class="ico">${ART.key}</span><span class="names"><b>Use an API key</b><small>Pay as you go</small></span>${api ? '' : '<span class="chev" aria-hidden="true">›</span>'}</button></div>
+  ${api ? `<div class="card gap-s">${apiForm(c)}</div>` : loginBox() || `<p class="next1">${['claude', 'codex'].some(id => ((W.provider || {})[id] || {}).installed) ? '' : 'The first time, this adds a free helper app: Claude Code or Codex.'}</p>`}
   ${aiButton()}`;
 }
 
@@ -414,7 +416,7 @@ function wLimits() {
   <div class="quiet"><span id="lv-sentence" class="two">${limitsSentence(c)}</span><button class="linkbtn" id="advanced" data-act="advanced" aria-expanded="${!!W.adv}">${W.adv ? 'Done' : 'Change'}</button></div>
   ${A.tooFull ? `<div class="game-error" role="alert"><b>This drive is nearly full</b><span>Your games need about ${num(A.needGB)} GB and only ${free} GB is free. Free some space, pick fewer games, or press Change and choose another drive.</span></div>` : ''}
   ${W.adv ? advanced(c, H) : ''}
-  ${foot('startfirst', W.starting ? 'Starting…' : consent ? 'Start' : c.provider === 'claude' ? 'Choose one to start' : 'Tick the box to start', true, !consent || !!W.starting)}`;
+  ${foot('startfirst', W.starting ? 'Starting…' : consent ? 'Start' : c.provider === 'claude' ? 'Choose one' : 'Tick the box to start', true, !consent || !!W.starting)}`;
 }
 function howHard(c) {
   const P = presets(), now = P.find(p => p.cpu === c.cpuPct && p.ram === c.ramPct);
@@ -424,12 +426,13 @@ function howHard(c) {
 function consentCard() {
   const api = S.config.provider === 'api';
   const risk = !api && S.config.provider === 'claude'
-    ? ['How should we use Claude?', '<b>Anthropic could limit or close your account:</b> it has not said this use of a Claude plan is allowed.']
+    ? ['Use your Claude plan?', '<b>Anthropic could limit or close your account.</b> It has not said this use of a Claude plan is allowed.']
     : ['Ready to start?', `<b>The AI company could limit your account</b> if it does not allow this use. ${api ? 'It spends your own money, up to your weekly limit.' : 'It uses part of your own AI plan.'}`];
-  return `<div class="consent"><p class="before">✓ ${{ claude: 'Claude is connected', codex: 'ChatGPT is connected', api: 'Your key is saved' }[S.config.provider]}</p>${askRow(...risk)}
-    ${!api && S.config.provider === 'claude' ? `<button class="tick" id="consent" data-act="consent" role="checkbox" aria-checked="${!!W.consent}"><span class="ico">${ART.chat.replaceAll(PX.g, PX.a).replaceAll(PX.e, PX.d)}</span><span>Use my Claude plan<small>I understand the risk, and I own these games</small></span><span class="dotmark"></span></button>
-    <button class="tick other" data-act="otherai"><span class="ico">${ART.bot}</span><span>Choose another AI<small>ChatGPT, or an API key. A key is safest, but you pay for what it uses</small></span><span class="dotmark"></span></button>` : `<button class="tick" id="consent" data-act="consent" role="checkbox" aria-checked="${!!W.consent}"><span class="chk ${W.consent ? 'on' : ''}">${W.consent ? '✓' : ''}</span><span>I understand<small>And I own these games</small></span></button>`}
-    <small><a href="https://decompquest.com/terms.html" target="_blank" rel="noopener" style="text-decoration:underline">Read the full terms ↗</a></small></div>`;
+  return `<div class="consent">${askRow(risk[0], `✓ ${{ claude: 'Claude is connected', codex: 'ChatGPT is connected', api: 'Your key is saved' }[S.config.provider]}`)}
+    <div class="warnbox" role="note"><i aria-hidden="true">!</i><p>${risk[1]}</p></div>
+    ${!api && S.config.provider === 'claude' ? `<button class="tick" id="consent" data-act="consent" role="checkbox" aria-checked="${!!W.consent}"><span class="ico">${ART.chat.replaceAll(PX.g, PX.a).replaceAll(PX.e, PX.d)}</span><span>Yes, I accept the risk</span><span class="dotmark"></span></button>
+    <button class="tick other" data-act="otherai"><span class="ico">${ART.bot}</span><span>No, use another AI</span><span class="dotmark"></span></button>` : `<button class="tick" id="consent" data-act="consent" role="checkbox" aria-checked="${!!W.consent}"><span class="chk ${W.consent ? 'on' : ''}">${W.consent ? '✓' : ''}</span><span>I understand and accept</span></button>`}
+    <small>You also confirm that you own these games. <a href="https://decompquest.com/terms.html" target="_blank" rel="noopener" style="text-decoration:underline">Full terms ↗</a></small></div>`;
 }
 function consentModal() {
   return `<div class="modal-bg" data-act="closemodal"><div class="card modal" role="dialog" aria-label="Good to know first">${consentCard()}

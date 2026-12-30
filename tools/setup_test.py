@@ -133,7 +133,7 @@ def check_first_run(browser, app_bin, width, height):
             assert "free helper app: Claude Code or Codex" in text and "Continue" in text and "Could risk your account" in text and "We never see your password" in text
             assert "API key" in text
             fits()
-            page.locator(".prov .pill", has_text="Could risk your account").click()
+            page.locator(".provs .risk").click()
             assert page.evaluate("step") == "ai" and not page.evaluate("W.aiBusy || (W.provider.claude || {}).loggedIn"), "reading the warning must not connect Claude"
             click('[data-act="install"][data-p="claude"]')
             page.wait_for_selector("#consent")
@@ -398,8 +398,11 @@ def main():
                         page.locator("#s_timeFormat").select_option("12h")
                         page.wait_for_timeout(3300)
                         assert page.locator("#s_timeFormat").input_value() == "12h"
+                        page.evaluate("window.pops = 0; addEventListener('popstate', () => pops++)")
                         page.locator('[data-act="savesettings"]').click()
                         page.wait_for_function("S.config.timeFormat === '12h'")
+                        page.wait_for_timeout(200)
+                        assert page.evaluate("pops") == 0, "closing a pop-up must not press the browser's Back: it cancels a reload"
                         page.reload(wait_until="networkidle")
                         assert page.evaluate("S.config.timeFormat") == "12h"
                         assert page.evaluate("S.config.workDir") == str(data / "work")
@@ -522,7 +525,7 @@ def main():
                         page.locator('[data-act="changeai"]').click()
                         page.wait_for_selector('.wiz-ai')
                         page.route('**/api/provider/*', lambda route: route.fulfill(json={'ok': True}))  # never install or sign in here
-                        page.locator('.prov [data-p="codex"]').click()
+                        page.locator('.prov[data-p="codex"]').click()
                         page.wait_for_function("S.config.provider === 'codex'")
                         page.locator('[data-act="back"]').click()
                         page.wait_for_selector('.dash', state='attached')
