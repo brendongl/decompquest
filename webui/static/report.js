@@ -137,6 +137,7 @@
   const everyone = () => S.community && S.community.known ? S.community : null;
   const join = () => info && info.service && !S.config.statsOptIn && S.canConfigure;
 
+  DQ.together = () => !!(everyone() || join()); // is there anything to show about other players?
   DQ.on('communityStat', () => {
     const c = everyone();
     const [label, value, sub] = c

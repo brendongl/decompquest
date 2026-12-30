@@ -405,7 +405,7 @@
       <textarea id="demo-edit" class="demo-code mono" spellcheck="false" autocapitalize="off" autocomplete="off" maxlength="4000">${safe(s.code)}</textarea>
       <div class="pills"><button type="button" class="btn" data-try="check">Check my change</button><button type="button" class="btn ghost" data-try="undo">Put the original back</button></div>
       <div class="demo-out"></div><div class="demo-verdict"><div class="bar"><b></b></div><strong class="mono"></strong><p role="status"></p></div>
-      <div class="demo-back"><button type="button" class="btn ghost sm" data-try="back">Back</button><button class="btn sm" data-act="demodone">Now do it for a real game</button></div>`;
+      <div class="demo-back"><button type="button" class="btn ghost sm" data-try="back">Back</button><button class="btn sm" data-act="demoreal">Now do it for a real game</button></div>`;
   }
   async function check(code) {
     const id = picked, piece = data.pieces.find(p => p.id === id), token = runId;

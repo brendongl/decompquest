@@ -236,7 +236,7 @@ function wMatches() {
   if (!W.selected) W.selected = new Set();
   const unused = L.problems || [], had = W.forceWizard && gs.every(g => g.teams.some(p => p.selected && p.gameOk));
   return `${stepsBar()}
-  ${DQ.scene('ready')}<h1>${had ? 'You already added ' + (gs.length === 1 ? 'this game' : 'these games') : `You can help ${gs.length === 1 ? 'this game' : `these ${gs.length} games`}`}</h1><p class="sub">${had ? 'No other game was found there that works today.' : 'Found on this computer, and it is the right version.'}${gs.length > 1 ? ' Untick any you want to leave out.' : ''}</p>
+  ${DQ.scene('ready')}<h1>${had ? 'You already added ' + (gs.length === 1 ? 'this game' : 'these games') : `You can help ${gs.length === 1 ? 'this game' : `these ${gs.length} games`}`}</h1><p class="sub">${had ? 'No other game was found there that works today.' : `Found on this computer, and it is the right version.${S.handInDisabled && !W.forceWizard ? ' For now, finished pieces stay on this computer.' : ''}`}${gs.length > 1 ? ' Untick any you want to leave out.' : ''}</p>
   <div class="games">${gs.map(g => projRow(g.best, g)).join('')}</div>
   <p class="hint links">${unused.length ? `<button class="linkbtn" data-act="unused" aria-expanded="${!!W.unused}">${unused.length === 1 ? '1 other file was left out. See why' : `${unused.length} other files were left out. See why`}</button>` : ''}<button class="linkbtn" data-act="showlist">All games that work today</button></p>
   ${W.unused ? leftOut(unused) : ''}
@@ -294,7 +294,7 @@ function wLater() {
   const order = [...groups].sort((a, b) => (a[0] === FINISHED) - (b[0] === FINISHED) || b[1].length - a[1].length);
   return `${stepsBar()}
   ${askRow('Coming later', 'These do not work here yet.')}
-  ${order.map(([why, ps]) => `<details class="card latergroup"><summary>${esc(why === FINISHED ? 'Finished: nothing left to do' : why.replace(/ games DecompQuest cannot build yet$/, ' games'))} <small>${plural(ps.length, 'game')}</small></summary><ul class="works">${ps.sort((a, b) => a.game.localeCompare(b.game)).map(p => laterRow(p, why)).join('')}</ul></details>`).join('')}
+  ${order.map(([why, ps]) => (why === FINISHED ? '<h2 class="gap">Already finished</h2>' : '') + `<details class="card latergroup"><summary>${esc(why === FINISHED ? 'Nothing left to do' : why.replace(/ games DecompQuest cannot build yet$/, ' games'))} <small>${plural(ps.length, 'game')}</small></summary><ul class="works">${ps.sort((a, b) => a.game.localeCompare(b.game)).map(p => laterRow(p, why)).join('')}</ul></details>`).join('')}
   <p class="hint">Rebuilding a game yourself? <a href="https://decompquest.com/add.html" target="_blank" rel="noopener">Add your project</a></p>
   ${bar('<button class="btn ghost" data-act="back">Back</button>', '<span></span>')}`;
 }
@@ -443,6 +443,8 @@ function advanced(c, H) {
     ${c.provider === 'api' ? '' : `<div class="kv"><span>Keep for me</span><b class="mono" id="lv-reserve">${c.reservePct}% of my AI week</b></div>
     <div class="range"><div class="bar"><b id="lb-reserve" style="width:${c.reservePct / .95}%"></b></div><input type="range" id="reserve" aria-label="Share of my AI week to keep for me" min="0" max="95" step="5" value="${c.reservePct}"></div>`}
     ${howHard(c)}
+    ${W.advMore ? '' : '<button class="linkbtn" id="advmore" data-act="advmore">More options</button>'}
+    <div class="${W.advMore ? '' : 'hidden'}">
     ${slider('cpuPct', 'Processor', c.cpuPct, 10, 100, 5, H.cores ? `${c.cpuPct}% · ${cores} of ${H.cores} cores` : `${c.cpuPct}%`)}
     ${slider('ramPct', 'Memory', c.ramPct, 10, 75, 5, H.ramGB ? `${c.ramPct}% · ${ram} GB` : `${c.ramPct}%`)}
     ${slider('diskGB', 'Disk space', Math.min(c.diskGB, maxDisk), 10, maxDisk, 5, `${c.diskGB} GB`)}
@@ -452,7 +454,7 @@ function advanced(c, H) {
     <div class="pills">${TIMERS.map(([h, n]) => `<button class="pill big-pill ${c.shiftHours === h ? 'ok' : ''}" data-act="timer" data-h="${h}" aria-pressed="${c.shiftHours === h}">${n}</button>`).join('')}<button class="pill big-pill ${custom ? 'ok' : ''}" data-act="timercustom">${custom ? c.shiftHours + ' hours' : 'Custom…'}</button></div>
     <button class="tick" data-act="autostart" role="checkbox" aria-checked="${!!c.autoStart}"><span class="chk ${c.autoStart ? 'on' : ''}">${c.autoStart ? '✓' : ''}</span>Open DecompQuest when my computer starts (it stays paused)</button>
     <button class="tick" data-act="stats" role="checkbox" aria-checked="${!!c.statsOptIn}"><span class="chk ${c.statsOptIn ? 'on' : ''}">${c.statsOptIn ? '✓' : ''}</span>Share anonymous progress counts. No game files, chats or personal details.</button>
-    </div>`;
+    </div></div>`;
 }
 
 function slider(id, label, val, min, max, stepv, text) {
@@ -483,8 +485,8 @@ function importRows() {
 function wDone() {
   const imp = (W.library || {}).import || {}, failed = (imp.items || []).some(i => i.status === 'failed');
   const again = failed && !imp.running ? '<button class="btn ghost" data-act="addgame">Choose another game</button>' : '';
-  if (W.forceWizard) return `<h1>${imp.running ? 'Adding your games' : failed ? 'Some games were not added' : 'Your games are ready'}</h1>
-    <p class="sub">${imp.running ? 'DecompQuest copies what it needs and checks it again. You can leave this page; it carries on.' : S.shift.active ? 'Your AI picks them up by itself.' : 'Press Start on the main screen when you are ready.'}</p>${importRows()}
+  if (W.forceWizard) return `<h1>${imp.running ? 'Adding your games' : failed ? 'Some games were not added' : (imp.items || []).length === 1 ? esc((S.projects.find(p => p.id === imp.items[0].id) || { game: 'Your game' }).game) + ' is ready' : 'Your games are ready'}</h1>
+    <p class="sub">${imp.running ? 'DecompQuest copies what it needs and checks it again. You can leave this page; it carries on.' : S.shift.active ? 'Your AI gets to it by itself.' : 'Press Start on the main screen when you are ready.'}</p>${importRows()}
     ${bar(again || '<span></span>', '<button class="btn" data-act="endwiz">Done</button>')}`;
   const full = S.remote.fullLink || S.remote.link;
   return `${DQ.scene('win')}<div class="done"><div><h1>You're all set!</h1>
@@ -576,6 +578,7 @@ const wizardActions = {
     await refresh(); return go('done');
   },
   savegames: async () => { await api('api/projects/select', { ids: chosenIds() }); await refresh(); return go('files'); },
+  advmore: () => { W.advMore = true; render(); },
   advanced: () => { W.adv = !W.adv; render(); },
   consent: () => { W.consent = !W.consent; render(); },
   consentstart: async () => { await agree(); modal = null; await api('api/shift', { action: 'start' }); await refresh(); },
@@ -650,7 +653,7 @@ function liveInfo() {
     dot = ''; label = 'Working'; title = several > 1 ? `Working on ${several} pieces` : cur ? cur.title : (proj ? 'Working on ' + proj.game : 'Working');
     sub = L.mode === 'verifying' ? 'Double-checking the work with a clean rebuild of the game.' : cur && cur.match > 0 ? `${mtext(cur.match)}% right so far.` : 'Your AI is writing this piece and comparing it with your copy of the game.';
   } else if (L.mode === 'setup') { dot = ''; label = 'Working'; title = L.reason; sub = 'Getting this game ready. The first time can take a while.'; }
-  else if (L.mode === 'off') { dot = ''; label = 'On'; title = S.pieces.length ? 'Carrying on' : 'Getting started'; const min = sh.start ? Math.floor((Date.now() - new Date(sh.start)) / 60000) : 0; sub = `${S.pieces.length ? 'Your AI picks up where it stopped.' : 'Your AI is picking a piece to work on.'} This can take a few minutes${min > 0 ? `; busy for ${min} min` : ''}.`; } // the last reason belongs to the pause before
+  else if (L.mode === 'off') { dot = ''; label = 'On'; title = S.pieces.length ? 'Carrying on' : 'Getting started'; const min = sh.start ? Math.floor((Date.now() - new Date(sh.start)) / 60000) : 0; sub = `${S.pieces.length ? 'Your AI picks up where it stopped.' : 'Your AI is picking a piece to work on.'} ${min < 1 ? 'This can take a few minutes.' : min < 15 ? `${min} min so far; that is normal.` : `${min} min so far, which is long. Try Pause and Start, or report a problem.`}`; } // the last reason belongs to the pause before
   else { dot = 'wait'; label = 'On, but waiting'; title = L.reason || 'Waiting for the next piece'; sub = 'You do not need to do anything. It carries on by itself.'; }
   if (sh.active && L.buildStage && S.projects.some(p => p.selected && p.enabled)) {
     const elapsed = Math.max(0, Math.floor((Date.now() - new Date(L.buildStarted)) / 1000));
@@ -751,7 +754,7 @@ function phone(I, myTop, top, pieces, shiftBtn) {
       const now = num(p.nowPct ?? p.progressPct), g = cm.byGame && Number.isFinite(+cm.byGame[p.id]) ? pct(+cm.byGame[p.id], 1) : now.toFixed(1) + '%';
       return `<div class="card"><div style="display:flex;gap:12px;align-items:center"><div class="cover" style="background:${col(p.color)};width:44px;height:44px;font-size:20px">${esc(p.emoji)}</div><div style="flex:1;min-width:0"><b style="font-size:15px;display:block">${esc(p.game)}</b><div class="bar" style="margin-top:8px"><u style="width:${Math.min(100, now)}%"></u></div></div><b class="mono" style="font-size:13px">${g}</b></div></div>`;
     }).join('')}`;
-  const tabs = [['shift', '⌂', 'Home'], ['games', '🎮', 'Games'], ['work', '☰', 'Work'], ['community', '🌍', 'Progress']];
+  const tabs = [['shift', '⌂', 'Home'], ['games', '🎮', 'Games'], ['work', '☰', 'Work'], ...(DQ.together && DQ.together() ? [['community', '🌍', 'Everyone']] : [])];
   return `<div class="m">${head}<div class="body">${body}</div><nav class="tabbar">${tabs.map(([k, i, n]) => `<button class="${tab === k ? 'on' : ''}" data-act="tab" data-t="${k}">${i}<br>${n}</button>`).join('')}</nav></div>`;
 }
 
@@ -785,7 +788,7 @@ function settingsModal() {
     </div>
     <div class="card setcard"><b>Tell me when a piece is finished</b><small id="pwaStatus">${ps.enabled ? 'Notifications are on.' : ps.notifications === 'Blocked by browser' ? 'Your browser blocks notifications for this page. You can allow them in the browser settings.' : 'Notifications are off.'}</small>${W.pwaNote ? `<p class="pwanote" role="status">${esc(W.pwaNote)}</p>` : ''}
       <div class="pills">${ps.notifications === 'Blocked by browser' ? '' : `<button class="btn ghost sm" data-act="${ps.enabled ? 'disablenotify' : 'enablenotify'}">${ps.enabled ? 'Turn off' : 'Turn on'}</button>`}<button class="btn ghost sm" data-act="installpwa">${ps.canInstall ? 'Install as an app' : 'How to add it as an app'}</button></div></div>
-    <div class="card setcard"><b>Updates</b><p role="status">${esc(/not configured in this build/.test(update.message) ? `You have version ${S.version}. New versions are on decompquest.com.` : update.message)}${update.available ? ' · ' + esc(update.version) : ''}</p>${update.recovery ? `<p role="alert">${esc(update.recovery)}</p>` : ''}<div class="row"><button class="btn ghost sm" data-act="checkupdate" ${update.checking || update.installing ? 'disabled' : ''}>${update.checking ? 'Checking…' : 'Check for updates'}</button>${update.available && !update.docker && !S.isRemote ? `<button class="btn sm" data-act="installupdate" ${S.shift.active || update.installing ? 'disabled' : ''}>${update.installing ? 'Installing…' : 'Install and restart'}</button>` : ''}</div><small>${update.docker ? 'You run DecompQuest in Docker, so update it there.' : 'Pause first. Your settings and work are kept.'}</small></div>
+    <div class="card setcard"><b>Updates</b><p role="status">${esc(/not configured in this build/.test(update.message) ? `Version ${S.version.replace(/-preview.*/, ' (preview)')}. New versions are on decompquest.com.` : update.message)}${update.available ? ' · ' + esc(update.version) : ''}</p>${update.recovery ? `<p role="alert">${esc(update.recovery)}</p>` : ''}<div class="row"><button class="btn ghost sm" data-act="checkupdate" ${update.checking || update.installing ? 'disabled' : ''}>${update.checking ? 'Checking…' : 'Check for updates'}</button>${update.available && !update.docker && !S.isRemote ? `<button class="btn sm" data-act="installupdate" ${S.shift.active || update.installing ? 'disabled' : ''}>${update.installing ? 'Installing…' : 'Install and restart'}</button>` : ''}</div>${update.docker ? '<small>You run DecompQuest in Docker, so update it there.</small>' : update.available ? '<small>Pause first. Your settings and work are kept.</small>' : ''}</div>
     ${DQ.slot('settings')}
     <p style="margin-top:16px"><button class="linkbtn" id="moresettings" data-act="moresettings" aria-expanded="${!!W.moreSettings}">${W.moreSettings ? 'Hide the detailed settings' : 'Detailed settings'}</button></p>
     <div class="${W.moreSettings ? '' : 'hidden'}">

@@ -139,7 +139,9 @@ def check_first_run(browser, app_bin, width, height):
             assert "25% of your Claude plan each week" in page.locator("#app").inner_text()
             assert page.locator("#cpuPct").count() == 0, "today's controls stay behind Advanced"
             page.locator('[data-act="advanced"]').click()
-            assert page.locator("#cpuPct, #ramPct, #diskGB, #reserve, #workDir").count() == 5
+            assert page.locator("#reserve").is_visible() and not page.locator("#cpuPct").is_visible(), "what stays yours comes first"
+            page.locator("#advmore").click()
+            assert page.locator("#cpuPct, #ramPct, #diskGB, #reserve, #workDir").count() == 5 and page.locator("#cpuPct").is_visible()
             page.locator('[data-act="advanced"]').click()
             start = page.locator('[data-act="startfirst"]')
             assert start.is_disabled(), "Start needs the tick"

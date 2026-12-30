@@ -366,8 +366,10 @@ func newMux() http.Handler {
 				if !ok || !projectAvailable(p) {
 					continue
 				}
-				pc := old[id]
-				pc.ID, pc.Enabled = id, true
+				pc, had := old[id]
+				if !had { // a game that is already here keeps its own switch: adding another must not restart a paused one
+					pc = ProjectChoice{ID: id, Enabled: true}
+				}
 				c.Projects = append(c.Projects, pc)
 			}
 		})

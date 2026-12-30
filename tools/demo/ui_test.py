@@ -44,10 +44,11 @@ def play(page, base):
     assert "1 number different" in page.inner_text(".demo-verdict") and page.locator(".sq.own").count() == 1
     page.click('[data-try="undo"]')
     page.wait_for_selector(".demo-verdict.ok")
-    page.click('.demo-back [data-act="demodone"]')
+    page.click('.demo-back [data-act="demoreal"]')
     page.wait_for_selector("#dq-demo", state="detached")
     page.wait_for_selector(".wiz h1")
-    assert page.evaluate("step") == "first" and page.evaluate("JSON.stringify(S.config)") == config, "Settings changed"
+    page.wait_for_function("step === 'find'")  # "a real game" goes straight to looking for games
+    assert page.evaluate("JSON.stringify(S.config)") == config, "Settings changed"
     outside = [u for u in seen if not u.startswith((base, "data:"))]
     assert not outside, f"The demo contacted {outside}"
     assert not errors, errors

@@ -50,3 +50,4 @@
 /* no map yet: the fight gets the whole screen */
 #fightview.nomap .fv{grid-template-rows:minmax(0,1fr) auto}
 #fightview.nomap .squares,#fightview.nomap .squareinfo{display:none}
+.fightcards:empty{display:none}
