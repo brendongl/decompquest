@@ -290,6 +290,9 @@ def main():
                         page.evaluate("go('find')")
                         page.wait_for_function("W.folders")
                         page.locator('[data-act="typepath"]').click()
+                        page.locator('#library-path').fill('zelda')
+                        page.locator('[data-act="addpath"]').click()
+                        assert 'Type the whole path' in page.locator('#app').inner_text() and not page.evaluate("W.folders.some(f => f.path === 'zelda')")
                         page.locator('#library-path').fill(str(library))
                         page.wait_for_timeout(3300)
                         assert page.locator('#library-path').input_value() == str(library), 'typed path must survive refreshes'
@@ -487,6 +490,15 @@ def main():
                             assert page.evaluate("!!document.activeElement.closest('.modal')"), "Tab must stay in Settings"
                         page.keyboard.press('Escape')
                         assert page.locator('.modal').count() == 0, "Escape closes Settings"
+                        # The AI can be changed after setup, and Back leaves everything as it was.
+                        page.locator('[data-act="settings"]:visible').click()
+                        page.locator('[data-act="changeai"]').click()
+                        page.wait_for_selector('.wiz-ai')
+                        page.locator('[data-act="pickprov"][data-p="codex"]').click()
+                        page.wait_for_function("S.config.provider === 'codex'")
+                        page.locator('[data-act="back"]').click()
+                        page.wait_for_selector('.dash', state='attached')
+                        assert not page.evaluate("W.forceWizard || W.aiOnly")
                         # Every service has its own model names, so changing the service changes the model.
                         page.evaluate("async () => { await setCfg({provider:'api', apiVendor:'openrouter', apiModel:'anthropic/claude-sonnet-5.6'}); W.forceWizard = true; go('ai'); }")
                         page.locator('#apiVendor').select_option('anthropic')

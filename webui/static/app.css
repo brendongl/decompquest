@@ -326,5 +326,10 @@ canvas.pix{display:block;width:100%;height:170px;border-radius:16px;margin-botto
 .two .good{color:var(--acc2)}.quiet{justify-content:center;font-size:15px;margin-top:22px}.quiet>span:first-child{flex:none;max-width:85%}
 .consent{margin:0}.consent .before{color:var(--mute);font-size:15px;margin-bottom:14px}.consent .askrow{align-items:center}.consent .bubble{border-color:var(--acc)}.consent .bubble::before{border-color:var(--acc)}.consent .bubble h1{font-size:27px;line-height:1.2}.consent .bubble p{color:var(--ink);font-size:17px}.consent .tick{font-size:19px;padding:20px 20px;border-radius:16px}.consent>small{display:block;text-align:center}
 .wiz-first .legal{position:absolute;left:0;right:0;bottom:22px;margin:0}
-@media (max-width:760px){.provs{grid-template-columns:1fr}.provs .prov:not(.slim){flex-direction:row;justify-content:flex-start;text-align:left;min-height:88px;padding:14px 16px;gap:16px}.provs .prov:not(.slim) .names{justify-items:start;flex:1}.provs .prov:not(.slim) .dotmark{position:static}.provs .prov:not(.slim) .art{width:56px;height:46px}.prov .pill{max-width:96px;white-space:normal;text-align:center}
+@media (max-width:760px){.provs{grid-template-columns:1fr}.provs .prov:not(.slim){flex-direction:row;justify-content:flex-start;text-align:left;min-height:88px;padding:14px 16px;gap:16px}.provs .prov:not(.slim) .names{justify-items:start;flex:1}.provs .prov:not(.slim) .dotmark{position:static}.provs .prov:not(.slim) .art{width:56px;height:46px}
   .consent .bubble h1{font-size:21px}.consent .bubble p{font-size:15px}.consent .tick{font-size:16px;padding:17px 14px}.wiz-first .legal{position:static;margin-top:26px}.quiet{align-items:flex-start;padding:0 4px;justify-content:space-between}}
+.airow{display:flex;justify-content:space-between;align-items:center;margin:14px 0 18px}
+.consent .tick>span:last-child{display:grid;gap:4px;text-align:left}.consent .tick small{font-size:15px;font-weight:400}.consent .tick.other{border-color:var(--line);margin-top:0}.consent .tick .ico{width:24px}.consent .tick .ico .art{width:26px;height:22px}
+.stats4{grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}
+@media (max-width:760px){.provs .prov:not(.slim){flex-wrap:nowrap}.consent .tick small{font-size:14px}}
+.prov .names .pill{margin-top:7px;justify-self:inherit;width:max-content}

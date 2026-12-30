@@ -41,7 +41,7 @@ function paint(cv, now) {
   drawHero(c, kind === 'run' ? mid : mid - 22, ground, pose, HEROES[0], t, kind === 'win' ? front(HEROES[0]).bind(c) : undefined);
 }
 // Seen from the front, so the fighter looks at the player.
-const front = look => function (x, y) { const px = (col, a, b, w, h) => { this.fillStyle = col; this.fillRect(Math.round(x + a), Math.round(y + b), w, h); }; px(DARK, -6, -6, 13, 12); px(look.skin, -5, -4, 11, 9); px(look.hair, -5, -6, 11, 4); px(look.band, -5, -2, 11, 2); px(DARK, -3, 1, 2, 2); px(DARK, 2, 1, 2, 2); px(DARK, -2, 4, 5, 1); px(look.band, -9, -2, 4, 2); };
+const front = look => function (x, y) { const px = (col, a, b, w, h) => { this.fillStyle = col; this.fillRect(Math.round(x + a), Math.round(y + b), w, h); }; px(DARK, -6, -6, 13, 12); px(look.skin, -5, -4, 11, 9); px(look.hair, -5, -6, 11, 4); px(look.band, -5, -2, 11, 2); px(DARK, -3, 0, 2, 2); px(DARK, 2, 0, 2, 2); px('#b3475f', -1, 3, 3, 1); px(look.band, -9, -2, 4, 2); };
 
 /* The welcome picture: a little game world that comes back block by block. Drawn here, not taken from a game. */
 const WORLD = (x, y, cols) => { // y counts up from the ground; returns a colour or nothing
