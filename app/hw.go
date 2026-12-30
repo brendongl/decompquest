@@ -68,7 +68,7 @@ func driveSpaces(paths []string, wait time.Duration) map[string]driveSpace {
 		ok bool
 	}
 	answers := make(chan answer, len(paths))
-	asked := 0
+	asked, ask := 0, askSpace
 	for _, p := range paths {
 		askingMu.Lock()
 		since, waiting := askingDrive[p]
@@ -82,7 +82,7 @@ func driveSpaces(paths []string, wait time.Duration) map[string]driveSpace {
 		}
 		asked++
 		go func(p string) {
-			free, total, ok := askSpace(p)
+			free, total, ok := ask(p)
 			askingMu.Lock()
 			delete(askingDrive, p)
 			askingMu.Unlock()
