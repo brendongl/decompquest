@@ -491,7 +491,7 @@ def main():
                             S.projects = old[2].map(p => ({...p, enabled:false})); const title = liveInfo().title;
                             [S.live, S.shift, S.projects] = old; return title;
                         }""")
-                        assert stopped == 'No game is switched on', stopped
+                        assert stopped in ('Your game is paused', 'Your games are paused', 'No game yet'), stopped
                         words = page.evaluate("""() => {
                             typed.s_paceWeek = '1'; const spread = paceWords(); typed.s_paceWeek = '0'; const soon = paceWords();
                             delete typed.s_paceWeek; return [spread, soon];
@@ -521,6 +521,9 @@ def main():
                         page.keyboard.press('Escape')
                         assert page.locator('.modal').count() == 0, "Escape closes Settings"
                         # The AI can be changed after setup, and Back leaves everything as it was.
+                        page.evaluate("async () => { await setCfg({provider:'claude'}); }")
+                        signed_out = {'claude': {'installed': True, 'loggedIn': True}, 'codex': {'installed': True, 'loggedIn': False}, 'install': {}, 'login': {}}
+                        page.route('**/api/provider', lambda route: route.fulfill(json=signed_out))  # whatever this computer is signed in to
                         page.locator('[data-act="settings"]:visible').click()
                         page.locator('[data-act="changeai"]').click()
                         page.wait_for_selector('.wiz-ai')
@@ -529,8 +532,17 @@ def main():
                         page.wait_for_function("S.config.provider === 'codex'")
                         page.locator('[data-act="back"]').click()
                         page.wait_for_selector('.dash', state='attached')
-                        assert not page.evaluate("W.forceWizard || W.aiOnly")
+                        page.wait_for_function("!W.forceWizard && !W.aiOnly && S.config.provider === 'claude'")  # not signed in to ChatGPT: keep the AI that worked
+                        # Looking at the key form and leaving without a key changes nothing either.
+                        page.evaluate("wizardActions.changeai()")
+                        page.locator('.prov[data-p="api"]').click()
+                        page.wait_for_selector('#apiKey')
+                        assert page.evaluate("S.config.provider") == 'claude' and page.locator('[data-act="next"]').is_disabled()
+                        page.locator('[data-act="endwiz"]').click()
+                        page.wait_for_selector('.dash', state='attached')
+                        assert page.evaluate("S.config.provider") == 'claude'
                         page.unroute('**/api/provider/*')
+                        page.unroute('**/api/provider')
                         # Every service has its own model names, so changing the service changes the model.
                         page.evaluate("async () => { await setCfg({provider:'api', apiVendor:'openrouter', apiModel:'anthropic/claude-sonnet-5.6'}); W.forceWizard = true; go('ai'); }")
                         page.locator('#apiVendor').select_option('anthropic')
