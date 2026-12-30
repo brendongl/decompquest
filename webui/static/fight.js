@@ -206,6 +206,7 @@ function addFight(piece, hits) {
   const used = scene.list.map(f => f.look), look = [0, 1, 2, 3].find(k => !used.includes(k)) ?? scene.list.length % 4;
   const f = { id: piece.id, piece, boss, look, beast: breed(piece, boss), pct: 0, shown: 0, hits: 0, come: 1, moves: [], pose: POSE.idle, from: POSE.idle, squash: 0, flash: 0, white: 0, mode: 'fight', born: scene.t, seed: hash(piece.id) % 1000 };
   if (hits) { f.hits = hits.n; f.pct = f.shown = Math.floor(hits.best); }
+  else if (piece.match > 0) f.pct = f.shown = Math.floor(piece.match); // the words say how much is right, so the squares must too
   scene.list.push(f);
   return f;
 }

@@ -124,6 +124,11 @@ def check_first_run(browser, app_bin, width, height):
             page.locator('[data-act="useteam"]').first.click()
             second = page.evaluate("[...W.selected]")
             assert len(second) == 1 and second[0] != first, "choosing another team swaps it, never adds it"
+            page.locator('[data-act="showlist"]').click()  # looking at the full list keeps the tick
+            page.wait_for_selector(".wiz-list")
+            page.locator('[data-act="back"]').click()
+            page.wait_for_selector('[data-act="usematches"]')
+            assert page.evaluate("[...W.selected]") == second and page.locator('[data-act="usematches"]').is_enabled()
             nav = page.locator('[data-act="usematches"]').bounding_box()
             assert nav and nav["y"] + nav["height"] <= height and nav["x"] + nav["width"] <= width
             fits()

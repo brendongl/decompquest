@@ -298,7 +298,7 @@ function wLater() {
   const order = [...groups].sort((a, b) => (a[0] === FINISHED) - (b[0] === FINISHED) || b[1].length - a[1].length);
   return `${stepsBar()}
   ${askRow('Coming later', 'These do not work here yet.')}
-  ${order.map(([why, ps]) => (why === FINISHED ? '<h2 class="gap">Already finished</h2>' : '') + `<details class="card latergroup"><summary>${esc(why === FINISHED ? 'Nothing left to do' : why.replace(/ games DecompQuest cannot build yet$/, ' games'))} <small>${plural(ps.length, 'game')}</small></summary><ul class="works">${ps.sort((a, b) => a.game.localeCompare(b.game)).map(p => laterRow(p, why)).join('')}</ul></details>`).join('')}
+  ${order.map(([why, ps]) => (why === FINISHED ? '<h2 class="gap">Already finished</h2>' : '') + `<details class="card latergroup"><summary>${esc(why === FINISHED ? 'Nothing left to do' : why.replace(/^(.*) games DecompQuest cannot build yet$/, (_, c) => `${S.projects.some(p => isAvailable(p) && consoleOf(p) === c) ? 'Other ' : ''}${c} games`))} <small>${plural(ps.length, 'game')}</small></summary><ul class="works">${ps.sort((a, b) => a.game.localeCompare(b.game)).map(p => laterRow(p, why)).join('')}</ul></details>`).join('')}
   <p class="hint">Rebuilding a game yourself? <a href="https://decompquest.com/add.html" target="_blank" rel="noopener">Add your project ↗</a></p>
   ${bar('<button class="btn ghost" data-act="back">Back</button>', '<span></span>')}`;
 }
@@ -570,7 +570,7 @@ const wizardActions = {
   librarypick: async () => { const r = await api('api/folder/pick', {}); if (r.path) addFolder(r.path); else W.typePath = true; render(); },
   libraryscan: async () => { W.library = await api('api/library/start', { paths: W.folders.filter(f => f.on).map(f => f.path) }); render(); await watchScan(); },
   librarycancel: async () => { W.library = await api('api/library/cancel', {}); render(); },
-  showlist: () => { W.selected = null; W.team = {}; return go('list'); },
+  showlist: () => { if (step !== 'matches') { W.selected = null; W.team = {}; } return go('list'); },
   showlater: () => go('later'),
   unused: () => { W.unused = !W.unused; render(); },
   otherteams: el => { W.open = W.open === el.dataset.k ? null : el.dataset.k; render(); },
@@ -663,7 +663,7 @@ function liveInfo() {
   const proj = S.projects.find(p => p.id === L.project);
   let title, sub, dot, label;
   if (!sh.active) { dot = 'off'; label = 'Paused'; title = 'Taking a break'; sub = 'Press Start and your AI carries on where it stopped.'; }
-  else if (none) { const n = S.projects.filter(p => p.selected).length; dot = 'off'; label = 'Paused'; title = n === 1 ? 'Your game is paused' : n ? 'Your games are paused' : 'No game yet'; sub = n ? 'Your AI is not being used. Start a game to carry on.' : 'Add a game and your AI starts on it.'; }
+  else if (none) { const n = S.projects.filter(p => p.selected).length; dot = 'off'; label = 'Paused'; title = n === 1 ? 'Your game is paused' : n ? 'Your games are paused' : 'No game yet'; sub = n ? 'Your AI is not being used. Press Start to carry on.' : 'Add a game and your AI starts on it.'; }
   else if (L.mode === 'working' || L.mode === 'verifying') {
     dot = ''; label = 'Working'; title = several > 1 ? `Working on ${several} pieces` : cur ? cur.title : (proj ? 'Working on ' + proj.game : 'Working');
     sub = L.mode === 'verifying' ? 'Double-checking the work with a clean rebuild of the game.' : cur && cur.match > 0 ? `${mtext(cur.match)}% right so far.` : 'Your AI is writing this piece and comparing it with your copy of the game.';
@@ -677,7 +677,7 @@ function liveInfo() {
   }
   const busy = S.projects.filter(p => p.selected && p.working);
   if (sh.active && busy.length > 1) { dot = ''; label = 'Working'; title = `Working on ${busy.length} games`; sub = busy.map(p => p.game + (p.mode === 'setup' ? ' (getting ready)' : '')).join(', ') + '.'; }
-  const since = sh.start ? formatClock(sh.start) : '';
+  const since = sh.start && !none ? formatClock(sh.start) : '';
   return { title, sub, dot, label, since, cur };
 }
 
@@ -729,7 +729,7 @@ function dashboard() {
   <div class="sec">
     <div class="card hero"><div style="display:flex;align-items:center;gap:10px"><span class="dot ${I.dot}"></span><b style="color:${I.dot === 'off' ? 'var(--mute)' : I.dot === 'wait' ? 'var(--acc)' : 'var(--acc2)'}">${I.label}</b>${S.shift.active && I.since ? `<small>· since ${I.since}</small>` : ''}</div>
       <h1 style="font-size:34px;margin:12px 0 4px">${esc(I.title)}</h1><p class="sub" style="margin-bottom:18px">${esc(I.sub)}</p>
-      <div class="row">${shiftBtn}${S.canConfigure && S.shift.active && /^Wait mode/.test(S.live.reason || '') ? '<button class="btn ghost" data-act="nowait">Turn off wait mode</button>' : ''}${ctl ? `<button class="btn ghost" data-act="schedule">${S.shift.timeLeft ? '⏱ ' + esc(left) : c.shiftHours ? `Stops after ${plural(c.shiftHours, 'hour')}` : 'Stop after…'}</button>` : ''}</div></div>
+      <div class="row">${shiftBtn}${S.canConfigure && S.shift.active && /^Wait mode/.test(S.live.reason || '') ? '<button class="btn ghost" data-act="nowait">Turn off wait mode</button>' : ''}${ctl ? `<button class="btn ghost" data-act="schedule">${S.shift.timeLeft && !idle ? '⏱ ' + esc(left) : c.shiftHours ? `Stops after ${plural(c.shiftHours, 'hour')}` : 'Stop after…'}</button>` : ''}</div></div>
     ${aiBox('<h2>Your AI this week</h2>')}
   </div>
   ${DQ.slot('dashboardTop')}
@@ -755,7 +755,7 @@ function phone(I, myTop, top, pieces, shiftBtn) {
   if (tab === 'shift') body = `<div class="card" style="padding:18px;background:linear-gradient(135deg,#232650,#171a30)"><small>Right now</small><div style="font-size:20px;font-weight:700;margin:4px 0 ${cur ? 12 : 8}px;line-height:1.25">${esc(I.title)}</div>
       ${cur ? `<div class="bar" style="height:10px"><b style="width:${Math.max(2, cur.match)}%"></b></div><div style="display:flex;justify-content:space-between;font-size:12px;color:var(--mute);margin:6px 0 14px"><span>${mtext(cur.match)}% right so far</span></div>`
       : `<p style="color:var(--mute);font-size:13px;margin-bottom:14px">${esc(I.sub)}</p>`}
-      ${shiftBtn.replace('class="btn"', 'class="btn" style="width:100%;justify-content:center"')}${S.canControl ? `<button class="btn ghost sm stopafter" data-act="schedule">${S.shift.timeLeft ? '⏱ ' + esc(S.shift.timeLeft) + ' left' : c.shiftHours ? `Stops after ${plural(c.shiftHours, 'hour')}` : 'Stop after…'}</button>` : ''}</div>
+      ${shiftBtn.replace('class="btn"', 'class="btn" style="width:100%;justify-content:center"')}${S.canControl ? `<button class="btn ghost sm stopafter" data-act="schedule">${S.shift.timeLeft && I.label !== 'Paused' ? '⏱ ' + esc(S.shift.timeLeft) + ' left' : c.shiftHours ? `Stops after ${plural(c.shiftHours, 'hour')}` : 'Stop after…'}</button>` : ''}</div>
     ${DQ.slot('phoneShift')}
     ${st.finished || st.accepted ? `<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><div class="card"><small>Finished</small><div class="mono" style="font-size:26px;font-weight:700">${st.finished}</div></div>
       <div class="card"><small>Accepted by teams</small><div class="mono" style="font-size:26px;font-weight:700;color:var(--acc2)">${st.accepted}</div></div></div>` : ''}
@@ -790,7 +790,7 @@ function settingsModal() {
   const update = W.update || {message: 'Checking for a new version…'};
   const noUpdater = /not configured in this build/.test(update.message);
   const quota = W.quota?.provider === c.provider ? W.quota : null;
-  const remoteModes = c.relayUrl ? REMOTE_MODES : REMOTE_MODES.filter(([v]) => v !== 'relay');
+  const remoteModes = c.relayUrl ? REMOTE_MODES : [['tunnel', 'On'], ['off', 'Off']];
   const ps = window.SpareCyclesPWA?.status() || { notifications: 'Unavailable', enabled: false, canInstall: false };
   return `<div class="modal-bg" data-act="closemodal"><div class="card modal" role="dialog" aria-label="Settings" style="padding:26px">
     <h1 style="font-size:24px">Settings</h1>
@@ -800,7 +800,7 @@ function settingsModal() {
       : `<div><label class="lbl">Keep for myself (% of my AI week)</label><input id="s_reservePct" class="field mono" type="number" min="0" max="95" value="${c.reservePct}"></div>
         <div style="grid-column:1/-1"><label class="lbl" for="s_paceWeek">When it uses the rest</label><select id="s_paceWeek" class="field"><option value="0" ${c.paceWeek ? '' : 'selected'}>As soon as it can</option><option value="1" ${c.paceWeek ? 'selected' : ''}>Spread it over the week</option></select><small style="display:block;margin-top:6px;line-height:1.45">${esc(paceWords())}</small></div>`}
       <div><label class="lbl" for="s_remoteMode">Use it from my phone</label><div class="selwrap"><div class="field">${esc(remoteModes.find(([v]) => v === rm)?.[1] || remoteModes[0][1])} ▾</div><select id="s_remoteMode">
-        ${remoteModes.map(([v, n]) => `<option value="${v}" ${rm === v ? 'selected' : ''}>${n}</option>`).join('')}</select></div></div>
+        ${remoteModes.map(([v, n]) => `<option value="${v}" ${rm === v ? 'selected' : ''}>${n}</option>`).join('')}</select></div>${rm === 'tunnel' ? '<small style="display:block;margin-top:6px">Makes a private link through Cloudflare. It is free and needs no account. Only people with the link can get in.</small>' : ''}</div>
     </div>
     <div class="card setcard"><b>Tell me when a piece is finished</b><small id="pwaStatus">${ps.enabled ? 'Notifications are on.' : ps.notifications === 'Blocked by browser' ? 'Your browser blocks notifications for this page. To allow them, click the icon left of the page address, then turn on Notifications.' : 'Notifications are off.'}</small>${W.pwaNote ? `<p class="pwanote" role="status">${esc(W.pwaNote)}</p>` : ''}
       <div class="pills">${ps.notifications === 'Blocked by browser' ? '' : `<button class="btn ghost sm" data-act="${ps.enabled ? 'disablenotify' : 'enablenotify'}">${ps.enabled ? 'Turn off' : 'Turn on'}</button>`}</div></div>
@@ -952,7 +952,7 @@ document.addEventListener('click', async e => {
       case 'retrypiece': await api('api/piece/retry',{id:el.dataset.id}); await refresh(); break;
       case 'gametoggle': await api('api/project/toggle', { id: el.dataset.id, enabled: el.dataset.on === '1' }); await refresh(); if (el.dataset.all && !S.shift.active) $('[data-act="start"]').click(); break;
       case 'tab': tab = el.dataset.t; render(); window.scrollTo(0, 0); break;
-      case 'settings': for (const k in typed) if (k.startsWith('s_')) delete typed[k]; modal = settingsModal; W.pwaNote = W.appNote = ''; render(); break;
+      case 'settings': for (const k in typed) if (k.startsWith('s_')) delete typed[k]; modal = settingsModal; W.moreSettings = false; W.pwaNote = W.appNote = ''; render(); break;
       case 'checkupdate': if (/not configured in this build/.test((W.update || {}).message)) { window.open('https://decompquest.com', '_blank', 'noopener'); break; } await api('api/update/check', {}); await refresh(); break;
       case 'refreshquota': W.quotaBusy = true; render(); try { W.quota = await api('api/usage/refresh', {}); await refresh(); } finally { W.quotaBusy = false; render(); } break;
       case 'installupdate': if (confirm('Pause is required. Install the signed update and restart DecompQuest now? Your saved settings and work will stay.')) { const r = await api('api/update/install', {}); W.update = {installing:true,message:r.message}; render(); } break;
