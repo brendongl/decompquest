@@ -133,6 +133,8 @@ def check_first_run(browser, app_bin, width, height):
             assert "free helper app: Claude Code or Codex" in text and "Continue" in text and "Could risk your account" in text and "We never see your password" in text
             assert "API key" in text
             fits()
+            page.locator(".prov .pill", has_text="Could risk your account").click()
+            assert page.evaluate("step") == "ai" and not page.evaluate("W.aiBusy || (W.provider.claude || {}).loggedIn"), "reading the warning must not connect Claude"
             click('[data-act="install"][data-p="claude"]')
             page.wait_for_selector("#consent")
             page.wait_for_function("W.advice && W.advised")
@@ -515,7 +517,7 @@ def main():
                         page.locator('[data-act="changeai"]').click()
                         page.wait_for_selector('.wiz-ai')
                         page.route('**/api/provider/*', lambda route: route.fulfill(json={'ok': True}))  # never install or sign in here
-                        page.locator('.prov[data-p="codex"]').click()
+                        page.locator('.prov [data-p="codex"]').click()
                         page.wait_for_function("S.config.provider === 'codex'")
                         page.locator('[data-act="back"]').click()
                         page.wait_for_selector('.dash', state='attached')

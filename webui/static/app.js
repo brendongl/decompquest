@@ -331,7 +331,8 @@ function provCard(id, name, plan, icon) {
   const state = st.loggedIn ? `<span class="pill ok">✓ Connected${st.account && st.account.length < 40 ? ' as ' + esc(st.account) : ''}</span>`
     : mine && busy ? `<span class="pill warn" role="status">${installing ? esc(ins.step) + '…' : signing ? 'Finish in your browser…' : 'One moment…'}</span>`
       : id === 'claude' ? '<span class="pill warn">Could risk your account</span>' : '';
-  return `<button class="card click prov ${mine && (busy || st.loggedIn) ? 'sel' : ''}" data-act="${st.loggedIn ? 'useprov' : st.installed ? 'login' : 'install'}" data-p="${id}" ${W.aiBusy || installing ? 'disabled' : ''}><span class="ico">${icon}</span><span class="names"><b>${name}</b><small>${plan}</small>${state}</span><span class="go btn">Continue<i> with ${name}</i></span></button>${ins.error ? `<div class="err">${esc(ins.error)}</div>` : ''}`;
+  // Only the button connects: a tap on the warning, to read it, must not.
+  return `<div class="card prov ${mine && (busy || W.aiOnly && st.loggedIn) ? 'sel' : ''}"><span class="ico">${icon}</span><span class="names"><b>${name}</b><small>${plan}</small>${state}</span><button class="go btn" data-act="${st.loggedIn ? 'useprov' : st.installed ? 'login' : 'install'}" data-p="${id}" aria-label="Continue with ${name}" ${W.aiBusy || installing ? 'disabled' : ''}>Continue<i> with ${name}</i></button></div>${ins.error ? `<div class="err">${esc(ins.error)}</div>` : ''}`;
 }
 function aiButton() {
   if (S.config.provider !== 'api') return bar('<button class="btn ghost" data-act="back">Back</button>', '<span></span>');
