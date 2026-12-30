@@ -82,6 +82,7 @@ document.addEventListener('click', () => { pressedAt = -1e9; }, true);
 document.addEventListener('pointerup', () => setTimeout(() => { if (pressedAt > 0) { pressedAt = -1e9; render(); } }), true);
 function render() {
   if (performance.now() - pressedAt < 1000) return;
+  if (!!modal !== popUp) { popUp = !!modal; popUp ? remember() : forget(); }
   const app = $('#app'), next = html();
   if (step === 'first' && next === lastPage) return; // let the first screen's animation finish
   lastPage = next;
@@ -106,7 +107,7 @@ function softRender() {
    list + files (pick by hand), later (what does not work yet). "Add another game" uses the same
    screens and stops after matches. */
 const PHASE = { find: 1, matches: 2, none: 2, list: 2, files: 2, later: 2, ai: 3, limits: 4 };
-const stepsBar = () => W.forceWizard ? '' : `<div class="steps" role="img" aria-label="Step ${PHASE[step]} of ${STEPS}">${Array.from({ length: STEPS }, (_, i) => `<i class="${i < PHASE[step] ? 'on' : ''}"></i>`).join('')}</div>`;
+const stepsBar = () => W.forceWizard ? '<p class="homelink"><button class="linkbtn" data-act="endwiz">← Main screen</button></p>' : `<div class="steps" role="img" aria-label="Step ${PHASE[step]} of ${STEPS}">${Array.from({ length: STEPS }, (_, i) => `<i class="${i < PHASE[step] ? 'on' : ''}"></i>`).join('')}</div>`;
 const foot = (next, label = 'Next →', back = true, disabled = false) =>
   bar(back ? '<button class="btn ghost" data-act="back">Back</button>' : '<span></span>', `<button class="btn" data-act="${next}" ${disabled ? 'disabled' : ''}>${label}</button>`);
 // The main button sits in the same place on every setup screen.
@@ -122,8 +123,17 @@ function wizard() {
 }
 
 // go() remembers the way so Back always returns to the screen the player came from.
-function go(name) { if (step !== name) W.trail.push(step); step = name; W.err = ''; render(); window.scrollTo(0, 0); return loadStepData(); }
-function goBack() {
+// The browser's or phone's own Back does the same as our Back: one step, never out of the app.
+let ownBack = 0, popUp = false;
+const remember = () => history.pushState({ dq: 1 }, '');
+const forget = () => { if (history.state && history.state.dq) { ownBack++; history.back(); } };
+window.addEventListener('popstate', () => {
+  if (ownBack) { ownBack--; return; }
+  if (modal) { popUp = false; modal = null; render(); } else if (W.trail.length) stepBack();
+});
+function go(name) { if (step !== name) { W.trail.push(step); remember(); } step = name; W.err = ''; render(); window.scrollTo(0, 0); return loadStepData(); }
+function goBack() { if (W.trail.length) forget(); return stepBack(); }
+function stepBack() {
   const was = W.trail.pop();
   if (!was && W.forceWizard) { W.forceWizard = W.aiOnly = false; step = 'first'; return refresh(); }
   step = was || 'first'; W.err = ''; render(); window.scrollTo(0, 0); return loadStepData();
@@ -176,6 +186,8 @@ function wFind() {
 function consoleOf(p) { return p.console || '?'; }
 const REGION = { USA: 'American', EUR: 'European', JPN: 'Japanese' };
 const versionWords = p => `${REGION[p.region] || p.region || 'Any'} version${p.revision ? `, disc revision ${p.revision}` : ''}`;
+// Ticked games that are not in the player's list yet.
+const newlyTicked = () => [...(W.selected || [])].filter(id => { const p = S.projects.find(x => x.id === id); return !(W.forceWizard && p && p.selected && p.gameOk); }).length;
 const isAvailable = p => p.available ?? !!(p.supported && !p.finished && num(p.progressPct) < 99.995);
 const teamOf = p => String(p.repo || '').split('/')[0];
 // Several teams may rebuild the same game version. Best first: one the player already helps, then
@@ -220,7 +232,7 @@ function copyETA(g) {
 
 /* ---------- matches: what the scan found ---------- */
 function wMatches() {
-  const gs = foundGroups(), L = W.library || {}, n = W.selected ? W.selected.size : 0;
+  const gs = foundGroups(), L = W.library || {}, n = newlyTicked();
   if (!W.selected) W.selected = new Set();
   const unused = L.problems || [], had = W.forceWizard && gs.every(g => g.teams.some(p => p.selected && p.gameOk));
   return `${stepsBar()}
@@ -257,7 +269,7 @@ function wList() {
   const consoles = ['All', ...new Set(all.map(g => consoleOf(g.best)))];
   const q = W.search.toLowerCase(), here = g => g.teams.some(p => matchFor(p.id) || p.gameOk);
   const shown = all.filter(g => (W.filter === 'All' || consoleOf(g.best) === W.filter) && (!q || g.best.game.toLowerCase().includes(q))).sort((a, b) => here(b) - here(a));
-  const n = W.selected.size;
+  const n = newlyTicked();
   return `${stepsBar()}
   ${askRow('Games that work today', 'Tick the ones you own. You add your copy next.')}
   <div class="filters">${consoles.map(cn => `<button class="pill ${W.filter === cn ? 'ok' : ''}" data-act="filter" data-c="${esc(cn)}" aria-pressed="${W.filter === cn}">${esc(cn)}</button>`).join('')}<input id="search" class="field" type="search" placeholder="Search games" aria-label="Search games" value="${esc(W.search)}"></div>
@@ -386,7 +398,7 @@ const TIMERS = [[1, '1 hour'], [3, '3 hours'], [5, '5 hours'], [0, 'Until I stop
 const share = p => ({ 25: 'a quarter of', 50: 'half', 75: 'three quarters of', 100: 'all of' }[p] || p + '% of');
 function limitsSentence(c) {
   const who = { claude: 'Claude', codex: 'ChatGPT', api: 'Key' }[c.provider];
-  return `<span>${c.provider === 'api' ? `Spends <b>at most $${(+c.moneyCap).toFixed(2)} a week</b>` : `Leaves you <b>${c.reservePct}% of your ${who} plan each week</b>`}</span>`;
+  return `<span>${c.provider === 'api' ? `Spends <b>at most $${(+c.moneyCap).toFixed(2)} a week</b>` : `Uses up to <b>${100 - c.reservePct}%</b>, leaves you <b>${c.reservePct}% of your ${who} plan each week</b>`}</span>`;
 }
 // "Normal" is what the app advises for this computer. None of them goes below the memory a build needs.
 function presets() {
@@ -400,7 +412,7 @@ function wLimits() {
   ${S.config.consentAt ? askRow('Ready to start?', '', 'cheer') : consentCard()}
   <div class="quiet"><span id="lv-sentence" class="two">${limitsSentence(c)}</span><button class="linkbtn" id="advanced" data-act="advanced" aria-expanded="${!!W.adv}">${W.adv ? 'Done' : 'Change'}</button></div>
   ${A.tooFull ? `<div class="game-error" role="alert"><b>This drive is nearly full</b><span>Your games need about ${num(A.needGB)} GB and only ${free} GB is free. Free some space, pick fewer games, or press Change and choose another drive.</span></div>` : ''}
-  ${W.adv ? howHard(c) + advanced(c, H) : ''}
+  ${W.adv ? advanced(c, H) : ''}
   ${foot('startfirst', W.starting ? 'Starting…' : consent ? 'Start' : c.provider === 'claude' ? 'Choose one to start' : 'Tick the box to start', true, !consent || !!W.starting)}`;
 }
 function howHard(c) {
@@ -415,7 +427,7 @@ function consentCard() {
     : ['Ready to start?', `<b>The AI company could limit your account</b> if it does not allow this use. ${api ? 'It spends your own money, up to your weekly limit.' : 'It uses part of your own AI plan.'}`];
   return `<div class="consent"><p class="before">✓ ${{ claude: 'Claude is connected', codex: 'ChatGPT is connected', api: 'Your key is saved' }[S.config.provider]}</p>${askRow(...risk)}
     ${!api && S.config.provider === 'claude' ? `<button class="tick" id="consent" data-act="consent" role="checkbox" aria-checked="${!!W.consent}"><span class="ico">${ART.chat.replaceAll(PX.g, PX.a).replaceAll(PX.e, PX.d)}</span><span>Use my Claude plan<small>I understand the risk, and I own these games</small></span><span class="dotmark"></span></button>
-    <button class="tick other" data-act="useapikey"><span class="ico">${ART.key}</span><span>Use an API key instead<small>The safest choice. You pay per use</small></span><span class="dotmark"></span></button>` : `<button class="tick" id="consent" data-act="consent" role="checkbox" aria-checked="${!!W.consent}"><span class="chk ${W.consent ? 'on' : ''}">${W.consent ? '✓' : ''}</span><span>I understand<small>And I own these games</small></span></button>`}
+    <button class="tick other" data-act="otherai"><span class="ico">${ART.bot}</span><span>Choose another AI<small>ChatGPT, or an API key. A key is the safest choice</small></span><span class="dotmark"></span></button>` : `<button class="tick" id="consent" data-act="consent" role="checkbox" aria-checked="${!!W.consent}"><span class="chk ${W.consent ? 'on' : ''}">${W.consent ? '✓' : ''}</span><span>I understand<small>And I own these games</small></span></button>`}
     <small><a href="https://decompquest.com/terms.html" target="_blank" rel="noopener" style="text-decoration:underline">Read the full terms ↗</a></small></div>`;
 }
 function consentModal() {
@@ -428,11 +440,12 @@ function advanced(c, H) {
   const free = num((W.advice || {}).freeGB), maxDisk = free ? Math.max(10, Math.min(500, free - 5)) : 200;
   const custom = !TIMERS.some(([h]) => h === c.shiftHours);
   return `<div class="card adv">
-    ${slider('cpuPct', 'Processor', c.cpuPct, 10, 100, 5, `${c.cpuPct}% · ${cores} of ${H.cores || '…'} cores`)}
-    ${slider('ramPct', 'Memory', c.ramPct, 10, 75, 5, `${c.ramPct}% · ${ram} GB`)}
-    ${slider('diskGB', 'Disk space', Math.min(c.diskGB, maxDisk), 10, maxDisk, 5, `${c.diskGB} GB`)}
     ${c.provider === 'api' ? '' : `<div class="kv"><span>Keep for me</span><b class="mono" id="lv-reserve">${c.reservePct}% of my AI week</b></div>
     <div class="range"><div class="bar"><b id="lb-reserve" style="width:${c.reservePct / .95}%"></b></div><input type="range" id="reserve" aria-label="Share of my AI week to keep for me" min="0" max="95" step="5" value="${c.reservePct}"></div>`}
+    ${howHard(c)}
+    ${slider('cpuPct', 'Processor', c.cpuPct, 10, 100, 5, H.cores ? `${c.cpuPct}% · ${cores} of ${H.cores} cores` : `${c.cpuPct}%`)}
+    ${slider('ramPct', 'Memory', c.ramPct, 10, 75, 5, H.ramGB ? `${c.ramPct}% · ${ram} GB` : `${c.ramPct}%`)}
+    ${slider('diskGB', 'Disk space', Math.min(c.diskGB, maxDisk), 10, maxDisk, 5, `${c.diskGB} GB`)}
     ${modelPicker(c)}
     <label class="lbl" for="workDir">Work folder</label><div class="row folderpick"><input id="workDir" class="field mono" value="${esc(c.workDir)}">${S.isRemote ? '' : '<button class="btn ghost sm" data-act="pickfolder">Choose…</button>'}</div>
     <span class="lbl">Stop by itself after</span>
@@ -522,7 +535,7 @@ const wizardActions = {
   back: goBack,
   useprov: async el => { if (S.config.provider !== el.dataset.p) await setCfg({ provider: el.dataset.p }); return wizardActions.next(); },
   changeai: () => { modal = null; W.forceWizard = W.aiOnly = true; W.trail = []; step = 'ai'; W.err = ''; render(); window.scrollTo(0, 0); return loadStepData(); },
-  useapikey: async () => { modal = null; W.consent = false; await setCfg({ provider: 'api', ...(S.config.apiKey ? {} : { apiModel: vendorOf(S.config)[3][0] || S.config.apiModel }) }); api('api/provider/install', { provider: 'opencode' }).catch(() => { }); return S.config.setupDone ? wizardActions.changeai() : go('ai'); },
+  otherai: () => { modal = null; W.consent = false; return S.config.setupDone ? wizardActions.changeai() : step === 'limits' && W.trail[W.trail.length - 1] === 'ai' ? goBack() : go('ai'); },
   apimore: () => { W.apiMore = true; render(); },
   next: async () => {
     if (step === 'ai' && typed.apiKey) { const apiKey = typed.apiKey.trim(); delete typed.apiKey; await setCfg({ apiKey }); }
@@ -719,7 +732,7 @@ function dashboard() {
 function phone(I, myTop, top, pieces, shiftBtn) {
   const st = S.stats, c = S.config, cm = S.community || {};
   const cur = I.cur;
-  const head = `<div class="head">${LOGO(26)}<b>DecompQuest</b><span style="flex:1"></span><span class="pill ${I.dot === 'off' ? '' : I.dot === 'wait' ? 'warn' : 'ok'}">● ${I.dot === 'off' ? 'Paused' : I.dot === 'wait' ? 'Waiting' : 'Working'}</span>${S.canConfigure ? '<button class="pill gear" data-act="settings" aria-label="Settings">⚙</button>' : ''}</div>`;
+  const head = `<div class="head">${LOGO(26)}<b>DecompQuest</b><span style="flex:1"></span><span class="pill ${I.dot === 'off' ? '' : I.dot === 'wait' ? 'warn' : 'ok'}">● ${I.dot === 'off' ? 'Paused' : I.dot === 'wait' ? 'Waiting' : I.label === 'On' ? 'Starting' : 'Working'}</span>${S.canConfigure ? '<button class="pill gear" data-act="settings" aria-label="Settings">⚙</button>' : ''}</div>`;
   let body;
   if (tab === 'shift') body = `<div class="card" style="padding:18px;background:linear-gradient(135deg,#232650,#171a30)"><small>Right now</small><div style="font-size:20px;font-weight:700;margin:4px 0 ${cur ? 12 : 8}px;line-height:1.25">${esc(I.title)}</div>
       ${cur ? `<div class="bar" style="height:10px"><b style="width:${Math.max(2, cur.match)}%"></b></div><div style="display:flex;justify-content:space-between;font-size:12px;color:var(--mute);margin:6px 0 14px"><span>${mtext(cur.match)}% matching</span><span>+${cur.gainPct.toFixed(2)}% when done</span></div>`
@@ -942,7 +955,7 @@ document.addEventListener('click', async e => {
         await setCfg(p); modal = null; await refresh(); break;
       }
       case 'addgame': W.forceWizard = true; W.showDone = false; W.selected = null; W.library = null; W.trail = []; step = 'find'; render(); await loadStepData(); break;
-      case 'endwiz': W.forceWizard = false; step = 'first'; W.trail = []; await refresh(); break;
+      case 'endwiz': W.forceWizard = W.aiOnly = false; step = 'first'; W.trail = []; await refresh(); break;
       case 'quit': await api('api/quit', {}); document.body.innerHTML = '<div class="wiz"><h1>DecompQuest is closed</h1><p class="sub">Start it again any time from the app icon.</p></div>'; clearInterval(timer); break;
       default: { const act = DQ.actions[a] || wizardActions[a]; if (act) await act(el, e); }
     }

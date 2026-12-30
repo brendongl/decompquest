@@ -345,3 +345,4 @@ body:has(.modal-bg){overflow:hidden}.modal-bg,.modal{overscroll-behavior:contain
 .prov .go{padding:11px 30px;font-size:15px}.provs .prov:not(.slim){justify-content:flex-start}.provs .prov .names{min-height:86px;align-content:start}.prov:disabled{opacity:1}.prov:disabled .go{opacity:.45}
 @media (max-width:760px){.need{margin-top:22px}.prov .go{padding:9px 14px;font-size:13px}.provs .prov .names{min-height:0;align-content:center}}
 @media (max-width:760px){.provs{grid-template-columns:minmax(0,1fr)}.provs .prov:not(.slim){gap:12px}.provs .prov:not(.slim) .art{width:48px;height:40px}.prov .names .pill{padding:3px 7px;font-size:11px}}
+.homelink{margin-bottom:22px}.adv .presets{margin-bottom:20px}.adv .ask{margin-top:18px}

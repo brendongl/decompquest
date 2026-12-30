@@ -113,6 +113,9 @@ def check_first_run(browser, app_bin, width, height):
             page.wait_for_timeout(3300)
             assert page.evaluate("document.querySelector('details.how').open"), "an opened explanation must stay open"
             page.locator('details.how summary').click()
+            page.go_back()
+            page.wait_for_function("step === 'find'")  # the browser's own Back is one step, not out of the app
+            page.evaluate("go('matches')")
             page.locator('[data-act="unused"]').click()
             assert "European version" in page.locator(".leftout").inner_text()
             assert page.locator("#file-injection").count() == 0
@@ -497,6 +500,9 @@ def main():
                             if more: page.locator('#moresettings').click()
                             over = page.evaluate("[...document.querySelectorAll('.modal *')].filter(e => e.getClientRects().length && e.getBoundingClientRect().right > document.querySelector('.modal').getBoundingClientRect().right + 1).map(e => e.outerHTML.slice(0, 90))")
                             assert not over, over
+                        page.go_back()
+                        page.wait_for_function("!modal")
+                        page.locator('[data-act="settings"]:visible').click()
                         for _ in range(45):
                             page.keyboard.press('Tab')
                             assert page.evaluate("!!document.activeElement.closest('.modal')"), "Tab must stay in Settings"
