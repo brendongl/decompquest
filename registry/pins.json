@@ -130,7 +130,7 @@
     {
       "repo": "LLCOOLT/ttyd",
       "repoId": 1413546254,
-      "commit": "5dbd96290e1116c975a260151d88512c0137dc4f",
+      "commit": "555085a829558226884d96156ee76b728649d83d",
       "scripts": "aa53ed90d97e18ea68431074afe35ee6ff910191e2714fa8bb6c75337ec8d95f",
       "how": "starting point, not read by a person"
     },
@@ -179,7 +179,7 @@
       "scripts": "d729780f3808f10132deadca0943836c68f1bd0890af4754293e5e3a7050dc52",
       "how": "starting point, not read by a person",
       "held": "The build scripts changed.",
-      "waiting": "ed93380c2a3c214424b6b2eacbf22d5bd3d2c0fba8803792e9b98b6f57a3e5d1",
+      "waiting": "65646a89485ad24802540a6ed3f2907118e16a70b3c7beccaec30a3e9f4601ea",
       "look": [
         "tools/download_tool.py differs from the public template.",
         "tools/project.py differs from the public template.",
@@ -253,7 +253,7 @@
       "scripts": "58dca54bcabee312265c769472def67d9da2f0e70bd26871265718a75aa5a8fd",
       "how": "starting point, not read by a person",
       "held": "The build scripts changed.",
-      "waiting": "ac6ef993ff0e8f6cddb55ea999e7c484454e2f301b54c61ed9b432e187e32bd3",
+      "waiting": "d3b090abfe4054d3da06a070c73a53a10af1fd2bc2a4c6c1125b1247f7cb6c71",
       "look": [
         "tools/download_tool.py differs from the public template.",
         "tools/project.py differs from the public template.",
