@@ -92,7 +92,7 @@ function render() {
   app.innerHTML = next;
   app.querySelectorAll('details>summary').forEach(e => { if (opened.includes(e.textContent)) e.parentNode.open = true; }); // a redraw must not fold it again
   for (const [id, v] of Object.entries(typed)) { const el = $('#' + id); if (el && el.value !== v) el.value = v; }
-  if (focus && $('#' + focus)) { const el = $('#' + focus); el.focus(); try { if (caret != null) el.setSelectionRange(caret, caret); } catch (e) { } }
+  if (focus && $('#' + focus)) { const el = $('#' + focus); el.focus({ preventScroll: true }); try { if (caret != null) el.setSelectionRange(caret, caret); } catch (e) { } }
   bind();
 }
 // While a slider is dragged, only its labels and bars update (re-creating it would end the drag).
@@ -151,7 +151,7 @@ function howItKnows() {
 function wFirst() {
   return `<div class="hello">${DQ.scene('fight')}<div><div class="first-logo">${LOGO(56)}</div>
   <h1>Help bring classic games back</h1>
-  <p class="sub">Your AI rebuilds them, so fans can keep playing.</p>
+  <p class="sub">Your AI rebuilds them while you do other things, so everyone can keep playing them.</p>
   <div class="first-go"><button class="btn" data-act="findgames">Find my games</button>${DQ.actions.demo ? '<button class="btn ghost" data-act="demo">Try the demo</button>' : ''}</div><div class="need"><b>You need</b><span><i>${ART.disc}</i>Your own copy of a game</span><span><i>${ART.chat}</i>A paid Claude or ChatGPT plan</span></div></div></div>
   <p class="legal">Not affiliated with or endorsed by Anthropic or OpenAI.</p>`;
 }
@@ -249,12 +249,12 @@ const leftOut = ps => `<div class="card leftout">${ps.map(p => `<p><b class="mon
 const DISC_GUIDE = 'https://dolphin-emu.org/docs/guides/ripping-games/';
 function worksTable() {
   const gs = gameGroups(S.projects.filter(isAvailable)).map(g => g.best).sort((a, b) => a.game.localeCompare(b.game));
-  return `<ul class="works">${gs.map(p => `<li><b>${esc(p.game)}</b><small>${esc(consoleOf(p))} · ${esc(versionWords(p))}</small></li>`).join('')}</ul>`;
+  return `<ul class="works">${gs.map(p => `<li><b>${esc(p.game.replace(/ \(AI-assisted fork\)$/, ''))}</b><small>${esc(consoleOf(p))} · ${esc(versionWords(p))}</small></li>`).join('')}</ul>`;
 }
 function wNone() {
   const L = W.library || {}, close = (L.problems || []).filter(p => p.game);
   return `${stepsBar()}
-  ${askRow('No game to help with yet', `${num(L.checked) ? `${plural(num(L.checked), 'file')} checked, and none is a game and version that works today.` : 'There were no game files in that folder.'} You need your own copy, in exactly the version listed below.`)}
+  ${askRow(S.projects.some(p => p.selected) ? 'No new game found' : 'No game to help with yet', `${num(L.checked) ? `${plural(num(L.checked), 'file')} checked, and none is a game and version that works today.` : 'There were no game files in that folder.'} You need your own copy, in exactly the version listed below.`)}
   ${close.length ? `<h2 class="gap">Close, but not the right version</h2>${leftOut(close)}` : ''}
   <div class="card guide"><div><h2>Do you own one of these on disc?</h2><small>Dolphin's official guide shows how to copy your own GameCube and Wii discs to your computer.</small></div><a class="btn ghost sm" href="${DISC_GUIDE}" target="_blank" rel="noopener">Read Dolphin's guide ↗</a></div>
   ${DQ.actions.demo ? '<div class="card guide"><div><h2>See it work without a game</h2><small>The demo rebuilds a small game made for DecompQuest. It takes about a minute.</small></div><button class="btn ghost sm" data-act="demo">Try the demo</button></div>' : ''}
@@ -295,14 +295,14 @@ function wLater() {
   return `${stepsBar()}
   ${askRow('Coming later', 'These do not work here yet.')}
   ${order.map(([why, ps]) => (why === FINISHED ? '<h2 class="gap">Already finished</h2>' : '') + `<details class="card latergroup"><summary>${esc(why === FINISHED ? 'Nothing left to do' : why.replace(/ games DecompQuest cannot build yet$/, ' games'))} <small>${plural(ps.length, 'game')}</small></summary><ul class="works">${ps.sort((a, b) => a.game.localeCompare(b.game)).map(p => laterRow(p, why)).join('')}</ul></details>`).join('')}
-  <p class="hint">Rebuilding a game yourself? <a href="https://decompquest.com/add.html" target="_blank" rel="noopener">Add your project</a></p>
+  <p class="hint">Rebuilding a game yourself? <a href="https://decompquest.com/add.html" target="_blank" rel="noopener">Add your project ↗</a></p>
   ${bar('<button class="btn ghost" data-act="back">Back</button>', '<span></span>')}`;
 }
 
 function wFiles() {
+  const runs = c => S.projects.some(p => isAvailable(p) && p.console === c);
   const sel = S.projects.filter(p => p.selected);
   const allOK = sel.length && sel.every(p => p.gameOk);
-  const runs = c => S.projects.some(p => isAvailable(p) && p.console === c);
   const row = p => {
     const g = W.games[p.id] || {};
     let pill;
@@ -317,7 +317,7 @@ function wFiles() {
   };
   return `${stepsBar()}
   ${askRow('Add your copy of the games', 'Your AI compares its work with your copy. It stays on this computer.')}
-  <button class="card drop" id="drop" data-act="choosefile"><h2>Drop a game file here</h2><small>or click to browse · GameCube and Wii disc images${runs('N64') ? ' · N64 .z64/.v64/.n64' : ''}${runs('PS2') ? ' · PS2 .iso or .elf' : ''} · ZIP, RAR, 7z, TAR or gzip archives</small></button>
+  <button class="card drop" id="drop" data-act="choosefile"><h2>Drop a game file here</h2><small>or click to choose it. ZIP, RAR and 7z files work too.</small><small class="kinds">GameCube and Wii disc images${runs('N64') ? ' · N64 .z64/.v64/.n64' : ''}${runs('PS2') ? ' · PS2 .iso or .elf' : ''}</small></button>
   <input type="file" id="file" class="hidden">
   <div class="games">${sel.map(row).join('')}</div>
   ${W.forceWizard ? foot('endwiz', 'Done →', true, !allOK) : foot('next', 'Next →', true, !allOK)}`;
@@ -391,7 +391,7 @@ function apiForm(c) {
     <div style="grid-column:1/-1"><label class="lbl" for="apiKey">Your key${keys ? ` · <a href="${keys}" target="_blank" rel="noopener">where do I get one? ↗</a>` : ''}</label><input id="apiKey" class="field mono ${c.apiKey ? 'has' : ''}" type="password" autocomplete="off" placeholder="${c.apiKey ? esc(c.apiKey) : 'Paste it here'}"></div>
     ${more ? `<div style="grid-column:1/-1"><label class="lbl" for="apiModel">AI model</label><input id="apiModel" class="field mono" list="apiModels" value="${esc(c.apiModel)}" placeholder="${esc(models[0] || 'Model name')}"><datalist id="apiModels">${models.map(m => `<option value="${m}">`).join('')}</datalist></div>` : ''}
     ${custom ? `<div style="grid-column:1/-1"><label class="lbl" for="apiBase">Web address of the service</label><input id="apiBase" class="field" value="${esc(c.apiBase)}" placeholder="https://…/v1"></div>` : ''}
-  </div><small style="display:block;margin-top:10px">Your key stays on this computer. It is tried for the first time when your AI starts.${more ? '' : ` <button class="linkbtn" id="apimore" data-act="apimore">Choose the AI model</button>`}</small>`;
+  </div><small style="display:block;margin-top:10px">Your key stays on this computer. You pay the service for what it uses, on top of any plan. It is tried for the first time when your AI starts.${more ? '' : ` <button class="linkbtn" id="apimore" data-act="apimore">Choose the AI model</button>`}</small>`;
 }
 
 /* ---------- limits: one screen, one click ---------- */
@@ -428,7 +428,7 @@ function consentCard() {
     : ['Ready to start?', `<b>The AI company could limit your account</b> if it does not allow this use. ${api ? 'It spends your own money, up to your weekly limit.' : 'It uses part of your own AI plan.'}`];
   return `<div class="consent"><p class="before">✓ ${{ claude: 'Claude is connected', codex: 'ChatGPT is connected', api: 'Your key is saved' }[S.config.provider]}</p>${askRow(...risk)}
     ${!api && S.config.provider === 'claude' ? `<button class="tick" id="consent" data-act="consent" role="checkbox" aria-checked="${!!W.consent}"><span class="ico">${ART.chat.replaceAll(PX.g, PX.a).replaceAll(PX.e, PX.d)}</span><span>Use my Claude plan<small>I understand the risk, and I own these games</small></span><span class="dotmark"></span></button>
-    <button class="tick other" data-act="otherai"><span class="ico">${ART.bot}</span><span>Choose another AI<small>ChatGPT, or an API key. A key is the safest choice</small></span><span class="dotmark"></span></button>` : `<button class="tick" id="consent" data-act="consent" role="checkbox" aria-checked="${!!W.consent}"><span class="chk ${W.consent ? 'on' : ''}">${W.consent ? '✓' : ''}</span><span>I understand<small>And I own these games</small></span></button>`}
+    <button class="tick other" data-act="otherai"><span class="ico">${ART.bot}</span><span>Choose another AI<small>ChatGPT, or an API key. A key is safest, but you pay for what it uses</small></span><span class="dotmark"></span></button>` : `<button class="tick" id="consent" data-act="consent" role="checkbox" aria-checked="${!!W.consent}"><span class="chk ${W.consent ? 'on' : ''}">${W.consent ? '✓' : ''}</span><span>I understand<small>And I own these games</small></span></button>`}
     <small><a href="https://decompquest.com/terms.html" target="_blank" rel="noopener" style="text-decoration:underline">Read the full terms ↗</a></small></div>`;
 }
 function consentModal() {
@@ -645,11 +645,12 @@ const workFirst = () => S.pieces.slice().sort((a, b) => (b.status === 'working')
 function liveInfo() {
   const L = S.live, sh = S.shift;
   const several = sh.active ? S.pieces.filter(p => p.status === 'working').length : 0;
-  const cur = several < 2 && ['working', 'verifying'].includes(L.mode) ? S.pieces.find(p => p.id === L.pieceId) : null;
+  const none = !S.projects.some(p => p.selected && p.enabled);
+  const cur = !none && several < 2 && ['working', 'verifying'].includes(L.mode) ? S.pieces.find(p => p.id === L.pieceId) : null;
   const proj = S.projects.find(p => p.id === L.project);
   let title, sub, dot, label;
   if (!sh.active) { dot = 'off'; label = 'Paused'; title = 'Taking a break'; sub = 'Press Start and your AI carries on where it stopped.'; }
-  else if (!S.projects.some(p => p.selected && p.enabled)) { dot = 'wait'; label = 'On, but no game'; title = 'No game is switched on'; sub = 'Start one of your games, or add another.'; }
+  else if (none) { dot = 'wait'; label = 'On, but no game'; title = 'No game is switched on'; sub = 'Start one of your games, or add another.'; }
   else if (L.mode === 'working' || L.mode === 'verifying') {
     dot = ''; label = 'Working'; title = several > 1 ? `Working on ${several} pieces` : cur ? cur.title : (proj ? 'Working on ' + proj.game : 'Working');
     sub = L.mode === 'verifying' ? 'Double-checking the work with a clean rebuild of the game.' : cur && cur.match > 0 ? `${mtext(cur.match)}% right so far.` : 'Your AI is writing this piece and comparing it with your copy of the game.';
@@ -685,14 +686,14 @@ function aiBox(title = '') {
 
 function gameCard(p) {
   const my = S.stats.myPct[p.id] || 0;
-  const on = S.shift.active && p.enabled, status = on && p.mode === 'setup' ? '<span class="pill ok">● Getting ready</span>' : on && (p.working || S.pieces.some(x => x.status === 'working' && x.project === p.id)) ? '<span class="pill ok">● Working</span>' : on && S.live.mode === 'off' ? '<span class="pill ok">● Starting</span>' : on ? '<span class="pill warn">● Waiting</span>' : p.enabled ? `<span class="pill">Paused</span>` : '<span class="pill">Stopped</span>';
+  const on = S.shift.active && p.enabled, status = on && p.mode === 'setup' ? '<span class="pill ok">● Getting ready</span>' : on && (p.working || S.pieces.some(x => x.status === 'working' && x.project === p.id)) ? '<span class="pill ok">● Working</span>' : on && S.live.mode === 'off' ? '<span class="pill ok">● Starting</span>' : on && S.projects.some(x => x !== p && x.enabled && x.working) ? '<span class="pill">Next in line</span>' : on ? '<span class="pill warn">● Waiting</span>' : p.enabled ? `<span class="pill">Paused</span>` : '<span class="pill">Stopped</span>';
   const doing = on && p.reason && (p.mode === 'setup' || p.mode === 'waiting') ? `<small style="display:block;margin-top:12px;line-height:1.45">${esc(p.reason)}</small>` : '';
   const now = p.nowPct || 0;
   return `<div class="card"><div style="display:flex;gap:14px;align-items:center"><div class="cover" style="background:${col(p.color)}">${esc(p.emoji)}</div>
     <div style="flex:1"><h2 style="font-size:17px">${esc(p.game)} <span class="pill">${esc(p.console)}</span></h2><small>Whole game rebuilt: <b class="mono" style="color:var(--ink)">${now.toFixed(1)}%</b></small></div>${status}</div>
     <div class="bar" style="margin-top:14px;height:10px"><u style="width:${now}%"></u><b style="left:${Math.max(0, now - Math.max(my, .4))}%;width:${Math.max(my, .4)}%;background:var(--acc)"></b></div>
     <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--mute);margin-top:6px"><span>rebuilt by everyone</span><span style="color:var(--acc)">▮ by you ${pct(my)}</span></div>
-    ${doing}<div class="row" style="margin-top:14px">${p.enabled ? `<button class="btn ghost sm" data-act="gametoggle" data-id="${esc(p.id)}" data-on="0">${ICON.pause}Pause this game</button>` : `<button class="btn sm" data-act="gametoggle" data-id="${esc(p.id)}" data-on="1">${ICON.play}Start this game</button>`}
+    ${doing}<div class="row" style="margin-top:14px">${p.enabled ? `<button class="btn ghost sm" data-act="gametoggle" data-id="${esc(p.id)}" data-on="0">${S.shift.active ? ICON.pause + 'Pause this game' : 'Leave this game out'}</button>` : `<button class="btn sm" data-act="gametoggle" data-id="${esc(p.id)}" data-on="1">${ICON.play}Start this game</button>`}
     <a class="btn ghost sm" href="https://github.com/${esc(p.repo)}" target="_blank" rel="noopener">Team page ↗</a></div>${DQ.slot('gameCard', p)}</div>`;
 }
 
@@ -736,10 +737,10 @@ function dashboard() {
 function phone(I, myTop, top, pieces, shiftBtn) {
   const st = S.stats, c = S.config, cm = S.community || {};
   const cur = I.cur;
-  const head = `<div class="head">${LOGO(26)}<b>DecompQuest</b><span style="flex:1"></span><span class="pill ${I.dot === 'off' ? '' : I.dot === 'wait' ? 'warn' : 'ok'}">● ${I.dot === 'off' ? 'Paused' : I.dot === 'wait' ? 'Waiting' : I.label === 'On' ? 'Starting' : 'Working'}</span>${S.canConfigure ? '<button class="pill gear" data-act="settings" aria-label="Settings">⚙</button>' : ''}</div>`;
+  const head = `<div class="head">${LOGO(26)}<b>DecompQuest</b><span style="flex:1"></span><span class="pill ${I.dot === 'off' ? '' : I.dot === 'wait' ? 'warn' : 'ok'}">● ${I.dot === 'off' ? 'Paused' : I.dot === 'wait' ? (/no game/.test(I.label) ? 'No game' : 'Waiting') : I.label === 'On' ? 'Starting' : 'Working'}</span>${S.canConfigure ? '<button class="pill gear" data-act="settings" aria-label="Settings">⚙</button>' : ''}</div>`;
   let body;
   if (tab === 'shift') body = `<div class="card" style="padding:18px;background:linear-gradient(135deg,#232650,#171a30)"><small>Right now</small><div style="font-size:20px;font-weight:700;margin:4px 0 ${cur ? 12 : 8}px;line-height:1.25">${esc(I.title)}</div>
-      ${cur ? `<div class="bar" style="height:10px"><b style="width:${Math.max(2, cur.match)}%"></b></div><div style="display:flex;justify-content:space-between;font-size:12px;color:var(--mute);margin:6px 0 14px"><span>${mtext(cur.match)}% matching</span><span>+${cur.gainPct.toFixed(2)}% when done</span></div>`
+      ${cur ? `<div class="bar" style="height:10px"><b style="width:${Math.max(2, cur.match)}%"></b></div><div style="display:flex;justify-content:space-between;font-size:12px;color:var(--mute);margin:6px 0 14px"><span>${mtext(cur.match)}% right so far</span><span>+${cur.gainPct.toFixed(2)}% when done</span></div>`
       : `<p style="color:var(--mute);font-size:13px;margin-bottom:14px">${esc(I.sub)}</p>`}
       ${shiftBtn.replace('class="btn"', 'class="btn" style="width:100%;justify-content:center"')}${S.canControl ? `<button class="btn ghost sm stopafter" data-act="schedule">${S.shift.timeLeft ? '⏱ ' + esc(S.shift.timeLeft) + ' left' : c.shiftHours ? `Stops after ${plural(c.shiftHours, 'hour')}` : 'Stop after…'}</button>` : ''}</div>
     ${DQ.slot('phoneShift')}
@@ -774,6 +775,7 @@ function paceWords() {
 function settingsModal() {
   const c = S.config, rm = typed.s_remoteMode || c.remoteMode;
   const update = W.update || {message: 'Checking for a new version…'};
+  const noUpdater = /not configured in this build/.test(update.message);
   const quota = W.quota?.provider === c.provider ? W.quota : null;
   const remoteModes = c.relayUrl ? REMOTE_MODES : REMOTE_MODES.filter(([v]) => v !== 'relay');
   const ps = window.SpareCyclesPWA?.status() || { notifications: 'Unavailable', enabled: false, canInstall: false };
@@ -787,9 +789,10 @@ function settingsModal() {
       <div><label class="lbl" for="s_remoteMode">Use it from my phone</label><div class="selwrap"><div class="field">${esc(remoteModes.find(([v]) => v === rm)?.[1] || remoteModes[0][1])} ▾</div><select id="s_remoteMode">
         ${remoteModes.map(([v, n]) => `<option value="${v}" ${rm === v ? 'selected' : ''}>${n}</option>`).join('')}</select></div></div>
     </div>
-    <div class="card setcard"><b>Tell me when a piece is finished</b><small id="pwaStatus">${ps.enabled ? 'Notifications are on.' : ps.notifications === 'Blocked by browser' ? 'Your browser blocks notifications for this page. You can allow them in the browser settings.' : 'Notifications are off.'}</small>${W.pwaNote ? `<p class="pwanote" role="status">${esc(W.pwaNote)}</p>` : ''}
-      <div class="pills">${ps.notifications === 'Blocked by browser' ? '' : `<button class="btn ghost sm" data-act="${ps.enabled ? 'disablenotify' : 'enablenotify'}">${ps.enabled ? 'Turn off' : 'Turn on'}</button>`}<button class="btn ghost sm" data-act="installpwa">${ps.canInstall ? 'Install as an app' : 'How to add it as an app'}</button></div></div>
-    <div class="card setcard"><b>Updates</b><p role="status">${esc(/not configured in this build/.test(update.message) ? `Version ${S.version.replace(/-preview.*/, ' (preview)')}. New versions are on decompquest.com.` : update.message)}${update.available ? ' · ' + esc(update.version) : ''}</p>${update.recovery ? `<p role="alert">${esc(update.recovery)}</p>` : ''}<div class="row"><button class="btn ghost sm" data-act="checkupdate" ${update.checking || update.installing ? 'disabled' : ''}>${update.checking ? 'Checking…' : 'Check for updates'}</button>${update.available && !update.docker && !S.isRemote ? `<button class="btn sm" data-act="installupdate" ${S.shift.active || update.installing ? 'disabled' : ''}>${update.installing ? 'Installing…' : 'Install and restart'}</button>` : ''}</div>${update.docker ? '<small>You run DecompQuest in Docker, so update it there.</small>' : update.available ? '<small>Pause first. Your settings and work are kept.</small>' : ''}</div>
+    <div class="card setcard"><b>Tell me when a piece is finished</b><small id="pwaStatus">${ps.enabled ? 'Notifications are on.' : ps.notifications === 'Blocked by browser' ? 'Your browser blocks notifications for this page. To allow them, click the icon left of the page address, then turn on Notifications.' : 'Notifications are off.'}</small>${W.pwaNote ? `<p class="pwanote" role="status">${esc(W.pwaNote)}</p>` : ''}
+      <div class="pills">${ps.notifications === 'Blocked by browser' ? '' : `<button class="btn ghost sm" data-act="${ps.enabled ? 'disablenotify' : 'enablenotify'}">${ps.enabled ? 'Turn off' : 'Turn on'}</button>`}</div></div>
+    <div class="card setcard"><b>Open it like an app</b><small>In its own window, with its own icon.</small>${W.appNote ? `<p class="pwanote" role="status">${esc(W.appNote)}</p>` : ''}<div class="pills"><button class="btn ghost sm" data-act="installpwa">${ps.canInstall ? 'Install' : 'Show me how'}</button></div></div>
+    <div class="card setcard"><b>Updates</b><p role="status">${esc(noUpdater ? `Version ${S.version.replace(/-preview.*/, ' (preview)')}. New versions are on decompquest.com.` : update.message)}${update.available ? ' · ' + esc(update.version) : ''}</p>${update.recovery ? `<p role="alert">${esc(update.recovery)}</p>` : ''}<div class="row"><button class="btn ghost sm" data-act="checkupdate" ${update.checking || update.installing ? 'disabled' : ''}>${update.checking ? 'Checking…' : noUpdater ? 'See new versions ↗' : 'Check for updates'}</button>${update.available && !update.docker && !S.isRemote ? `<button class="btn sm" data-act="installupdate" ${S.shift.active || update.installing ? 'disabled' : ''}>${update.installing ? 'Installing…' : 'Install and restart'}</button>` : ''}</div>${update.docker ? '<small>You run DecompQuest in Docker, so update it there.</small>' : update.available ? '<small>Pause first. Your settings and work are kept.</small>' : ''}</div>
     ${DQ.slot('settings')}
     <p style="margin-top:16px"><button class="linkbtn" id="moresettings" data-act="moresettings" aria-expanded="${!!W.moreSettings}">${W.moreSettings ? 'Hide the detailed settings' : 'Detailed settings'}</button></p>
     <div class="${W.moreSettings ? '' : 'hidden'}">
@@ -936,13 +939,13 @@ document.addEventListener('click', async e => {
       case 'retrypiece': await api('api/piece/retry',{id:el.dataset.id}); await refresh(); break;
       case 'gametoggle': await api('api/project/toggle', { id: el.dataset.id, enabled: el.dataset.on === '1' }); await refresh(); break;
       case 'tab': tab = el.dataset.t; render(); window.scrollTo(0, 0); break;
-      case 'settings': for (const k in typed) if (k.startsWith('s_')) delete typed[k]; modal = settingsModal; W.pwaNote = ''; render(); break;
-      case 'checkupdate': await api('api/update/check', {}); await refresh(); break;
+      case 'settings': for (const k in typed) if (k.startsWith('s_')) delete typed[k]; modal = settingsModal; W.pwaNote = W.appNote = ''; render(); break;
+      case 'checkupdate': if (/not configured in this build/.test((W.update || {}).message)) { window.open('https://decompquest.com', '_blank', 'noopener'); break; } await api('api/update/check', {}); await refresh(); break;
       case 'refreshquota': W.quotaBusy = true; render(); try { W.quota = await api('api/usage/refresh', {}); await refresh(); } finally { W.quotaBusy = false; render(); } break;
       case 'installupdate': if (confirm('Pause is required. Install the signed update and restart DecompQuest now? Your saved settings and work will stay.')) { const r = await api('api/update/install', {}); W.update = {installing:true,message:r.message}; render(); } break;
       case 'schedule': modal = scheduleModal; render(); break;
       case 'share': modal = shareModal; render(); break;
-      case 'installpwa': { const r = await window.SpareCyclesPWA.install(); W.pwaNote = r.message; render(); break; }
+      case 'installpwa': { const r = await window.SpareCyclesPWA.install(); W.appNote = r.message; render(); break; }
       case 'enablenotify': { const r = await window.SpareCyclesPWA.enableNotifications(); W.pwaNote = r.ok ? '' : r.message; render(); break; }
       case 'disablenotify': { window.SpareCyclesPWA.disableNotifications(); W.pwaNote = ''; render(); break; }
       case 'closemodal': if (e.target === el || el.tagName === 'BUTTON') { modal = null; render(); } break;

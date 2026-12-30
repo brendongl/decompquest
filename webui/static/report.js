@@ -57,7 +57,7 @@
     const removed = Object.keys(EMPTY).some(k => F.full[k] && !F.now[k]);
     const intro = F.service
       ? 'Everything that will be sent is on this page. Nothing leaves this computer until you press Send.'
-      : `Everything in the report is on this page. ${F.offline ? 'Copy it and send it to us when DecompQuest runs again.' : 'This version cannot send it for you: copy it, or post it on GitHub with a free account.'}`;
+      : `Everything in the report is on this page. ${F.offline ? 'Copy it and send it to us when DecompQuest runs again.' : 'This version cannot send it for you. Post it on GitHub with a free account, or paste a copy in our Discord (the link is on decompquest.com).'}`;
     return `<h1 id="report-title">Report a problem</h1><p class="sub">${intro}</p>
       <label><span class="part">What happened?</span><textarea class="field" data-part="what" rows="4" maxlength="2000" placeholder="What did you do, and what went wrong?">${esc(F.what)}</textarea></label>
       <details class="added" ${F.open ? 'open' : ''}><summary>See what we add to help us find it</summary>

@@ -143,6 +143,11 @@ def check_first_run(browser, app_bin, width, height):
             page.locator('[data-act="advanced"]').click()
             assert page.locator("#reserve").is_visible() and not page.locator("#cpuPct").is_visible(), "what stays yours comes first"
             page.locator("#advmore").click()
+            page.locator("#advanced").focus()
+            page.evaluate("scrollTo(0, 9999)")
+            low = page.evaluate("scrollY")
+            page.evaluate("render()")
+            assert low > 0 and page.evaluate("scrollY") == low, "a redraw must not scroll back to the last field used"
             assert page.locator("#cpuPct, #ramPct, #diskGB, #reserve, #workDir").count() == 5 and page.locator("#cpuPct").is_visible()
             page.locator('[data-act="advanced"]').click()
             start = page.locator('[data-act="startfirst"]')
