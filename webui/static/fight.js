@@ -389,7 +389,7 @@ function step(dt) {
     f.pose = heroPose(f, dt); // also for fights that do not fit on a narrow screen, so they end too
   }
   // Nothing to fight for a while: show earlier wins, marked as a replay, until real work comes back.
-  if (scene.list.length || calm.matches) scene.idle = 0; else if ((scene.idle = (scene.idle || 0) + dt) > 4000 && finished().length) {
+  if (scene.list.length || calm.matches) scene.idle = 0; else if ((scene.idle = (scene.idle || 0) + dt) > 4000 && finished().length && (!S.shift || S.shift.active)) {
     scene.idle = 0; scene.auto = true; scene.queue = finished().slice(0, 12).reverse(); nextReplay();
   }
   const gone = scene.list.filter(f => f.endAt && scene.t - f.endAt > 2000 && !f.moves.length);
@@ -466,9 +466,9 @@ function words() {
   set('.fighthud', hud);
   const cards = scene.list.map(f => {
     const x = f.piece, done = f.mode === 'beaten' || f.mode === 'ending' && f.pct === 100;
-    const how = scene.replay ? 'Already rebuilt' : done ? 'Rebuilt, exactly like the original' : f.mode === 'fled' || f.mode === 'ending' ? `Not solved yet${f.pct ? ', ' + pctWords(f.pct) + ' right' : ''}. It gets another turn later` : f.hits ? `${pctWords(f.pct)} right so far` : 'Your AI is having a first look';
+    const how = scene.replay ? 'Already rebuilt' : done ? 'Rebuilt, exactly like the original' : f.mode === 'fled' || f.mode === 'ending' ? `Not solved yet${f.pct ? ', ' + pctWords(f.pct) + ' right' : ''}. It gets another turn later` : f.hits ? `${pctWords(f.pct)} right so far` : x.match > 0 ? `${pctWords(x.match)} right so far` : 'Your AI is having a first look';
     return `<div><b>${esc(x.emoji || '')} ${esc(x.title)}${f.boss ? ' (boss)' : ''}</b><small>${many ? esc(nameOf(x.project)) + '. ' : ''}${how}.</small></div>`;
-  }).join('') || `<div><b>${!S.shift.active ? 'Resting' : 'Getting ready for the next piece'}</b><small>${esc(!S.shift.active ? 'Press Start and the next piece walks in.' : live.mode === 'off' ? 'The first one shows up here soon.' : live.reason || 'It shows up here by itself.')}</small></div>`;
+  }).join('') || `<div><b>${!S.shift.active ? 'Resting' : S.pieces.length ? 'Choosing the next piece' : 'Choosing the first piece'}</b><small>${esc(!S.shift.active ? 'Press Start and the next piece walks in.' : live.mode === 'off' ? 'It shows up here soon.' : live.reason || 'It shows up here by itself.')}</small></div>`;
   const soon = now.filter(g => g.mode === 'setup' && !S.pieces.some(x => x.status === 'working' && x.project === g.id)).map(g => `<div><b>${esc(g.game)}</b><small>Getting ready. ${esc(g.reason || '')}</small></div>`).join('');
   set('.fightcards', cards + (scene.list.length ? soon : ''));
   set('.fightfoot', `<small>Each creature is one small piece of the game. Squares turn green as your AI gets it right.</small>

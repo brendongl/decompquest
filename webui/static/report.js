@@ -46,6 +46,7 @@
   function keep() {
     if (!box) return;
     box.querySelectorAll('[data-part]').forEach(el => { if (el.dataset.part === 'what') F.what = el.value; else F.now[el.dataset.part] = el.value; });
+    F.open = !!(box.querySelector('.added') || {}).open;
   }
   const current = () => { keep(); return { what: F.what, ...F.now }; };
 
@@ -59,11 +60,13 @@
       : `Everything in the report is on this page. ${F.offline ? 'Copy it and send it to us when DecompQuest runs again.' : 'This version cannot send it for you: copy it, or post it on GitHub with a free account.'}`;
     return `<h1 id="report-title">Report a problem</h1><p class="sub">${intro}</p>
       <label><span class="part">What happened?</span><textarea class="field" data-part="what" rows="4" maxlength="2000" placeholder="What did you do, and what went wrong?">${esc(F.what)}</textarea></label>
-      <div class="part"><span>Added to help us find it</span>${removed ? '<button class="rm" data-act="report-restore">Put everything back</button>' : ''}</div>
+      <details class="added" ${F.open ? 'open' : ''}><summary>See what we add to help us find it</summary>
+      <div class="part"><span>About your app</span>${removed ? '<button class="rm" data-act="report-restore">Put everything back</button>' : ''}</div>
       ${facts.length ? `<ul>${facts.map(([k, n]) => `<li><span>${n}</span><b>${esc(F.now[k])}</b><button class="rm" data-act="report-drop" data-k="${k}" aria-label="Remove ${n.toLowerCase()}">Remove</button></li>`).join('')}</ul>` : ''}
       ${TEXTS.filter(([k]) => F.now[k]).map(([k, n, rows]) => `<div class="part"><span>${n}</span><button class="rm" data-act="report-drop" data-k="${k}" aria-label="Remove ${n.toLowerCase()}">Remove</button></div>
         <textarea class="field mono" aria-label="${n}" data-part="${k}" rows="${rows}" spellcheck="false" maxlength="${k === 'error' ? 600 : 2000}">${esc(F.now[k])}</textarea>`).join('')}
       ${facts.length || F.now.error || F.now.log ? '' : '<small>Nothing. Only your own words will be sent.</small>'}
+      </details>
       <p style="margin-top:14px"><small>Names, folders, game files, keys and addresses are taken out for you. ${F.service ? 'The report becomes a public page on GitHub, without your name, so leave out anything private.' : 'Anything you post on GitHub is public.'}</small></p>
       <div class="end">${F.note ? `<div class="note ${F.bad ? 'bad' : ''}" role="alert">${esc(F.note)}</div>` : ''}
       <div class="foot"><button class="btn ghost" data-act="report-close">Cancel</button><div class="row">

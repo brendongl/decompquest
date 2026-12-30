@@ -276,7 +276,7 @@ addEventListener('resize', () => { attach(); if (open) redraw(); });
 DQ.on('gameCard', p => {
   const g = store[p.id];
   if (!g) return '';
-  if (!g.m) return `<div class="mapnote">${esc(g.view.note || 'Drawing the map…')}</div>`;
+  if (!g.m) return ''; // nothing to show or do until the first build
   const mine = g.view.mine.rebuilt;
   return `<button class="mapcard" id="map-open-${esc(p.id)}" data-act="openmap" data-id="${esc(p.id)}" aria-label="Open the map of ${esc(p.game)}. ${esc(summary(g))}">
     <span class="maphost" data-map="${esc(p.id)}"></span>

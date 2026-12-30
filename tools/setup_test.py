@@ -118,7 +118,7 @@ def check_first_run(browser, app_bin, width, height):
             click('[data-act="usematches"]')
             page.wait_for_selector('[data-act="install"][data-p="claude"]')
             text = page.locator("#app").inner_text()
-            assert "This installs Claude Code" in text and "Sign in to Claude" in text and "We never see your password" in text
+            assert "this installs Claude Code" in text and "Sign in to Claude" in text and "We never see your password" in text
             assert "API key" in text
             fits()
             click('[data-act="install"][data-p="claude"]')
@@ -452,12 +452,24 @@ def main():
                         said = page.evaluate("""() => {
                             const old = [S.live, S.shift]; const piece = {status:'working', project:''};
                             S.shift = {...old[1], active:false}; const paused = statusPill(piece);
-                            S.shift = {...old[1], active:true}; const on = statusPill(piece);
+                            S.shift = {...old[1], active:true}; S.projects.forEach(p => { p.enabled = p.selected; }); const on = statusPill(piece);
                             S.live = {mode:'off', reason:'Paused by you'}; const fresh = liveInfo();
                             [S.live, S.shift] = old; return [paused, on, fresh.title, fresh.label];
                         }""")
                         assert 'Paused' in said[0] and 'Working' in said[1], said
                         assert said[2:] == ['Getting started', 'On'], "an old pause reason must not follow a new start"
+                        stopped = page.evaluate("""() => {
+                            const old = [S.live, S.shift, S.projects];
+                            S.shift = {...old[1], active:true}; S.live = {mode:'off'};
+                            S.projects = old[2].map(p => ({...p, enabled:false})); const title = liveInfo().title;
+                            [S.live, S.shift, S.projects] = old; return title;
+                        }""")
+                        assert stopped == 'No game is switched on', stopped
+                        words = page.evaluate("""() => {
+                            typed.s_paceWeek = '1'; const spread = paceWords(); typed.s_paceWeek = '0'; const soon = paceWords();
+                            delete typed.s_paceWeek; return [spread, soon];
+                        }""")
+                        assert words[0] != words[1] and 'until your limit' in words[1], "the explanation follows the picked choice"
                         # Settings: keyboard stays inside, Escape closes, nothing runs off the edge.
                         page.locator('[data-act="settings"]:visible').click()
                         page.evaluate("W.moreSettings = false; render()")

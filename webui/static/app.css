@@ -306,3 +306,20 @@ canvas.pix{display:block;width:100%;height:170px;border-radius:16px;margin-botto
 .wiz-games .how{margin-top:16px}
 .wiz-first .hello{margin-top:3vh}
 @media (max-width:760px){.folder.other{padding-left:46px}.two{flex-direction:column}.askrow canvas.pix{width:92px;height:112px}.legal{margin-top:26px}}
+
+/* ---------- picture tiles ---------- */
+.askrow{gap:22px}.askrow canvas.pix{width:132px;height:158px}.bubble h1{font-size:32px}
+.folders{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px}
+.folders .folder{position:relative;flex-direction:column;align-items:center;justify-content:center;gap:12px;text-align:center;padding:26px 14px 20px;min-height:178px}
+.folders .folder .chk{position:absolute;top:14px;left:14px}.folders .art{width:86px;height:72px}.folders .ico{width:auto}.folders .names{flex:none;justify-items:center;max-width:100%;overflow-wrap:anywhere}
+.provs{grid-template-columns:1fr 1fr;gap:14px}
+.provs .prov:not(.slim){position:relative;flex-direction:column;justify-content:center;gap:12px;text-align:center;padding:28px 14px 22px;min-height:206px}.provs .prov:not(.slim) .art{width:86px;height:72px}.provs .prov:not(.slim) .ico{width:auto}.provs .prov:not(.slim) .names{flex:none;justify-items:center}.provs .prov:not(.slim) .dotmark{position:absolute;top:14px;right:14px}
+.prov.slim{grid-column:1/-1;padding:14px 20px}.prov.slim .names b{font-size:16px;font-weight:500}.provs>.err{grid-column:1/-1}
+.next1{text-align:center}.wiz-ai .hint{text-align:center}
+.quiet{padding:4px 18px;font-size:15px}.consent{margin-bottom:16px}.consent li.warn .btn{margin:10px 0 2px;display:flex;width:max-content}.consent li.warn b{font-size:18px;display:block;margin-bottom:3px}.consent li.warn::before{top:.4em}
+.wiz-first{min-height:100vh;display:flex;flex-direction:column;justify-content:center;padding-top:24px}.wiz-first .hello{margin:0}
+@media (max-width:760px){.askrow canvas.pix{width:104px;height:126px}.bubble h1{font-size:23px}.folders{grid-template-columns:1fr 1fr;gap:10px}.folders .folder{min-height:140px;padding:22px 10px 14px}.folders .art,.provs .prov:not(.slim) .art{width:64px;height:54px}.provs{gap:10px}.provs .prov:not(.slim){min-height:170px;padding:26px 8px 14px}.folder.other{padding-left:10px}
+  .game-nav .btn.ghost[data-act=back]{width:54px;font-size:0;padding:15px 0;flex:none}.game-nav .btn.ghost[data-act=back]::before{content:'←';font-size:20px}
+  .wiz-first{justify-content:flex-start}.quiet{padding:4px}}
+.stopafter{width:100%;justify-content:center;margin-top:10px}.added{margin-top:14px}.added summary{cursor:pointer;color:var(--mute);font-size:14px;text-decoration:underline;text-underline-offset:3px}
+.d .fight{margin-bottom:24px}
