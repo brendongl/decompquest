@@ -388,7 +388,7 @@
       <p class="demo-lead">You changed ${plural(own, 'piece')}, so the game no longer matches the original. Pick an amber block to put it back.</p>` : `<h1>The whole game matches.</h1>
       <p class="demo-lead">All ${data.pieces.length} pieces are the same as the original. It took the AI ${tries} tries.</p>
       <p class="demo-lead">The game you see is running on the pieces that were just built.</p>`}
-      <button class="btn demo-go" data-act="demodone">Now do it for a real game</button>
+      <button class="btn demo-go" data-act="demoreal">Now do it for a real game</button>
       <div class="demo-more"><h2>Do not take our word for it</h2>
       <p>Pick any block and change a number. You will see the check fail, and the game change.</p>
       <div class="pills"><button type="button" class="btn ghost sm" data-try="hop">Change the hop</button><button type="button" class="btn ghost sm" data-try="paint">Change the colours</button><button type="button" class="btn ghost sm" data-try="*">Watch again</button></div></div>
@@ -491,7 +491,8 @@
     if (page) return;
     data = fresh; page = shell(); document.body.append(page); document.body.classList.add('in-demo');
     el('#app').inert = true; scrollTo(0, 0);
-    el('.demo-honest', page).innerHTML = `<b>Recorded:</b> the AI’s answers, written by ${safe(data.model)} on ${safe(new Date(data.recorded + 'T12:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }))}, mistakes included. <b>Happening now:</b> the building and the comparing. No sign-in, no internet, and nothing on this computer is changed.`;
+    const honest = el('.demo-honest', page); honest.textContent = 'The AI’s answers were recorded earlier, mistakes included. The building and comparing happen now. Nothing on this computer is changed.';
+    honest.title = `Written by ${data.model} on ${new Date(data.recorded + 'T12:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}`;
     game = new Game(el('canvas', page)); game.size(); moving = !calm();
     el('.demo-play', page).classList.toggle('hidden', moving);
     wire(); page.focus({ preventScroll: true }); game.draw(); loop(); start();
@@ -506,5 +507,11 @@
 
   DQ.actions.demo = open;
   // Close and show the first setup screen (or the dashboard when setup is already finished).
+  // "Now do it for a real game" means just that: straight to looking for games.
+  DQ.actions.demoreal = async () => {
+    await DQ.actions.demodone();
+    if (S.config.setupDone) { W.forceWizard = true; W.showDone = false; W.selected = null; }
+    return S.canConfigure ? wizardActions.findgames() : undefined;
+  };
   DQ.actions.demodone = async () => { close(); W.err = ''; wizardActions.demodone(); scrollTo(0, 0); await refresh(); };
 })();

@@ -109,6 +109,10 @@ def check_first_run(browser, app_bin, width, height):
             assert page.locator(".proj").count() == 1, "one row per game, not one per team"
             assert page.locator(".proj .chk.on").count() == 1, "matches start ticked"
             assert page.locator("#game-injection, #file-injection").count() == 0
+            page.locator('details.how summary').click()
+            page.wait_for_timeout(3300)
+            assert page.evaluate("document.querySelector('details.how').open"), "an opened explanation must stay open"
+            page.locator('details.how summary').click()
             page.locator('[data-act="unused"]').click()
             assert "European version" in page.locator(".leftout").inner_text()
             assert page.locator("#file-injection").count() == 0
@@ -123,7 +127,7 @@ def check_first_run(browser, app_bin, width, height):
             click('[data-act="usematches"]')
             page.wait_for_selector('[data-act="install"][data-p="claude"]')
             text = page.locator("#app").inner_text()
-            assert "free helper app (Claude Code)" in text and "Sign in to Claude" in text and "We never see your password" in text
+            assert "free helper app: Claude Code or Codex" in text and "Continue with Claude" in text and "We never see your password" in text
             assert "API key" in text
             fits()
             click('[data-act="install"][data-p="claude"]')
@@ -478,6 +482,14 @@ def main():
                             delete typed.s_paceWeek; return [spread, soon];
                         }""")
                         assert words[0] != words[1] and 'until your limit' in words[1], "the explanation follows the picked choice"
+                        # With its only game switched off, the main button offers the thing that helps.
+                        button = page.evaluate("""() => {
+                            const old = [S.shift, S.projects, W.forceWizard]; W.forceWizard = false;
+                            S.shift = {...old[0], active:true}; S.projects = old[1].map((p, i) => ({...p, selected:i === 0, enabled:false}));
+                            const box = document.createElement('div'); box.innerHTML = dashboard();
+                            [S.shift, S.projects, W.forceWizard] = old; const b = box.querySelector('.hero .btn'); return [b.dataset.act, b.textContent.slice(0, 5)];
+                        }""")
+                        assert button == ['gametoggle', 'Start'], button
                         # Settings: keyboard stays inside, Escape closes, nothing runs off the edge.
                         page.locator('[data-act="settings"]:visible').click()
                         page.evaluate("W.moreSettings = false; render()")
@@ -494,11 +506,13 @@ def main():
                         page.locator('[data-act="settings"]:visible').click()
                         page.locator('[data-act="changeai"]').click()
                         page.wait_for_selector('.wiz-ai')
-                        page.locator('[data-act="pickprov"][data-p="codex"]').click()
+                        page.route('**/api/provider/*', lambda route: route.fulfill(json={'ok': True}))  # never install or sign in here
+                        page.locator('.prov[data-p="codex"]').click()
                         page.wait_for_function("S.config.provider === 'codex'")
                         page.locator('[data-act="back"]').click()
                         page.wait_for_selector('.dash', state='attached')
                         assert not page.evaluate("W.forceWizard || W.aiOnly")
+                        page.unroute('**/api/provider/*')
                         # Every service has its own model names, so changing the service changes the model.
                         page.evaluate("async () => { await setCfg({provider:'api', apiVendor:'openrouter', apiModel:'anthropic/claude-sonnet-5.6'}); W.forceWizard = true; go('ai'); }")
                         page.locator('#apiVendor').select_option('anthropic')

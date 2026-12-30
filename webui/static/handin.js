@@ -79,7 +79,7 @@
 
   function settings() {
     const h = H();
-    if (h.disabled) return `<div class="card" style="margin-top:14px;padding:14px"><b>Sending finished work</b><p><small>This version keeps all finished work on this computer. Nothing is sent to any game team.</small></p></div>`;
+    if (h.disabled) return ''; // one line under the detailed settings says so
     const yes = h.projects.filter(p => p.saidYes);
     return `<div class="card" style="margin-top:14px;padding:14px"><b>Sending finished work</b>
       <p style="margin-top:6px"><small>${h.signedIn ? `Signed in to GitHub as ${esc(h.user)}.` : 'Not signed in to GitHub. You are asked when your first piece is ready.'}</small></p>

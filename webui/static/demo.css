@@ -106,3 +106,4 @@ textarea.demo-code:focus{border-color:var(--acc)}
   .demo-more .pills .btn,.demo-work>.pills .btn{padding:10px 13px;font-size:14px}
 }
 @media (prefers-reduced-motion:reduce){.demo *{animation:none!important;transition:none!important}}
+@media (min-width:761px){.demo-work>.demo-verdict{position:sticky;bottom:calc(-1*clamp(16px,1.5vw,28px));background:var(--panel);padding:10px 0 12px;margin-top:auto}}
