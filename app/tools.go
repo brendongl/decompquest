@@ -431,25 +431,38 @@ func buildUVEnv(env []string) []string {
 	return append(clean, "UV_PYTHON_INSTALL_DIR="+filepath.Join(toolsDir(), "python"), "UV_CACHE_DIR="+filepath.Join(toolsDir(), "uv-cache"))
 }
 
+var downloadUV = func() error {
+	arch, tri := archTriple()
+	ext := ".tar.gz"
+	if runtime.GOOS == "windows" {
+		ext = ".zip"
+	}
+	name, url, _ := latestAsset("astral-sh/uv", "uv-"+arch+"-"+tri+ext)
+	return installAsset("buildtools", name, url, regexp.MustCompile(`^uv(\.exe)?$`), "uv")
+}
+
+// The installer can disappear independently of the Python environment it created.
+func ensureUV() (string, error) {
+	uv := filepath.Join(toolsDir(), "bin", exe("uv"))
+	if !fileExists(uv) {
+		if err := downloadUV(); err != nil {
+			setInstall("buildtools", "Could not get uv", err, false)
+			return "", err
+		}
+	}
+	return uv, nil
+}
+
 func ensureBuildTools() error {
 	key := "buildtools"
 	if fileExists(venvBin("python")) && fileExists(venvBin("ninja")) && (runtime.GOOS != "windows" || certEnv() != nil) {
 		setInstall(key, "Ready", nil, true)
 		return nil
 	}
-	arch, tri := archTriple()
-	if findTool("uv") == "" || !strings.HasPrefix(findTool("uv"), toolsDir()) {
-		ext := ".tar.gz"
-		if runtime.GOOS == "windows" {
-			ext = ".zip"
-		}
-		name, url, _ := latestAsset("astral-sh/uv", "uv-"+arch+"-"+tri+ext)
-		if err := installAsset(key, name, url, regexp.MustCompile(`^uv(\.exe)?$`), "uv"); err != nil {
-			setInstall(key, "Could not get uv", err, false)
-			return err
-		}
+	uv, err := ensureUV()
+	if err != nil {
+		return err
 	}
-	uv := filepath.Join(toolsDir(), "bin", exe("uv"))
 	env := buildUVEnv(os.Environ())
 	run := func(step string, args ...string) error {
 		setInstall(key, step, nil, false)

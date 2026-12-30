@@ -141,10 +141,14 @@ func ensureProjectPackages(ctx context.Context, p Project) error {
 	if got, err := os.ReadFile(stamp); err == nil && string(got) == string(want) {
 		return nil
 	}
+	uv, err := ensureUV()
+	if err != nil {
+		return fmt.Errorf("could not get the Python package installer for %s. Your game and saved work are unchanged. Check your internet connection. The app will retry automatically. (%w)", p.Game, err)
+	}
 	setupProgress("proj:"+p.ID, "Getting Python packages for "+p.Game+", one time only (about 27 MB)")
 	// Ready-made packages only: building one would run its own setup code.
 	args := append([]string{"--no-config", "pip", "install", "--python", venvBin("python"), "--only-binary", ":all:", "--no-deps"}, packages...)
-	cmd := limitedCmd(ctx, toolsDir(), nil, filepath.Join(toolsDir(), "bin", exe("uv")), args...)
+	cmd := limitedCmd(ctx, toolsDir(), nil, uv, args...)
 	cmd.Env = buildUVEnv(cmd.Env)
 	out, err := runCaptured(cmd)
 	if err != nil {
