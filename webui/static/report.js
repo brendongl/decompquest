@@ -138,13 +138,13 @@
     const c = everyone();
     const [label, value, sub] = c
       ? ['Everyone together', n(c.pieces), `pieces by ${some(c.helpers, 'person', 'people')} in ${some(c.games, 'game', 'games')}`]
-      : ['Games you helped', n(mine().games), join() ? '<button class="textlink" data-act="settings">See everyone’s total</button>' : 'with verified pieces'];
+      : ['Games you helped', n(mine().games), join() ? '<button class="textlink" data-act="settings">See everyone’s total</button>' : 'with finished pieces'];
     return `<div class="card"><small>${label}</small><div class="mono" style="font-size:34px;font-weight:700;margin-top:6px">${value}</div><small>${sub}</small></div>`;
   });
   DQ.on('communityPanel', () => {
     const c = everyone(), m = mine();
     const card = (label, value, sub, color) => `<div class="card"><small>${label}</small><div class="mono" style="font-size:30px;font-weight:700;${color ? 'color:' + color : ''}">${value}</div><small>${sub}</small></div>`;
-    return card('Your verified pieces', n(m.verified), `${n(m.accepted)} accepted by game teams`, 'var(--acc)')
+    return card('Your finished pieces', n(m.verified), `${n(m.accepted)} accepted by game teams`, 'var(--acc)')
       + (c ? card('Everyone together', n(c.pieces), `${n(c.accepted)} accepted · ${some(c.helpers, 'person', 'people')} · ${some(c.games, 'game', 'games')}`, 'var(--acc2)')
         : join() ? '<div class="card"><p style="font-size:14px;margin-bottom:10px">Share your totals to see what everyone has done together.</p><button class="btn ghost sm" data-act="settings">Open settings</button></div>' : '');
   });
@@ -154,7 +154,7 @@
   DQ.on('settings', () => {
     const m = mine(), c = everyone(), on = S.config.statsOptIn;
     const sent = (info && info.sent || []).slice(0, 5).filter(r => /^https?:\/\//.test(r.link));
-    return `<div class="card" style="margin-top:14px;padding:14px"><b>Something not working?</b><p><small>Tell us what happened. You see the whole report before it is sent, and you do not need an account.</small></p>
+    return `<div class="card" style="margin-top:14px;padding:14px"><b>Something not working?</b><p><small>${info && info.service ? 'Tell us what happened. You see the whole report before it is sent, and you do not need an account.' : 'Tell us what happened. You see the whole report before you share it.'}</small></p>
         <button class="btn ghost sm" data-act="report" style="margin-top:8px">Report a problem</button>
         ${sent.length ? `<p style="margin-top:12px;font-size:14px">${sent.map(r => `<a href="${esc(r.link)}" target="_blank" rel="noopener">Report from ${esc(new Date(r.sent).toLocaleDateString())}</a>`).join('<br>')}</p>` : ''}</div>
       <div class="card" style="margin-top:14px;padding:14px"><b>Totals</b>

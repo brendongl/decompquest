@@ -25,6 +25,18 @@ let tab = 'shift';       // phone tab
 let W = { provider: null, hw: null, projects: null, filter: 'All', search: '', selected: null, games: {}, err: '', trail: [], team: {}, folders: null, library: null };
 let modal = null;
 const STEPS = 4;
+// Small pixel pictures in the same style as the fighter: one letter is one square.
+const PX = { a: '#ffb547', d: '#c77f1c', g: '#7cf2c4', e: '#2f9f7c', w: '#eef0ff', m: '#9aa0c8', p: '#ff6fa8' };
+const art = rows => `<svg class="art" viewBox="0 0 ${rows[0].length} ${rows.length}" shape-rendering="crispEdges" aria-hidden="true">${rows.map((r, y) => [...r].map((k, x) => PX[k] ? `<rect x="${x}" y="${y}" width="1.02" height="1.02" fill="${PX[k]}"/>` : '').join('')).join('')}</svg>`;
+const ART = {
+  folder: art(['............', '.aaaa.......', '.aaaaaaaaaa.', '.dddddddddd.', '.aaaaaaaaaa.', '.aaaaaaaaaa.', '.aaaaaaaaaa.', '.aaaaaaaaaa.', '.dddddddddd.', '............']),
+  disc: art(['....wwww....', '..wwwwwwmm..', '.wwwwwwmmmm.', '.wwwwmmmmmm.', 'wwwwm..mmmmm', 'wwwww..mggmm', '.wwwwwwgggg.', '.wwwwwwwggg.', '..wwwwwwww..', '....wwww....']),
+  chat: art(['.gggggggggg.', 'gggggggggggg', 'ggeegeegeegg', 'ggeegeegeegg', 'gggggggggggg', '.gggggggggg.', '..ggg.......', '..gg........', '..g.........', '............']),
+  key: art(['............', '..aaa.......', '.aa.aa......', '.a...aaaaaaa', '.a...aaaaaaa', '.aa.aa..a.a.', '..aaa...a.a.', '............', '............', '............']),
+  gauge: art(['............', '............', '..........g.', '.......g..g.', '.......g..g.', '....g..g..g.', '....g..g..g.', '.g..g..g..g.', '.g..g..g..g.', '............']),
+};
+// Drawn, because the pause sign is missing or tiny in many fonts.
+const ICON = { pause: '<svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="2" width="4" height="12" rx="1"/><rect x="9" y="2" width="4" height="12" rx="1"/></svg>', play: '<svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.2v11.6a.8.8 0 0 0 1.2.7l9-5.8a.8.8 0 0 0 0-1.4l-9-5.8A.8.8 0 0 0 4 2.2z"/></svg>' };
 
 async function refresh() {
   try { S = await api('api/state'); offline = false; } catch (e) { offline = true; render(); return; }
@@ -36,7 +48,21 @@ async function refresh() {
 
 // Text the user is typing but hasn't saved yet survives re-renders (keyed by input id).
 const typed = {};
-document.addEventListener('input', e => { const t = e.target; if (t.id && t.type !== 'range' && t.type !== 'file') typed[t.id] = t.value; });
+// It listens first (capture), because a field's own handler may redraw the page straight away.
+document.addEventListener('input', e => {
+  const t = e.target; if (!t.id || t.type === 'range' || t.type === 'file') return;
+  const was = typed[t.id]; typed[t.id] = t.value;
+  if (t.id === 'apiKey' && !was !== !t.value) render(); // the bottom button wakes up with the first letter
+}, true);
+// Settings and the other pop-ups: Escape closes, Tab stays inside.
+document.addEventListener('keydown', e => {
+  const box = modal && $('.modal-bg .modal'); if (!box || $('dialog[open]')) return;
+  if (e.key === 'Escape') { modal = null; render(); return; }
+  if (e.key !== 'Tab') return;
+  const all = [...box.querySelectorAll('button:not([disabled]), input:not([disabled]), select, textarea, a[href]')].filter(el => el.getClientRects().length);
+  const at = all.indexOf(document.activeElement), to = e.shiftKey ? (at <= 0 ? all.length - 1 : -1) : (at < 0 || at === all.length - 1 ? 0 : -1);
+  if (to >= 0 && all[to]) { e.preventDefault(); all[to].focus(); }
+});
 function html() {
   let page = '';
   if (!S && offline) page = `<div class="wiz"><div style="margin-bottom:6px">${LOGO(56)}</div><h1>DecompQuest is offline</h1><p class="sub">This page is saved on your device, but it cannot reach DecompQuest on the computer. Make sure the computer is on and DecompQuest is running. This page will reconnect by itself.</p></div>`;
@@ -57,6 +83,7 @@ function render() {
   if (step === 'first' && next === lastPage) return; // let the first screen's animation finish
   lastPage = next;
   const a = document.activeElement, focus = a && a.id, caret = a && a.selectionStart;
+  if (a) a.onchange = null; // taking a half-typed field away must not save it (it cut off API keys)
   app.innerHTML = next;
   for (const [id, v] of Object.entries(typed)) { const el = $('#' + id); if (el && el.value !== v) el.value = v; }
   if (focus && $('#' + focus)) { const el = $('#' + focus); el.focus(); try { if (caret != null) el.setSelectionRange(caret, caret); } catch (e) { } }
@@ -76,13 +103,17 @@ function softRender() {
 const PHASE = { find: 1, matches: 2, none: 2, list: 2, files: 2, later: 2, ai: 3, limits: 4 };
 const stepsBar = () => W.forceWizard ? '' : `<div class="steps" role="img" aria-label="Step ${PHASE[step]} of ${STEPS}">${Array.from({ length: STEPS }, (_, i) => `<i class="${i < PHASE[step] ? 'on' : ''}"></i>`).join('')}</div>`;
 const foot = (next, label = 'Next →', back = true, disabled = false) =>
-  `<div class="foot">${back ? `<button class="btn ghost" data-act="back">Back</button>` : '<span></span>'}<button class="btn" data-act="${next}" ${disabled ? 'disabled' : ''}>${label}</button></div>`;
+  bar(back ? '<button class="btn ghost" data-act="back">Back</button>' : '<span></span>', `<button class="btn" data-act="${next}" ${disabled ? 'disabled' : ''}>${label}</button>`);
+// The main button sits in the same place on every setup screen.
+const bar = (left, right) => `<div class="game-nav"><div class="foot ${left === '<span></span>' ? 'only' : ''}">${left}${right}</div></div>`;
+// The fighter from the first screen asks every question, so each step looks and reads the same.
+const askRow = (title, sub = '') => `<div class="askrow">${DQ.scene('ask')}<div class="bubble"><h1>${title}</h1>${sub ? `<p>${sub}</p>` : ''}</div></div>`;
 const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 
 function wizard() {
   const screens = { first: wFirst, find: wFind, matches: wMatches, none: wNone, list: wList, files: wFiles, later: wLater, ai: wAI, limits: wLimits, done: wDone };
   if (!screens[step] || (step === 'first' && W.forceWizard)) step = W.forceWizard ? 'find' : 'first';
-  return `<div class="wiz wiz-${step} ${step === 'list' || step === 'matches' ? 'wiz-games' : ''}">${screens[step]()}</div>`;
+  return `<div class="wiz wiz-${step} ${step === 'first' ? '' : 'wiz-games'}">${screens[step]()}</div>`;
 }
 
 // go() remembers the way so Back always returns to the screen the player came from.
@@ -98,35 +129,40 @@ function goBack() {
 const MATCH_BYTES = ['94', '21', 'FF', 'F0', '7C', '08', '02', 'A6'];
 function wFirst() {
   const row = (label, cls) => `<div class="bytes ${cls}"><small>${label}</small><div class="mono">${MATCH_BYTES.map((b, i) => `<i style="--i:${i}">${b}</i>`).join('')}</div></div>`;
-  return `<div class="first-logo">${LOGO(56)}</div>
-  <h1>Hey gamer 👋</h1>
-  <p class="sub">Fans are rebuilding the code of classic games, one small piece at a time, so the games can be preserved and run anywhere. Your AI can rebuild pieces too, in its leftover time.</p>
-  <div class="row first-go"><button class="btn" data-act="findgames">Find my games</button>${DQ.actions.demo ? '<button class="btn ghost" data-act="demo">Try the demo</button>' : ''}</div>
+  return `<div class="hello">${DQ.scene('fight')}<div><div class="first-logo">${LOGO(56)}</div>
+  <h1>Help bring classic games back</h1>
+  <p class="sub">Fans rebuild old games piece by piece. Your AI can help while you do something else.</p>
+  <div class="first-go"><button class="btn" data-act="findgames">Find my games</button>${DQ.actions.demo ? '<button class="btn ghost" data-act="demo">Try the demo</button>' : ''}</div></div></div>
+  <div class="need"><b>You need</b><span><i>${ART.disc}</i>Your own copy of a game</span><span><i>${ART.chat}</i>A paid Claude or ChatGPT plan</span></div>
+  <details class="how"><summary>How does it know a piece is right?</summary>
   <div class="card match" aria-hidden="true">${row('The original game', 'want')}${row('The piece your AI wrote', 'got')}</div>
-  <p class="first-note">A piece only counts when every byte is the same as the original. DecompQuest checks that on your computer, against your own copy of the game. Your game files are never uploaded.</p>`;
+  <p class="first-note">A piece only counts when it is exactly the same as the original, down to the last number. DecompQuest checks that on your computer, against your own copy.</p></details>`;
 }
 
 /* ---------- find: which folders to look in ---------- */
+// A folder is shown by name and place; the full path is there for screen readers and on hover.
+const pathParts = path => path.split(/[\\/]/).filter(Boolean);
+const folderName = path => pathParts(path).pop() || path;
+const folderPlace = path => { const up = pathParts(path).slice(0, -1); return !up.length ? 'Drive' : /^(home|Users)$/i.test(up[up.length - 2] || '') || up[up.length - 1] === 'home' ? 'In your home folder' : 'In ' + up.slice(-2).join(' › '); };
 function wFind() {
   const L = W.library || {}, F = W.folders;
   const n = F ? F.filter(f => f.on).length : 0;
   if (L.running) return `${stepsBar()}
-  <h1>Looking for your games</h1><p class="sub">Only the label of each disc is read, so this is quick. Your files are not changed.</p>
+  ${DQ.scene('run')}<h1>Looking for your games</h1><p class="sub">This is quick. Your files are not changed.</p>
   <div class="card scan" role="status"><div class="scan-n"><b class="mono">${num(L.checked)}</b> ${num(L.checked) === 1 ? 'file' : 'files'} checked<br><b class="mono hit">${num(L.matched)}</b> ${num(L.matched) === 1 ? 'game' : 'games'} you can help</div>
-    <p>${esc(L.message || '')}</p><small class="mono clip">${esc(L.current || '')}</small></div>
-  <div class="foot"><button class="btn ghost" data-act="librarycancel">Stop looking</button></div>`;
-  const rows = !F ? '<div class="card"><small>Checking where games are usually kept…</small></div>' : F.map((f, i) => `<button class="card click folder ${f.on ? 'sel' : ''}" data-act="togglefolder" data-i="${i}" role="checkbox" aria-checked="${!!f.on}"><span class="chk ${f.on ? 'on' : ''}">${f.on ? '✓' : ''}</span><span class="mono path">${esc(f.path)}</span>${f.source === 'dolphin' ? '<span class="pill ok">Your Dolphin games</span>' : ''}</button>`).join('');
+    <p>${esc(L.message || '')}</p><small class="mono clip">${esc(L.current || '')}</small>${W.helper && !W.helper.ready ? `<small>The first time, it also gets a small free disc reader (about ${num(W.helper.mb)} MB).</small>` : ''}</div>
+  ${bar('<button class="btn ghost" data-act="librarycancel">Stop looking</button>', '<span></span>')}`;
+  const rows = !F ? '<div class="card folder ghosted" role="status"><span class="ico">${ART.folder}</span><span class="names"><b>Looking for your game folders…</b></span></div>' : F.map((f, i) => `<button class="card click folder ${f.on ? 'sel' : ''}" data-act="togglefolder" data-i="${i}" role="checkbox" aria-checked="${!!f.on}"><span class="chk ${f.on ? 'on' : ''}">${f.on ? '✓' : ''}</span><span class="ico">${ART.folder}</span><span class="names" title="${esc(f.path)}"><b>${esc(folderName(f.path))}</b><small>${f.source === 'dolphin' ? 'Your Dolphin games' : esc(folderPlace(f.path))}</small><small class="path sr">${esc(f.path)}</small></span></button>`).join('');
   const typePath = W.typePath || S.isRemote;
   return `${stepsBar()}
-  <h1>Where are your games?</h1><p class="sub">Tick the folders DecompQuest may look in, subfolders included. It opens nothing else, and it never changes or uploads your files.</p>
+  ${askRow('Where are your games?', 'We only look. Nothing is changed or uploaded.')}
   <div class="folders">${rows}</div>
   ${F && !F.length ? '<p class="hint">No usual game folder was found on this computer. Choose the one that holds your disc images.</p>' : ''}
   <div class="row folder-more">${S.isRemote ? '' : '<button class="btn ghost sm" data-act="librarypick">Choose another folder…</button>'}${typePath ? '' : '<button class="linkbtn" data-act="typepath">Type a folder path</button>'}</div>
   ${typePath ? `<div class="row typepath"><input id="library-path" class="field mono" placeholder="Full folder path" aria-label="Game folder path"><button class="btn ghost sm" data-act="addpath">Add folder</button></div>${S.isRemote ? '<small class="hint">This is a folder on the computer running DecompQuest. With Docker, share the folder with the container first.</small>' : ''}` : ''}
   ${L.message && !L.done ? `<p class="hint" role="status">${esc(L.message)}</p>` : ''}
-  ${W.helper && !W.helper.ready ? `<p class="hint">If a GameCube or Wii disc turns up, DecompQuest first gets a small free disc reader (about ${num(W.helper.mb)} MB, one time).</p>` : ''}
   <p class="hint"><button class="linkbtn" data-act="showlist">See which games work today</button></p>
-  ${foot('libraryscan', n > 1 ? `Scan ${n} folders` : 'Scan this folder', true, !n)}`;
+  ${foot('libraryscan', n > 1 ? `Look in ${n} folders` : n || !F ? 'Look for my games' : 'Tick a folder first', true, !n)}`;
 }
 
 /* ---------- projects as one row per game ---------- */
@@ -151,23 +187,23 @@ function projRow(p, group) {
   const on = W.selected.has(p.id);
   const added = W.forceWizard && p.selected && p.gameOk;
   const experimental = ['ps2-stretch-panic', 'n64-gex'].includes(p.template);
-  const badge = p.aiPolicy === 'welcomes' ? '<span class="pill ok">Welcomes AI</span>' : p.aiPolicy === 'assisted' ? '' : '<span class="pill">AI permission unconfirmed</span>';
+  const unsure = p.aiPolicy !== 'welcomes' && p.aiPolicy !== 'assisted';
   const m = matchFor(p.id), done = num(p.nowPct ?? p.progressPct);
   const others = group ? group.teams.filter(t => t.id !== p.id) : [];
   const open = group && W.open === group.key;
+  const pills = (added ? '<span class="pill ok">✓ Already added</span>' : '') + (unsure ? '<span class="pill">AI permission unconfirmed</span>' : '') + (experimental ? '<span class="pill warn">Still being tested</span>' : '');
   return `<div class="card proj ${on ? 'sel' : ''}"><button class="proj-main" ${added ? 'disabled' : `data-act="toggleproj" data-id="${esc(p.id)}"`} role="checkbox" aria-checked="${on}">
       ${added ? '' : `<span class="chk ${on ? 'on' : ''}">${on ? '✓' : ''}</span>`}<span class="cover" style="background:${col(p.color)}">${esc(p.emoji || '🎮')}</span>
-      <span class="proj-t"><b>${esc(p.game)}</b><small>${esc(consoleOf(p))} · ${esc(versionWords(p))}</small>${m ? `<small class="mono clip">${esc(m.file)}</small>` : ''}</span>
-      <span class="proj-pct"><b class="mono">${done >= 99.95 ? 100 : done.toFixed(0)}%</b><small>rebuilt</small></span></button>
-    <div class="proj-more ${added ? 'nochk' : ''}">${added ? '<span class="pill ok">✓ Already added</span>' : ''}${badge}${experimental ? '<span class="pill warn">Experimental adapter</span>' : ''}<a href="https://github.com/${esc(p.repo)}" target="_blank" rel="noopener" title="${esc(activityLabel(p))}">Team ${esc(teamOf(p))} ↗</a>
-      ${others.length ? `<button class="linkbtn" data-act="otherteams" data-k="${esc(group.key)}" aria-expanded="${!!open}">Other teams (${others.length})</button>` : ''}</div>
+      <span class="proj-t"><b>${esc(p.game.replace(/ \(AI-assisted fork\)$/, ''))}</b><small>${esc(consoleOf(p))} · ${esc(versionWords(p))}</small></span>
+      <span class="proj-pct"><b class="mono">${done >= 99.95 ? 100 : done.toFixed(0)}%</b><small>rebuilt so far</small></span></button>
+    <div class="proj-more ${added ? 'nochk' : ''}">${pills}${group ? `<button class="linkbtn" data-act="otherteams" data-k="${esc(group.key)}" aria-expanded="${!!open}">${open ? 'Hide' : others.length ? `Who rebuilds this? (${group.teams.length} teams)` : 'Who rebuilds this?'}</button>` : ''}</div>
     ${m && !m.exact ? '<small class="proj-note">The label is right. The exact version is checked when the game is copied in.</small>' : ''}
-    ${experimental && p.supportNote ? `<small class="proj-note">${esc(p.supportNote)}</small>` : ''}
-    ${open ? `<div class="teams"><small>These teams rebuild the same game separately. Your work goes to the one you pick.</small>${others.map(t => `<div><span><b>${esc(teamOf(t))}</b><small>${num(t.nowPct ?? t.progressPct).toFixed(0)}% rebuilt · ${esc(activityLabel(t))}</small></span><button class="btn ghost sm" data-act="useteam" data-k="${esc(group.key)}" data-id="${esc(t.id)}">Help this team</button></div>`).join('')}</div>` : ''}</div>`;
+    ${experimental ? '<small class="proj-note">This one may not work on every computer.</small>' : ''}
+    ${open ? `<div class="teams"><small>${others.length ? 'These teams rebuild the same game separately. Your work goes to the one you pick.' : 'A team of fans. Your work goes to them.'}</small><div><span><b>${esc(teamOf(p))}</b><small>${m ? `Your file: ${esc(m.file)} · ` : ''}${esc(activityLabel(p))}${experimental && p.supportNote ? ' · ' + esc(p.supportNote) : ''}</small></span><a class="btn ghost sm" href="https://github.com/${esc(p.repo)}" target="_blank" rel="noopener">Their page ↗</a></div>${others.map(t => `<div><span><b>${esc(teamOf(t))}</b><small>${num(t.nowPct ?? t.progressPct).toFixed(0)}% rebuilt · ${esc(activityLabel(t))}</small></span><button class="btn ghost sm" data-act="useteam" data-k="${esc(group.key)}" data-id="${esc(t.id)}">Help this team</button></div>`).join('')}</div>` : ''}</div>`;
 }
 
 function activityTime(p) { const t = Date.parse(p.lastActivity); return Number.isFinite(t) ? t : 0; }
-function activityLabel(p) { return activityTime(p) ? `Last code push: ${new Date(activityTime(p)).toISOString().slice(0, 10)}` : 'Last code push: not known'; }
+function activityLabel(p) { return activityTime(p) ? `last worked on ${new Date(activityTime(p)).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })}` : 'last worked on: not known'; }
 function sortedProjects(ps) { return [...ps].sort((a, b) => activityTime(b) - activityTime(a) || a.game.localeCompare(b.game) || a.id.localeCompare(b.id)); }
 function formatClock(value) { return new Date(value).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hourCycle: S.config.timeFormat === '12h' ? 'h12' : 'h23' }); }
 function copyETA(g) {
@@ -181,11 +217,11 @@ function wMatches() {
   if (!W.selected) W.selected = new Set();
   const unused = L.problems || [];
   return `${stepsBar()}
-  <h1>You can help ${gs.length === 1 ? 'this game' : `these ${gs.length} games`}</h1><p class="sub">Found on this computer, and the right version for the team. Untick any you want to leave out.</p>
+  ${DQ.scene('ready')}<h1>You can help ${gs.length === 1 ? 'this game' : `these ${gs.length} games`}</h1><p class="sub">Found on this computer, and it is the right version.${gs.length > 1 ? ' Untick any you want to leave out.' : ''}</p>
   <div class="games">${gs.map(g => projRow(g.best, g)).join('')}</div>
   <p class="hint links">${unused.length ? `<button class="linkbtn" data-act="unused" aria-expanded="${!!W.unused}">Why other files were left out</button>` : ''}<button class="linkbtn" data-act="showlist">All games that work today</button></p>
   ${W.unused ? leftOut(unused) : ''}
-  <div class="game-nav">${foot('usematches', n ? `${W.forceWizard ? 'Add' : 'Help with'} ${n === 1 ? 'this game' : `these ${n} games`} →` : 'Tick at least one', true, !n)}</div>`;
+  ${foot('usematches', n ? `${W.forceWizard ? 'Add' : 'Help with'} ${n === 1 ? 'this game' : `these ${n} games`} →` : 'Tick at least one', true, !n)}`;
 }
 const leftOut = ps => `<div class="card leftout">${ps.map(p => `<p><b class="mono clip">${esc(p.file)}</b><small>${p.game ? esc(p.game) + ': ' : ''}${esc(p.message)}</small></p>`).join('')}</div>`;
 
@@ -203,39 +239,44 @@ function wNone() {
   <div class="card guide"><div><h2>Do you own one of these on disc?</h2><small>Dolphin's official guide shows how to copy your own GameCube and Wii discs to your computer.</small></div><a class="btn ghost sm" href="${DISC_GUIDE}" target="_blank" rel="noopener">Read Dolphin's guide ↗</a></div>
   ${DQ.actions.demo ? '<div class="card guide"><div><h2>See it work without a game</h2><small>The demo rebuilds a small game made for DecompQuest. It takes about a minute.</small></div><button class="btn ghost sm" data-act="demo">Try the demo</button></div>' : ''}
   <h2 class="gap">Games that work today</h2>${worksTable()}
-  <div class="foot"><button class="btn ghost" data-act="showlist">Pick a file</button><button class="btn" data-act="findgames">Look in another folder</button></div>`;
+  ${bar('<button class="btn ghost" data-act="showlist">Pick a file</button>', '<button class="btn" data-act="findgames">Look in another folder</button>')}`;
 }
 
 /* ---------- list + files: pick by hand ---------- */
 function wList() {
   if (!W.selected) W.selected = new Set(S.projects.filter(p => p.selected).map(p => p.id));
-  const all = gameGroups(sortedProjects(S.projects.filter(isAvailable))), later = S.projects.length - S.projects.filter(isAvailable).length;
+  const all = gameGroups(sortedProjects(S.projects.filter(isAvailable))), later = laterProjects().length;
   const consoles = ['All', ...new Set(all.map(g => consoleOf(g.best)))];
   const q = W.search.toLowerCase(), here = g => g.teams.some(p => matchFor(p.id) || p.gameOk);
   const shown = all.filter(g => (W.filter === 'All' || consoleOf(g.best) === W.filter) && (!q || g.best.game.toLowerCase().includes(q))).sort((a, b) => here(b) - here(a));
   const n = W.selected.size;
   return `${stepsBar()}
-  <h1>Games that work today</h1><p class="sub">Every team here welcomes AI help or already uses AI. Tick the games you own, then add your copy.</p>
+  ${askRow('Games that work today', 'Tick the ones you own. You add your copy next.')}
   <div class="filters">${consoles.map(cn => `<button class="pill ${W.filter === cn ? 'ok' : ''}" data-act="filter" data-c="${esc(cn)}" aria-pressed="${W.filter === cn}">${esc(cn)}</button>`).join('')}<input id="search" class="field" type="search" placeholder="Search games" aria-label="Search games" value="${esc(W.search)}"></div>
-  <div class="games">${shown.map(g => projRow(g.teams.find(p => W.selected.has(p.id)) || g.best, g)).join('') || '<div class="card"><small>No games match.</small></div>'}</div>
-  ${later ? `<p class="hint"><button class="linkbtn" data-act="showlater">Coming later: ${plural(later, 'more project')}</button></p>` : ''}
-  <div class="game-nav">${foot('savegames', n ? `Continue with ${plural(n, 'game')} →` : 'Tick at least one', true, !n)}</div>`;
+  <div class="games">${shown.map(g => projRow(g.teams.find(p => W.selected.has(p.id)) || g.best, g)).join('') || '<div class="card"><small>No game with that name works yet.</small></div>'}</div>
+  ${later ? `<p class="hint"><button class="linkbtn" data-act="showlater">Games that are not ready yet (${later})</button></p>` : ''}
+  ${foot('savegames', n ? `Continue with ${plural(n, 'game')} →` : 'Tick at least one', true, !n)}`;
 }
 
 function laterRow(p, why = '') {
   const unsure = p.aiPolicy !== 'welcomes' && p.aiPolicy !== 'assisted';
   return `<li><b>${esc(p.game)}</b><small>${esc(why.startsWith(consoleOf(p)) ? 'Team ' + teamOf(p) : consoleOf(p))}${unsure ? ' · AI permission unconfirmed' : ''}</small></li>`;
 }
+// A game one team already made ready is not "later", even when another team's version is.
+function laterProjects() {
+  const key = p => p.game + '|' + consoleOf(p), ready = new Set(S.projects.filter(isAvailable).map(key));
+  return S.projects.filter(p => !isAvailable(p) && !ready.has(key(p)));
+}
 function wLater() {
   const groups = new Map();
-  for (const p of S.projects.filter(p => !isAvailable(p))) { const k = p.later || 'Not supported yet'; groups.set(k, [...(groups.get(k) || []), p]); }
+  for (const p of laterProjects()) { const k = p.later || 'Not supported yet'; groups.set(k, [...(groups.get(k) || []), p]); }
   const rebuilt = 'Already fully rebuilt';
   const order = [...groups].sort((a, b) => (a[0] === rebuilt) - (b[0] === rebuilt) || b[1].length - a[1].length);
   return `${stepsBar()}
-  <h1>Coming later</h1><p class="sub">These projects do not run on this computer yet. Each group says what is missing.</p>
-  ${order.map(([why, ps]) => `<h2 class="gap">${esc(why)}</h2><ul class="works">${ps.sort((a, b) => a.game.localeCompare(b.game)).map(p => laterRow(p, why)).join('')}</ul>`).join('')}
+  <h1>Coming later</h1><p class="sub">These games cannot be helped from this computer yet. Tap a line to see its games.</p>
+  ${order.map(([why, ps]) => `<details class="card latergroup"><summary>${esc(why)} <small>${plural(ps.length, 'game')}</small></summary><ul class="works">${ps.sort((a, b) => a.game.localeCompare(b.game)).map(p => laterRow(p, why)).join('')}</ul></details>`).join('')}
   <p class="hint">Rebuilding a game yourself? <a href="https://decompquest.com/add.html" target="_blank" rel="noopener">Add your project</a></p>
-  <div class="foot"><button class="btn ghost" data-act="back">Back</button></div>`;
+  ${bar('<button class="btn ghost" data-act="back">Back</button>', '<span></span>')}`;
 }
 
 function wFiles() {
@@ -263,16 +304,24 @@ function wFiles() {
 }
 
 /* ---------- connect AI ---------- */
-function provCard(id, name, plan, tool) {
+function provCard(id, name, plan, icon) {
   const P = W.provider || {}, st = P[id] || {}, ins = (P.install || {})[id] || {}, lg = P.login || {};
   const sel = S.config.provider === id;
-  let action;
-  if (st.loggedIn) action = `<span class="pill ok">✓ ${tool} is signed in${st.account && st.account.length < 40 ? ' as ' + esc(st.account) : ''}</span>`;
-  else if (ins.step && !ins.done && !ins.error) action = `<span class="pill warn" role="status">${esc(ins.step)}…</span>`;
-  else if (lg.provider === id && lg.running) action = '<span class="pill warn" role="status">Finish in your browser…</span>';
-  else if (!st.installed) action = `<button class="btn ghost sm" data-act="install" data-p="${id}">Install ${tool} and sign in there</button>`;
-  else action = `<button class="btn ghost sm" data-act="login" data-p="${id}">Sign in to ${tool}</button>`;
-  return `<div class="card click prov ${sel ? 'sel' : ''}" data-act="pickprov" data-p="${id}"><h2>${name}</h2><small>${plan}</small><div class="prov-act">${action}</div>${ins.error ? `<div class="err">${esc(ins.error)}</div>` : ''}</div>`;
+  let state = '';
+  if (st.loggedIn) state = `<span class="pill ok">✓ Connected${st.account && st.account.length < 40 ? ' as ' + esc(st.account) : ''}</span>`;
+  else if (ins.step && !ins.done && !ins.error) state = `<span class="pill warn" role="status">${esc(ins.step)}…</span>`;
+  else if (lg.provider === id && lg.running) state = '<span class="pill warn" role="status">Finish in your browser…</span>';
+  return `<button class="card click prov ${sel ? 'sel' : ''}" data-act="pickprov" data-p="${id}" role="radio" aria-checked="${sel}"><span class="ico">${icon}</span><span class="names"><b>${name}</b><small>${plan}</small></span>${state}<span class="dotmark"></span></button>${ins.error ? `<div class="err">${esc(ins.error)}</div>` : ''}`;
+}
+// The bottom button always carries the next thing to do for the picked AI.
+function aiButton() {
+  const c = S.config, id = c.provider, P = W.provider || {}, st = P[id] || {}, ins = (P.install || {})[id] || {}, lg = P.login || {}, tool = id === 'codex' ? 'Codex' : 'Claude Code';
+  const back = '<button class="btn ghost" data-act="back">Back</button>';
+  if (aiReady()) return foot('next', 'Next →');
+  if (id === 'api') return bar(back, typed.apiKey ? '<button class="btn" data-act="next">Next →</button>' : '<button class="btn" disabled>Paste your key first</button>');
+  if (W.aiBusy || ins.step && !ins.done && !ins.error) return bar(back, `<button class="btn" disabled>Installing ${tool}…</button>`);
+  if (lg.provider === id && lg.running) return bar(back, '<button class="btn" disabled>Waiting for your sign-in…</button>');
+  return bar(back, st.installed ? `<button class="btn" data-act="login" data-p="${id}">Sign in to ${tool}</button>` : `<button class="btn" data-act="install" data-p="${id}">Install ${tool} and sign in</button>`);
 }
 
 function loginBox() {
@@ -292,9 +341,9 @@ function modelPicker(c, settings = false) {
   const options = c.provider === 'codex'
     ? [['gpt-6.2-sol', 'GPT-6.2 Sol'], ['gpt-6.2-astra', 'GPT-6.2 Astra'], ['gpt-6-luna', 'GPT-6 Luna']]
     : [['sonnet', 'Sonnet'], ['opus', 'Opus'], ['haiku', 'Haiku']];
-  const items = [['auto', 'Auto · balance quality and usage'], ['default', 'Use my CLI default'], ...options];
+  const items = [['auto', 'Choose for me (recommended)'], ['default', 'Whatever my AI app is set to'], ...options];
   if (!items.some(([id]) => id === value)) items.push([value, value]);
-  return `<div style="margin-top:14px"><label class="lbl" for="${settings ? 's_' : ''}aiModel">AI model</label><select class="field" id="${settings ? 's_' : ''}aiModel" data-key="${key}">${items.map(([id, label]) => `<option value="${esc(id)}" ${id === value ? 'selected' : ''}>${esc(label)}</option>`).join('')}</select><small style="display:block;margin-top:6px">Auto tries to make your quota go further: Sonnet / Sol first, Opus / Astra for retries or larger functions. Near your reserve it stays with the balanced model. This is a rule of thumb, not guaranteed savings. Model access depends on your plan and CLI version. Changes apply to the next attempt.</small></div>`;
+  return `<div style="margin-top:14px"><label class="lbl" for="${settings ? 's_' : ''}aiModel">AI model</label><select class="field" id="${settings ? 's_' : ''}aiModel" data-key="${key}">${items.map(([id, label]) => `<option value="${esc(id)}" ${id === value ? 'selected' : ''}>${esc(label)}</option>`).join('')}</select><small style="display:block;margin-top:6px">“Choose for me” starts with a cheaper model and saves the strongest one for hard pieces.</small></div>`;
 }
 
 function aiReady() {
@@ -304,63 +353,75 @@ function aiReady() {
 function wAI() {
   const c = S.config, api = c.provider === 'api';
   return `${stepsBar()}
-  <h1>Connect your AI</h1><p class="sub">Pick what you already have. DecompQuest never sees your password.</p>
-  <div class="provs">${provCard('claude', 'Claude plan', 'Pro or Max, through Claude Code', 'Claude Code')}${provCard('codex', 'ChatGPT plan', 'Plus or Pro, through Codex', 'Codex')}
-    <div class="card click prov ${api ? 'sel' : ''}" data-act="pickprov" data-p="api"><h2>API key</h2><small>Pay per use, with a weekly cap you set. The clearest option under Anthropic's rules.</small><div class="prov-act">${api ? (aiReady() ? '<span class="pill ok">✓ Key saved</span>' : '<span class="pill warn">Add your key below</span>') : '<button class="btn ghost sm" data-act="pickprov" data-p="api">Use an API key</button>'}</div></div></div>
-  ${api ? `<div class="card gap-s">${apiForm(c)}</div>` : loginBox()}
-  <p class="hint">Runs the official Claude Code or Codex tool on your PC, signed in by you. Not affiliated with or endorsed by Anthropic or OpenAI.</p>
-  ${foot('next', 'Next →', true, !aiReady())}`;
+  ${askRow('Which AI do you have?')}
+  <div class="provs" role="radiogroup" aria-label="Your AI">${provCard('claude', 'Claude', 'Pro or Max plan', ART.chat.replaceAll(PX.g, PX.a).replaceAll(PX.e, PX.d))}${provCard('codex', 'ChatGPT', 'Plus or Pro plan', ART.chat)}
+    <button class="card click prov ${api ? 'sel' : ''}" data-act="pickprov" data-p="api" role="radio" aria-checked="${api}"><span class="ico">${ART.key}</span><span class="names"><b>API key</b><small>Pay per use</small></span>${api && aiReady() ? '<span class="pill ok">✓ Key saved</span>' : ''}<span class="dotmark"></span></button></div>
+  ${api ? `<div class="card gap-s">${apiForm(c)}</div>` : loginBox() || (aiReady() ? '' : `<p class="next1">Next, your browser opens so you can sign in. DecompQuest never sees your password.</p>`)}
+  <p class="hint">${DQ.actions.demo ? 'No plan? <button class="linkbtn" data-act="demo">Try the demo</button><br>' : ''}Not affiliated with or endorsed by Anthropic or OpenAI.</p>
+  ${aiButton()}`;
 }
 
+// Services with a page where a key is made, and models that are known to do well here. First = suggested.
+const VENDORS = [
+  ['openrouter', 'OpenRouter', 'https://openrouter.ai/settings/keys', ['anthropic/claude-sonnet-5.6', 'openai/gpt-6.2-sol', 'anthropic/claude-opus-5.6', 'anthropic/claude-haiku-5.5']],
+  ['anthropic', 'Anthropic (Claude)', 'https://platform.claude.com/settings/keys', ['claude-sonnet-5-6', 'claude-opus-5-6', 'claude-haiku-5-5']],
+  ['openai', 'OpenAI (ChatGPT)', 'https://platform.openai.com/api-keys', ['gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6-luna']],
+  ['google', 'Google (Gemini)', 'https://aistudio.google.com/apikey', ['gemini-4-hydrogen', 'gemini-4-neon']],
+  ['deepseek', 'DeepSeek', 'https://platform.deepseek.com/api_keys', ['deepseek-v4-pro', 'deepseek-v4-flash']],
+  ['custom', 'Another service', '', []]];
+const vendorOf = c => VENDORS.find(([v]) => v === c.apiVendor) || VENDORS[0];
 function apiForm(c) {
-  const vendors = [['openrouter', 'OpenRouter'], ['anthropic', 'Anthropic'], ['openai', 'OpenAI'], ['google', 'Google'], ['deepseek', 'DeepSeek'], ['custom', 'Other (OpenAI-compatible URL)']];
+  const [, name, keys, models] = vendorOf(c), custom = c.apiVendor === 'custom', more = custom || W.apiMore;
   return `<div class="grid2">
-    <div><label class="lbl" for="apiVendor">Service</label><div class="selwrap"><div class="field">${esc((vendors.find(([v]) => v === c.apiVendor) || vendors[0])[1])} ▾</div><select id="apiVendor">${vendors.map(([v, n]) => `<option value="${v}" ${c.apiVendor === v ? 'selected' : ''}>${n}</option>`).join('')}</select></div></div>
-    <div><label class="lbl" for="apiModel">Model</label><input id="apiModel" class="field mono" value="${esc(c.apiModel)}" placeholder="e.g. anthropic/claude-sonnet-4.5"></div>
-    <div><label class="lbl" for="apiKey">API key</label><input id="apiKey" class="field mono ${c.apiKey ? 'has' : ''}" type="password" placeholder="${c.apiKey ? esc(c.apiKey) : 'paste your key'}"></div>
-    <div><label class="lbl" for="moneyCap">Weekly money cap (USD)</label><input id="moneyCap" class="field mono" type="number" min="1" step="1" value="${c.moneyCap}"></div>
-    ${c.apiVendor === 'custom' ? `<div style="grid-column:1/-1"><label class="lbl" for="apiBase">Base URL</label><input id="apiBase" class="field" value="${esc(c.apiBase)}" placeholder="https://…/v1"></div>` : ''}
-  </div><small style="display:block;margin-top:10px">Your key stays on this computer. DecompQuest stops when the cap is reached.</small>`;
+    <div><label class="lbl" for="apiVendor">Who is the key from?</label><div class="selwrap"><div class="field">${esc(name)} ▾</div><select id="apiVendor">${VENDORS.map(([v, n]) => `<option value="${v}" ${c.apiVendor === v ? 'selected' : ''}>${n}</option>`).join('')}</select></div></div>
+    <div><label class="lbl" for="moneyCap">Most to spend each week (US$)</label><input id="moneyCap" class="field mono" type="number" min="1" step="1" value="${c.moneyCap}"></div>
+    <div style="grid-column:1/-1"><label class="lbl" for="apiKey">Your key${keys ? ` · <a href="${keys}" target="_blank" rel="noopener">where do I get one? ↗</a>` : ''}</label><input id="apiKey" class="field mono ${c.apiKey ? 'has' : ''}" type="password" autocomplete="off" placeholder="${c.apiKey ? esc(c.apiKey) : 'Paste it here'}"></div>
+    ${more ? `<div style="grid-column:1/-1"><label class="lbl" for="apiModel">AI model</label><input id="apiModel" class="field mono" list="apiModels" value="${esc(c.apiModel)}" placeholder="${esc(models[0] || 'Model name')}"><datalist id="apiModels">${models.map(m => `<option value="${m}">`).join('')}</datalist></div>` : ''}
+    ${custom ? `<div style="grid-column:1/-1"><label class="lbl" for="apiBase">Web address of the service</label><input id="apiBase" class="field" value="${esc(c.apiBase)}" placeholder="https://…/v1"></div>` : ''}
+  </div><small style="display:block;margin-top:10px">Your key stays on this computer. It is tried for the first time when your AI starts.${more ? '' : ` <button class="linkbtn" id="apimore" data-act="apimore">Choose the AI model</button>`}</small>`;
 }
 
 /* ---------- limits: one screen, one click ---------- */
 const TIMERS = [[1, '1 hour'], [3, '3 hours'], [5, '5 hours'], [0, 'Until I stop it']];
 const share = p => ({ 25: 'a quarter of', 50: 'half', 75: 'three quarters of', 100: 'all of' }[p] || p + '% of');
 function limitsSentence(c) {
-  return `Uses up to ${share(c.cpuPct)} your processor and ${share(c.ramPct)} your memory, and ${c.provider === 'api' ? `spends at most $${(+c.moneyCap).toFixed(2)} a week` : `keeps ${c.reservePct}% of your AI week for you`}.`;
+  return `Uses up to ${share(c.cpuPct)} your computer’s power and ${c.provider === 'api' ? `spends at most $${(+c.moneyCap).toFixed(2)} a week` : `keeps ${c.reservePct}% of your AI week for you`}.`;
+}
+// "Normal" is what the app advises for this computer. None of them goes below the memory a build needs.
+function presets() {
+  const A = W.advice || {}, cpu = num(A.cpuPct) || 50, ram = num(A.ramPct) || 25;
+  return [{ name: 'Light', text: 'You barely notice it', cpu: Math.max(10, Math.round(cpu / 10) * 5), ram }, { name: 'Normal', text: 'Fine while you use the computer', cpu, ram }, { name: 'Full', text: 'For when you are away', cpu: 100, ram: Math.max(50, ram) }];
 }
 function wLimits() {
   const c = S.config, H = (W.hw || {}).hw || {}, A = W.advice || {}, api = c.provider === 'api';
-  const cores = H.cores ? `${Math.max(1, Math.round(H.cores * c.cpuPct / 100))} of ${H.cores} cores` : c.cpuPct + '%';
-  const ram = H.ramGB ? `${(H.ramGB * c.ramPct / 100).toFixed(0)} of ${H.ramGB.toFixed(0)} GB` : c.ramPct + '%';
   const free = num(A.freeGB), consent = S.config.consentAt || W.consent;
-  const split = (id, label, pct, text) => `<div class="split"><span>${label}</span><div class="bar" aria-hidden="true"><b id="lb-s${id}" style="width:${Math.max(2, Math.min(100, pct))}%"></b></div><b class="mono" id="lv-s${id}">${text}</b></div>`;
+  const who = { claude: 'Claude', codex: 'ChatGPT', api: 'Your key' }[c.provider];
   return `${stepsBar()}
-  <h1>Ready to start</h1><p class="sub" id="lv-sentence">${limitsSentence(c)}</p>
-  <div class="card">
-    ${split('cpu', 'Processor', c.cpuPct, cores)}${split('ram', 'Memory', c.ramPct, ram)}${split('disk', 'Disk', free ? c.diskGB / free * 100 : 0, `${c.diskGB} GB${free ? ` of ${free} free` : ''}`)}
-    ${api ? '' : split('ai', 'AI week', 100 - c.reservePct, `${100 - c.reservePct}% at most`)}
-    <small>The coloured part is the most DecompQuest may use. The rest stays yours. It works only while a shift is on, ${c.shiftHours ? `for ${plural(c.shiftHours, 'hour')} at a time` : 'and you can pause any time'}.</small></div>
-  ${A.tooFull ? `<div class="game-error" role="alert"><b>This drive is nearly full</b><span>Your games need about ${num(A.needGB)} GB and only ${free} GB is free. Free some space, pick fewer games, or choose another drive under Advanced.</span></div>` : ''}
-  <p class="hint"><button class="linkbtn" id="advanced" data-act="advanced" aria-expanded="${!!W.adv}">${W.adv ? 'Hide advanced settings' : 'Advanced settings'}</button></p>
-  ${W.adv ? advanced(c, H) : ''}
+  ${askRow('Ready to start?', `<span class="good">✓ ${who} is ${api ? 'saved' : 'connected'}</span>`)}
+  <div class="card quiet"><span class="ico">${ART.gauge}</span><span id="lv-sentence">${limitsSentence(c)}</span><button class="btn ghost sm" id="advanced" data-act="advanced" aria-expanded="${!!W.adv}">${W.adv ? 'Done' : 'Change'}</button></div>
+  ${A.tooFull ? `<div class="game-error" role="alert"><b>This drive is nearly full</b><span>Your games need about ${num(A.needGB)} GB and only ${free} GB is free. Free some space, pick fewer games, or press Change and choose another drive.</span></div>` : ''}
+  ${W.adv ? howHard(c) + advanced(c, H) : ''}
   ${S.config.consentAt ? '' : consentCard()}
-  <p class="hint">Finished pieces stay on this computer${S.handInDisabled ? '.' : ' until you choose to send them.'}</p>
-  ${foot('startfirst', W.starting ? 'Starting…' : 'Start', true, !consent || !!W.starting)}`;
+  ${foot('startfirst', W.starting ? 'Starting…' : consent ? 'Start' : 'Tick the box to start', true, !consent || !!W.starting)}`;
+}
+function howHard(c) {
+  const P = presets(), now = P.find(p => p.cpu === c.cpuPct && p.ram === c.ramPct);
+  return `<h2 class="ask">How hard may your computer work?</h2>
+  <div class="presets" role="radiogroup" aria-label="How hard may your computer work">${P.map((p, i) => `<button class="card click ${now === p ? 'sel' : ''}" data-act="preset" data-i="${i}" role="radio" aria-checked="${now === p}"><b>${p.name}</b><small>${p.text}</small></button>`).join('')}</div>`;
 }
 function consentCard() {
   const api = S.config.provider === 'api';
-  return `<div class="card consent"><h2>Before the first shift</h2><ul>
-    <li>DecompQuest works by itself while a shift is on.</li>
-    <li>${api ? 'It spends money on your own API key, up to your weekly cap.' : 'It uses up the limits of your own AI plan.'}</li>
-    ${!api && S.config.provider === 'claude' ? '<li>Using a Claude plan this way is a grey area. Anthropic may or may not allow it, and can restrict your account. An API key is the clearest choice.</li>' : '<li>The AI company can restrict accounts that break its rules.</li>'}
-    <li>Use only games you own.</li></ul>
-    <small><a href="https://decompquest.com/terms.html" target="_blank" rel="noopener" style="text-decoration:underline">Read the full terms ↗</a></small>
-    <button class="tick" id="consent" data-act="consent" role="checkbox" aria-checked="${!!W.consent}"><span class="chk ${W.consent ? 'on' : ''}">${W.consent ? '✓' : ''}</span>I understand, and the games are mine</button></div>`;
+  return `<div class="card consent"><h2>Good to know first</h2><ul>
+    ${!api && S.config.provider === 'claude' ? '<li class="warn">Anthropic has not said this use of a Claude plan is allowed. It could limit or close your account. An API key is the safest choice.</li>' : '<li class="warn">The AI company could limit your account if it does not allow this use.</li>'}
+    <li>${api ? 'It spends money on your own key, up to your weekly limit.' : 'It uses up part of your own AI plan.'}</li>
+    <li>Use only games you own.</li>
+    <li>Finished pieces stay on this computer${S.handInDisabled ? '.' : ' until you choose to send them.'}</li></ul>
+    <button class="tick" id="consent" data-act="consent" role="checkbox" aria-checked="${!!W.consent}"><span class="chk ${W.consent ? 'on' : ''}">${W.consent ? '✓' : ''}</span>I understand, and the games are mine</button>
+    <small><a href="https://decompquest.com/terms.html" target="_blank" rel="noopener" style="text-decoration:underline">Read the full terms ↗</a></small></div>`;
 }
 function consentModal() {
-  return `<div class="modal-bg" data-act="closemodal"><div class="card modal" role="dialog" aria-label="Before the first shift">${consentCard()}
-    <div class="foot"><button class="btn ghost" data-act="closemodal">Cancel</button><button class="btn" data-act="consentstart" ${W.consent ? '' : 'disabled'}>Start shift</button></div></div></div>`;
+  return `<div class="modal-bg" data-act="closemodal"><div class="card modal" role="dialog" aria-label="Good to know first">${consentCard()}
+    <div class="foot"><button class="btn ghost" data-act="closemodal">Cancel</button><button class="btn" data-act="consentstart" ${W.consent ? '' : 'disabled'}>Start</button></div></div></div>`;
 }
 function advanced(c, H) {
   const cores = Math.max(1, Math.round((H.cores || 1) * c.cpuPct / 100));
@@ -375,11 +436,11 @@ function advanced(c, H) {
     <div class="range"><div class="bar"><b id="lb-reserve" style="width:${100 - c.reservePct}%"></b></div><input type="range" id="reserve" aria-label="Share of the AI week DecompQuest may use" min="0" max="95" step="5" value="${100 - c.reservePct}"></div>`}
     ${modelPicker(c)}
     <label class="lbl" for="workDir">Work folder</label><div class="row folderpick"><input id="workDir" class="field mono" value="${esc(c.workDir)}">${S.isRemote ? '' : '<button class="btn ghost sm" data-act="pickfolder">Choose…</button>'}</div>
-    <span class="lbl">Length of a shift</span>
+    <span class="lbl">Stop by itself after</span>
     <div class="pills">${TIMERS.map(([h, n]) => `<button class="pill big-pill ${c.shiftHours === h ? 'ok' : ''}" data-act="timer" data-h="${h}" aria-pressed="${c.shiftHours === h}">${n}</button>`).join('')}<button class="pill big-pill ${custom ? 'ok' : ''}" data-act="timercustom">${custom ? c.shiftHours + ' hours' : 'Custom…'}</button></div>
-    <button class="tick" data-act="autostart" role="checkbox" aria-checked="${!!c.autoStart}"><span class="chk ${c.autoStart ? 'on' : ''}">${c.autoStart ? '✓' : ''}</span>Open DecompQuest when my computer starts (the shift stays paused)</button>
+    <button class="tick" data-act="autostart" role="checkbox" aria-checked="${!!c.autoStart}"><span class="chk ${c.autoStart ? 'on' : ''}">${c.autoStart ? '✓' : ''}</span>Open DecompQuest when my computer starts (it stays paused)</button>
     <button class="tick" data-act="stats" role="checkbox" aria-checked="${!!c.statsOptIn}"><span class="chk ${c.statsOptIn ? 'on' : ''}">${c.statsOptIn ? '✓' : ''}</span>Share anonymous progress counts. No game files, chats or personal details.</button>
-    <small>Limits are ${esc((W.hw || {}).limitMethod || 'applied while a shift runs')}.</small></div>`;
+    </div>`;
 }
 
 function slider(id, label, val, min, max, stepv, text) {
@@ -412,13 +473,13 @@ function wDone() {
   const again = failed && !imp.running ? '<button class="btn ghost" data-act="addgame">Choose another game</button>' : '';
   if (W.forceWizard) return `<h1>${imp.running ? 'Adding your games' : failed ? 'Some games were not added' : 'Your games are ready'}</h1>
     <p class="sub">${imp.running ? 'DecompQuest copies what it needs and checks it again. You can leave this page; it carries on.' : 'Start one or more of them on the dashboard. They share your AI workers.'}</p>${importRows()}
-    <div class="foot">${again || '<span></span>'}<button class="btn" data-act="endwiz">Open dashboard</button></div>`;
+    ${bar(again || '<span></span>', '<button class="btn" data-act="endwiz">Done</button>')}`;
   const full = S.remote.fullLink || S.remote.link;
-  return `<div class="done"><div>${LOGO(56)}<h1>You're on shift!</h1>
-    <p class="sub">${imp.running ? 'Your game is being copied in. After that, ' : ''}${imp.running ? 'your' : 'Your'} AI starts on its first piece. You can close this window; DecompQuest carries on until you pause it or a limit is reached.</p>
-    ${importRows()}
-    <div class="row gap-s"><button class="btn" data-act="opendash">Open dashboard</button>${full ? `<button class="btn ghost" data-act="copy" data-v="${esc(full)}">Copy link</button>` : ''}${again}</div></div>
-    ${full ? `<div class="card qr">${qrSVG(full)}<b>Scan with your phone</b><br><small>to check in from anywhere</small></div>` : ''}</div>`;
+  return `${DQ.scene('win')}<div class="done"><div><h1>You're all set!</h1>
+    <p class="sub">${imp.running ? 'Your game is being copied in. Then your AI starts by itself.' : 'Your AI is picking its first piece now.'}</p><p class="next1">You can close this window. It carries on, and you can pause it any time.</p>
+    ${imp.running || failed ? importRows() : ''}${again}</div>
+    ${full ? `<div class="card qr">${qrSVG(full)}<b>Scan with your phone</b><br><small>to check in from anywhere</small></div>` : ''}</div>
+    ${bar(full ? `<button class="btn ghost" data-act="copy" data-v="${esc(full)}">Copy phone link</button>` : '<span></span>', '<button class="btn" data-act="opendash">See it work →</button>')}`;
 }
 
 /* ---------- wizard actions ---------- */
@@ -458,7 +519,12 @@ async function agree() {
 }
 const wizardActions = {
   back: goBack,
-  next: () => go({ files: 'ai', ai: 'limits' }[step] || 'find'),
+  apimore: () => { W.apiMore = true; render(); },
+  next: async () => {
+    if (step === 'ai' && typed.apiKey) { const apiKey = typed.apiKey.trim(); delete typed.apiKey; await setCfg({ apiKey }); }
+    if (step === 'ai' && !aiReady()) return render();
+    return go({ files: 'ai', ai: 'limits' }[step] || 'find');
+  },
   findgames: () => { W.library = null; return go('find'); },
   demodone: () => { step = 'first'; W.trail = []; W.forceWizard = false; render(); },
   togglefolder: el => { const f = W.folders[+el.dataset.i]; f.on = !f.on; render(); },
@@ -512,11 +578,11 @@ function statusPill(p) {
   if (p.status === 'tricky') {
     const paused = /Paused|Interrupted|usage mid-way/i.test(p.note || '');
     const cooling = !p.retryRequested && !p.improved && p.attempts >= 2 && !/session failed/i.test(p.note || '') && Date.now() < new Date(p.updated).getTime() + 6 * 3600000;
-    return `<span class="pill pink">${paused ? 'Attempt interrupted' : cooling ? 'Resting · will revisit' : 'No match yet'}</span>`;
+    return `<span class="pill pink">${paused ? 'Interrupted' : cooling ? 'Later' : 'Not solved yet'}</span>`;
   }
   return {
-    working: '<span class="pill warn">AI working now</span>', ready: S.handInDisabled ? '<span class="pill ok">✓ Verified · saved locally</span>' : '<span class="pill ok">✓ Ready to hand in</span>',
-    sent: '<span class="pill">Sent · waiting for review</span>', accepted: '<span class="pill ok">✓ Accepted by team</span>',
+    working: S.shift.active && (S.projects.find(x => x.id === p.project) || {}).enabled !== false ? '<span class="pill warn">Working on it</span>' : '<span class="pill">Paused</span>', ready: S.handInDisabled ? '<span class="pill ok">✓ Finished</span>' : '<span class="pill ok">✓ Ready to hand in</span>',
+    sent: '<span class="pill">Sent to the team</span>', accepted: '<span class="pill ok">✓ Accepted by team</span>',
     declined: '<span class="pill">Closed by team</span>',
   }[p.status] || `<span class="pill">${esc(p.status)}</span>`;
 }
@@ -524,10 +590,12 @@ function pieceNote(p, gameName) {
   const own = DQ.slot('pieceNote', p); if (own) return own;
   const g = p.gainPct.toFixed(2);
   if (p.status === 'accepted') return `Added +${g}% to ${esc(gameName)} · ${ago(p.updated)}`;
-  if (p.status === 'sent') return `Will add +${g}% to ${esc(gameName)} once the team says yes`;
-  if (p.status === 'ready') return `Matches 100% · adds +${g}% when the team accepts it`;
-  if (p.status === 'working') return `Matches ${mtext(p.match)}% · adds +${g}% when perfect`;
-  return esc(p.note || '') + (p.attempts ? ` · ${p.attempts} AI sessions` : '') + ` · Started at ${mtext(p.startMatch ?? p.match)}% before our work` + (p.bestMatch ? ` · Best saved draft ${mtext(p.bestMatch)}%` : '') + (p.status === 'tricky' && !/Paused|Interrupted|usage mid-way/i.test(p.note || '') ? (p.improved ? ' · Improved: eligible to continue this shift.' : ' · Not completed. After two sessions, other pieces get a turn; this one becomes eligible again after six hours while a shift is running.') : '');
+  if (p.status === 'sent') return `Adds +${g}% to ${esc(gameName)} once the team says yes`;
+  if (p.status === 'ready') return S.handInDisabled ? 'Exactly the same as the original. Saved on this computer.' : `Exactly the same as the original. Adds +${g}% when the team accepts it.`;
+  if (p.status === 'working') return `Adds +${g}% when it is finished`;
+  if (p.status !== 'tricky') return esc(p.note || '');
+  const cut = /Paused|Interrupted|usage mid-way/i.test(p.note || '');
+  return (cut ? 'Stopped halfway. It carries on from here.' : p.improved ? 'It got closer, so your AI carries on with it.' : `${p.attempts > 1 ? `Tried ${p.attempts} times.` : 'Not solved yet.'} It gets another turn later.`) + (num(p.startMatch) ? ` It was at ${mtext(p.startMatch)}% before your AI began.` : '');
 }
 function ago(t) {
   const s = (Date.now() - new Date(t)) / 1000;
@@ -540,10 +608,10 @@ function taskCard(p) {
   const m = p.status === 'tricky' ? Math.max(p.match, p.bestMatch || 0) : p.status === 'working' || p.status === 'declined' ? p.match : 100;
   return `<div class="card" style="padding:14px 16px"><div class="task-top"><div style="font-size:22px">${esc(p.emoji || '🧩')}</div>
     <div style="flex:1;min-width:0"><div class="t">${esc(p.title)}</div><small>${esc(proj.game)}</small></div>${statusPill(p)}</div>
-    ${p.status === 'tricky' && S.canControl ? `<button class="btn ghost sm" data-act="retrypiece" data-id="${esc(p.id)}" ${p.retryRequested ? 'disabled' : ''}>${p.retryRequested ? 'Queued for an active shift' : 'Retry without waiting'}</button><small>Does not start a paused shift or bypass your usage limits.</small>` : ''}
+    ${p.status === 'tricky' && S.canControl ? `<button class="btn ghost sm" data-act="retrypiece" data-id="${esc(p.id)}" ${p.retryRequested ? 'disabled' : ''}>${p.retryRequested ? 'Will be tried again' : 'Try again now'}</button>` : ''}
     <div style="display:flex;gap:10px;align-items:center;margin-top:10px"><div class="bar" style="flex:1"><b style="width:${Math.max(2, Math.min(100, m))}%"></b></div>
     <span class="mono" style="font-size:13px;min-width:40px;text-align:right">${mtext(m)}%</span></div>
-    <div style="font-size:12px;color:var(--mute);margin-top:6px">${pieceNote(p, proj.game)}${safeUrl(p.prUrl) ? ` · <a href="${esc(safeUrl(p.prUrl))}" target="_blank" rel="noopener">view</a>` : ''}</div>${p.modelReason ? `<small>Model requested: ${esc(p.model || 'CLI default')} · ${esc(p.modelReason)}</small>` : ''}</div>`;
+    <div style="font-size:12px;color:var(--mute);margin-top:6px"><span ${p.status === 'tricky' && p.note ? `title="${esc(p.note)}"` : ''}>${pieceNote(p, proj.game)}</span>${safeUrl(p.prUrl) ? ` · <a href="${esc(safeUrl(p.prUrl))}" target="_blank" rel="noopener">view</a>` : ''}</div></div>`;
 }
 
 // What is being worked on comes first: a retried piece keeps its old place in the history.
@@ -555,84 +623,78 @@ function liveInfo() {
   const cur = several < 2 && ['working', 'verifying'].includes(L.mode) ? S.pieces.find(p => p.id === L.pieceId) : null;
   const proj = S.projects.find(p => p.id === L.project);
   let title, sub, dot, label;
-  if (!sh.active) { dot = 'off'; label = 'Off shift'; title = 'Taking a break'; sub = 'Press Start shift and your AI will pick up where it left off.'; }
+  if (!sh.active) { dot = 'off'; label = 'Paused'; title = 'Taking a break'; sub = 'Press Start and your AI carries on where it stopped.'; }
   else if (L.mode === 'working' || L.mode === 'verifying') {
-    dot = ''; label = 'On shift'; title = several > 1 ? `Working on ${several} pieces` : cur ? cur.title : (proj ? 'Working on ' + proj.game : 'Working');
+    dot = ''; label = 'Working'; title = several > 1 ? `Working on ${several} pieces` : cur ? cur.title : (proj ? 'Working on ' + proj.game : 'Working');
     sub = L.mode === 'verifying' ? 'Double-checking the work with a clean rebuild of the game.' : 'Your AI is writing code and checking it against your copy of the game, piece by piece.';
-  } else if (L.mode === 'setup') { dot = ''; label = 'On shift'; title = L.reason; sub = 'Preparing this project. Time remaining is not available yet.'; }
-  else { dot = 'wait'; label = 'On shift · waiting'; title = L.reason || 'Waiting'; sub = 'It will carry on by itself as soon as it can.'; }
+  } else if (L.mode === 'setup') { dot = ''; label = 'Working'; title = L.reason; sub = 'Getting this game ready. The first time can take a while.'; }
+  else if (L.mode === 'off') { dot = ''; label = 'On'; title = 'Getting started'; sub = 'Your AI is picking a piece to work on. This can take a few minutes.'; } // the last reason belongs to the pause before
+  else { dot = 'wait'; label = 'On, but waiting'; title = L.reason || 'Waiting for the next piece'; sub = 'You do not need to do anything. It carries on by itself.'; }
   if (sh.active && L.buildStage) {
     const elapsed = Math.max(0, Math.floor((Date.now() - new Date(L.buildStarted)) / 1000));
     const remaining = Math.ceil((L.buildEstimate || 0) - elapsed);
-    sub = `${L.buildStage === 'python' || L.buildStage === 'python.exe' ? 'Configuring build' : 'Building and checking'} · ${elapsed}s elapsed. ` + (remaining > 0 ? `About ${remaining}s remaining for this stage, based on its previous successful run. Estimates can change.` : L.buildEstimate > 0 ? 'Taking longer than the previous run; still working. Updated estimate unavailable.' : 'First timed run of this stage; measuring its duration for future estimates.');
+    sub = 'Building the game and checking the result. ' + (remaining > 0 ? `About ${remaining < 90 ? remaining + ' seconds' : Math.ceil(remaining / 60) + ' minutes'} to go, going by last time.` : L.buildEstimate > 0 ? 'It takes a bit longer than last time.' : elapsed < 90 ? 'The first time can take a while.' : `Busy for ${Math.floor(elapsed / 60)} min so far.`);
   }
   const busy = S.projects.filter(p => p.selected && p.working);
-  if (sh.active && busy.length > 1) { dot = ''; label = 'On shift'; title = `Working on ${busy.length} games`; sub = busy.map(p => p.game + (p.mode === 'setup' ? ' (getting ready)' : '')).join(', ') + '.'; }
+  if (sh.active && busy.length > 1) { dot = ''; label = 'Working'; title = `Working on ${busy.length} games`; sub = busy.map(p => p.game + (p.mode === 'setup' ? ' (getting ready)' : '')).join(', ') + '.'; }
   const since = sh.start ? formatClock(sh.start) : '';
   return { title, sub, dot, label, since, cur };
 }
 
-function usageRows() {
-  const c = S.config, u = S.usage;
-  if (c.provider === 'api') {
-    const used = c.moneyCap ? Math.min(100, u.spendWeek / c.moneyCap * 100) : 0;
-    return { used, rows: [['Spent this week', `$${u.spendWeek.toFixed(2)} of $${(+c.moneyCap).toFixed(2)}`, ''], ['Model', esc(c.apiModel), '']] };
-  }
-  const wk = u.weeklyPct;
-  const allowed = 100 - c.reservePct;
-  const used = wk < 0 ? 0 : Math.max(0, Math.min(100, wk));
-  return { used, rows: [
-    ['Weekly allowance remaining', wk < 0 ? 'Not reported by provider yet' : `${Math.max(0, 100 - wk).toFixed(0)}% · last reported`, 'var(--acc2)'],
-    ['Reserve target', `${c.reservePct}%${wk < 0 ? ' · cannot verify yet' : wk >= allowed ? ' · reached' : ''}`, 'var(--acc2)'],
-    ['Usage checked', wk < 0 || !u.observedAt || u.observedAt.startsWith('0001') ? 'No recent reading' : ago(u.observedAt), ''],
-    ['Weekly reset', wk < 0 || !u.resetAt || u.resetAt.startsWith('0001') ? 'Not reported' : new Date(u.resetAt).toLocaleDateString() + ' ' + formatClock(u.resetAt), ''],
-    ['Usage scope', 'Provider account · not just DecompQuest', ''],
-    ['Start / Pause', 'Manual', 'var(--acc2)'],
-  ] };
+// Three plain lines about the AI allowance. The rest waits behind "More numbers".
+function aiBox(title = '') {
+  const c = S.config, u = S.usage, M = S.machine, isApi = c.provider === 'api', stop = 100 - c.reservePct, known = isApi || u.weeklyPct >= 0;
+  const date = v => !v || v.startsWith('0001') ? '' : new Date(v);
+  const reset = date(u.resetAt), seen = date(u.observedAt), used = isApi ? (c.moneyCap ? Math.min(100, u.spendWeek / c.moneyCap * 100) : 0) : Math.max(0, Math.min(100, u.weeklyPct));
+  const who = c.provider === 'codex' ? 'ChatGPT' : 'Claude';
+  const line = isApi ? `$${u.spendWeek.toFixed(2)} of your $${(+c.moneyCap).toFixed(2)} limit spent this week.`
+    : !known ? `${who} tells us how much of your week is used after the first piece.`
+    : used >= stop ? `${used.toFixed(0)}% of your week is used, so DecompQuest has stopped. The rest is yours.` : `${used.toFixed(0)}% of your week is used, by all your apps together.`;
+  const rule = isApi ? 'DecompQuest stops when the limit is reached.' : `${known ? '' : 'Once it does, '}DecompQuest stops at ${stop}%, so ${c.reservePct}% stays yours.${reset && known ? ` A new week starts ${reset.toLocaleDateString(undefined, { weekday: 'long' })} at ${formatClock(u.resetAt)}.` : ''}`;
+  const row = (k, v) => `<div class="kv"><span>${k}</span><b class="mono">${v}</b></div>`, gb = b => (b / 2 ** 30).toFixed(1);
+  return `<div class="card aibox">${title}<p>${esc(line)}</p>${known ? `<div class="bar gauge"><b style="width:${used}%"></b>${isApi ? '' : `<i style="left:${stop}%" title="DecompQuest stops here"></i>`}</div>` : ''}<p class="soft">${esc(rule)}</p>
+    <button class="linkbtn" id="morenumbers" data-act="morenumbers" aria-expanded="${!!W.numbers}">${W.numbers ? 'Fewer numbers' : 'More numbers'}</button>
+    ${W.numbers ? `<div class="numbers">${isApi ? row('AI model', esc(c.apiModel)) : row('Last checked', seen && known ? ago(u.observedAt) : 'Not yet')}${row('Processor', `${M.cpuPct.toFixed(0)}% now, ${M.cpuLimit}% at most`)}${row('Memory', `${gb(M.ramBytes)} GB now, ${gb(M.ramLimit)} GB at most`)}</div>` : ''}</div>`;
 }
 
 function gameCard(p) {
   const my = S.stats.myPct[p.id] || 0;
-  const on = S.shift.active && p.enabled, status = on && p.mode === 'setup' ? '<span class="pill ok">● Getting ready</span>' : on && p.working ? '<span class="pill ok">● Working</span>' : on ? '<span class="pill warn">● Waiting</span>' : p.enabled ? '<span class="pill">Starts with the shift</span>' : '<span class="pill">Stopped</span>';
+  const on = S.shift.active && p.enabled, status = on && p.mode === 'setup' ? '<span class="pill ok">● Getting ready</span>' : on && p.working ? '<span class="pill ok">● Working</span>' : on ? '<span class="pill warn">● Waiting</span>' : p.enabled ? '<span class="pill">Ready</span>' : '<span class="pill">Stopped</span>';
   const doing = on && p.reason && (p.mode === 'setup' || p.mode === 'waiting') ? `<small style="display:block;margin-top:12px;line-height:1.45">${esc(p.reason)}</small>` : '';
   const now = p.nowPct || 0;
   return `<div class="card"><div style="display:flex;gap:14px;align-items:center"><div class="cover" style="background:${col(p.color)}">${esc(p.emoji)}</div>
     <div style="flex:1"><h2 style="font-size:17px">${esc(p.game)} <span class="pill">${esc(p.console)}</span></h2><small>Whole game rebuilt: <b class="mono" style="color:var(--ink)">${now.toFixed(1)}%</b></small></div>${status}</div>
     <div class="bar" style="margin-top:14px;height:10px"><u style="width:${now}%"></u><b style="left:${Math.max(0, now - Math.max(my, .4))}%;width:${Math.max(my, .4)}%;background:var(--acc)"></b></div>
-    <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--mute);margin-top:6px"><span>community</span><span style="color:var(--acc)">▮ your ${pct(my)}</span></div>
-    ${doing}<div class="row" style="margin-top:14px">${p.enabled ? `<button class="btn ghost sm" data-act="gametoggle" data-id="${esc(p.id)}" data-on="0">⏸ Stop this game</button>` : `<button class="btn sm" data-act="gametoggle" data-id="${esc(p.id)}" data-on="1">▶ Start this game</button>`}
-    <a class="btn ghost sm" href="https://github.com/${esc(p.repo)}" target="_blank" rel="noopener">↗ Project page</a></div>${DQ.slot('gameCard', p)}</div>`;
+    <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--mute);margin-top:6px"><span>rebuilt by everyone</span><span style="color:var(--acc)">▮ by you ${pct(my)}</span></div>
+    ${doing}<div class="row" style="margin-top:14px">${p.enabled ? `<button class="btn ghost sm" data-act="gametoggle" data-id="${esc(p.id)}" data-on="0">${ICON.pause}Pause this game</button>` : `<button class="btn sm" data-act="gametoggle" data-id="${esc(p.id)}" data-on="1">${ICON.play}Start this game</button>`}
+    <a class="btn ghost sm" href="https://github.com/${esc(p.repo)}" target="_blank" rel="noopener">Team page ↗</a></div>${DQ.slot('gameCard', p)}</div>`;
 }
 
 function dashboard() {
-  const c = S.config, I = liveInfo(), U = usageRows(), st = S.stats;
+  const c = S.config, I = liveInfo(), st = S.stats;
   const mine = S.projects.filter(p => p.selected).sort((a, b) => b.enabled - a.enabled); // the game being worked on first
   const top = mine.slice().sort((a, b) => (st.myPct[b.id] || 0) - (st.myPct[a.id] || 0))[0];
   const myTop = top ? st.myPct[top.id] || 0 : 0;
   const pieces = workFirst().slice(0, 12);
   const ctl = S.canControl;
   const shiftBtn = !ctl ? '' : S.shift.active
-    ? `<button class="btn" data-act="pause">⏸ Pause shift</button>` : `<button class="btn" data-act="start">▶ Start shift</button>`;
+    ? `<button class="btn" data-act="pause">${ICON.pause}Pause</button>` : `<button class="btn" data-act="start">${ICON.play}Start</button>`;
   const M = S.machine;
   const left = S.shift.timeLeft ? `${S.shift.timeLeft} left` : (S.shift.active ? 'until you stop it' : 'off');
-  const link = S.remote.link ? esc(S.remote.link.replace(/^https?:\/\//, '')) : 'local only';
+  const link = S.remote.link ? esc(S.remote.link.replace(/^https?:\/\//, '')) : '';
   const d = `<div class="dash d">
-  <div class="top">${LOGO(26)}<b class="brand">DecompQuest</b><button class="pill mono" style="margin-left:6px" data-act="share">${link}</button><span style="flex:1"></span>
-    ${S.canConfigure ? `<button class="who" data-act="settings">Hi, ${esc(c.githubUser || c.nickname)} ⚙</button>` : `<span class="who">Hi, ${esc(c.githubUser || c.nickname)}</span>`}</div>
-  ${DQ.slot('dashboardTop')}
+  <div class="top">${LOGO(26)}<b class="brand">DecompQuest</b>${link ? `<button class="pill" style="margin-left:6px" data-act="share" title="${link}">📱 Open on my phone</button>` : ''}<span style="flex:1"></span>
+    ${S.canConfigure ? `<button class="btn ghost sm" data-act="settings">⚙ Settings</button>` : `<span class="who">Hi, ${esc(c.githubUser || c.nickname)}</span>`}</div>
   <div class="sec">
     <div class="card hero"><div style="display:flex;align-items:center;gap:10px"><span class="dot ${I.dot}"></span><b style="color:${I.dot === 'off' ? 'var(--mute)' : I.dot === 'wait' ? 'var(--acc)' : 'var(--acc2)'}">${I.label}</b>${S.shift.active && I.since ? `<small>· since ${I.since}</small>` : ''}</div>
       <h1 style="font-size:34px;margin:12px 0 4px">${esc(I.title)}</h1><p class="sub" style="margin-bottom:18px">${esc(I.sub)}</p>
-      <div class="row">${shiftBtn}${S.canConfigure && S.shift.active && /^Wait mode/.test(S.live.reason || '') ? '<button class="btn ghost" data-act="nowait">Turn off wait mode</button>' : ''}${ctl ? `<button class="btn ghost" data-act="schedule">${S.shift.timeLeft ? '⏱ ' + esc(left) : 'Schedule'}</button>` : ''}</div></div>
-    <div class="card" style="padding:22px"><h2 style="margin-bottom:14px">Your AI this week</h2>
-      <div class="kv"><span>${c.provider === 'api' ? 'Money cap used' : 'Account weekly usage · last reported'}</span><b class="mono">${c.provider !== 'api' && S.usage.weeklyPct < 0 ? 'Unknown' : U.used.toFixed(0) + '%'}</b></div><div class="bar" style="height:12px;margin-bottom:16px"><b style="width:${U.used}%"></b></div>
-      ${U.rows.map(([k, v, col], i) => `<div class="kv" style="margin-top:${i ? 10 : 0}px;margin-bottom:0"><span>${k}</span><b class="mono" style="${col ? 'color:' + col : ''}">${v}</b></div>`).join('')}
-      <div class="kv" style="margin-top:10px;margin-bottom:0"><span>Computer · CPU / RAM</span><b class="mono">${M.cpuPct.toFixed(0)}% of ${M.cpuLimit}% · ${(M.ramBytes / 2 ** 30).toFixed(1)} of ${(M.ramLimit / 2 ** 30).toFixed(1)} GB</b></div></div>
+      <div class="row">${shiftBtn}${S.canConfigure && S.shift.active && /^Wait mode/.test(S.live.reason || '') ? '<button class="btn ghost" data-act="nowait">Turn off wait mode</button>' : ''}${ctl ? `<button class="btn ghost" data-act="schedule">${S.shift.timeLeft ? '⏱ ' + esc(left) : 'Stop after…'}</button>` : ''}</div></div>
+    ${aiBox('<h2>Your AI this week</h2>')}
   </div>
+  ${DQ.slot('dashboardTop')}
   <div class="stats4">
     <div class="card"><small>Pieces finished</small><div class="mono" style="font-size:34px;font-weight:700;margin-top:6px">${st.finished}</div><small>${st.thisWeek} this week</small></div>
     <div class="card"><small>Accepted by game teams</small><div class="mono" style="font-size:34px;font-weight:700;margin-top:6px;color:var(--acc2)">${st.accepted}</div><small>${st.waiting} waiting for review</small></div>
-    <div class="card"><small>You moved ${esc(top ? top.game : 'your games')}</small><div class="mono" style="font-size:34px;font-weight:700;margin-top:6px;color:var(--acc)">${pct(myTop)}</div><small>of the whole game</small></div>
     ${DQ.slot('communityStat')}
   </div>
   ${DQ.slot('dashboard')}
@@ -641,106 +703,100 @@ function dashboard() {
       ${S.canConfigure ? `<button class="card" style="border-style:dashed;text-align:center;color:var(--mute);font-size:16px" data-act="addgame">＋ Add another game</button>` : ''}</div></div>
     <div><h2 style="margin-bottom:14px">What my AI worked on</h2><div class="list">${pieces.map(taskCard).join('') || `<div class="card"><small>Nothing yet. Your AI's work shows up here, piece by piece.</small></div>`}</div></div>
   </div></div>`;
-  return d + phone(I, U, myTop, top, pieces, shiftBtn);
+  return d + phone(I, myTop, top, pieces, shiftBtn);
 }
 
-function machineCard() {
-  const M = S.machine, gb = b => (b / 2 ** 30).toFixed(1);
-  const cpu = M.cpuLimit ? Math.min(100, M.cpuPct / M.cpuLimit * 100) : 0, ram = M.ramLimit ? Math.min(100, M.ramBytes / M.ramLimit * 100) : 0;
-  return `<div class="card"><div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:8px"><span>Computer · CPU</span><b class="mono">${M.cpuPct.toFixed(0)}% of ${M.cpuLimit}%</b></div><div class="bar"><b style="width:${cpu}%"></b></div>
-    <div style="display:flex;justify-content:space-between;font-size:13px;margin:10px 0 8px"><span>Memory</span><b class="mono">${gb(M.ramBytes)} of ${gb(M.ramLimit)} GB</b></div><div class="bar"><b style="width:${ram}%"></b></div></div>`;
-}
-
-function phone(I, U, myTop, top, pieces, shiftBtn) {
+function phone(I, myTop, top, pieces, shiftBtn) {
   const st = S.stats, c = S.config, cm = S.community || {};
   const cur = I.cur;
-  const head = `<div class="head">${LOGO(26)}<b>DecompQuest</b><span style="flex:1"></span><span class="pill ${I.dot === 'off' ? '' : I.dot === 'wait' ? 'warn' : 'ok'}">● ${I.dot === 'off' ? 'Off shift' : I.dot === 'wait' ? 'Waiting' : 'On shift'}</span>${S.canConfigure ? '<button class="pill gear" data-act="settings" aria-label="Settings">⚙</button>' : ''}</div>`;
+  const head = `<div class="head">${LOGO(26)}<b>DecompQuest</b><span style="flex:1"></span><span class="pill ${I.dot === 'off' ? '' : I.dot === 'wait' ? 'warn' : 'ok'}">● ${I.dot === 'off' ? 'Paused' : I.dot === 'wait' ? 'Waiting' : 'Working'}</span>${S.canConfigure ? '<button class="pill gear" data-act="settings" aria-label="Settings">⚙</button>' : ''}</div>`;
   let body;
-  if (tab === 'shift') body = `${DQ.slot('phoneShift')}
-    <div class="card" style="padding:18px;background:linear-gradient(135deg,#232650,#171a30)"><small>Right now</small><div style="font-size:20px;font-weight:700;margin:4px 0 ${cur ? 12 : 8}px;line-height:1.25">${esc(I.title)}</div>
+  if (tab === 'shift') body = `<div class="card" style="padding:18px;background:linear-gradient(135deg,#232650,#171a30)"><small>Right now</small><div style="font-size:20px;font-weight:700;margin:4px 0 ${cur ? 12 : 8}px;line-height:1.25">${esc(I.title)}</div>
       ${cur ? `<div class="bar" style="height:10px"><b style="width:${Math.max(2, cur.match)}%"></b></div><div style="display:flex;justify-content:space-between;font-size:12px;color:var(--mute);margin:6px 0 14px"><span>${mtext(cur.match)}% matching</span><span>+${cur.gainPct.toFixed(2)}% when done</span></div>`
       : `<p style="color:var(--mute);font-size:13px;margin-bottom:14px">${esc(I.sub)}</p>`}
       ${shiftBtn.replace('class="btn"', 'class="btn" style="width:100%;justify-content:center"')}</div>
+    ${DQ.slot('phoneShift')}
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><div class="card"><small>Finished</small><div class="mono" style="font-size:26px;font-weight:700">${st.finished}</div></div>
-      <div class="card"><small>${esc(top ? top.game : 'Your games')}</small><div class="mono" style="font-size:26px;font-weight:700;color:var(--acc)">${pct(myTop)}</div></div></div>
-    <div class="card"><div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:8px"><span>${c.provider === 'api' ? 'Money cap used' : 'Account weekly usage · last reported'}</span><b class="mono">${c.provider !== 'api' && S.usage.weeklyPct < 0 ? 'Unknown' : U.used.toFixed(0) + '%'}</b></div><div class="bar"><b style="width:${U.used}%"></b></div>
-      ${U.rows.map(([label, value]) => `<div class="kv"><span>${esc(label)}</span><b>${value}</b></div>`).join('')}
-      ${S.shift.timeLeft ? `<div style="display:flex;justify-content:space-between;font-size:13px;margin-top:10px"><span>Shift time left</span><b class="mono">${esc(S.shift.timeLeft)}</b></div>` : ''}</div>
-    ${I.dot === 'wait' ? machineCard() : `<h2 style="font-size:16px;margin-top:4px">What my AI worked on</h2>${pieces.slice(0, 4).map(taskCard).join('') || '<div class="card"><small>Nothing yet.</small></div>'}`}`;
+      <div class="card"><small>Accepted by teams</small><div class="mono" style="font-size:26px;font-weight:700;color:var(--acc2)">${st.accepted}</div></div></div>
+    ${aiBox('<b>Your AI this week</b>')}
+    ${S.shift.timeLeft ? `<div class="card"><div class="kv" style="margin:0"><span>Time left</span><b class="mono">${esc(S.shift.timeLeft)}</b></div></div>` : ''}
+    ${`<h2 style="font-size:16px;margin-top:4px">What my AI worked on</h2>${pieces.slice(0, 4).map(taskCard).join('') || '<div class="card"><small>Nothing yet.</small></div>'}`}`;
   else if (tab === 'games') body = `${DQ.slot('dashboard')}<h2 style="font-size:16px">My games</h2>${S.projects.filter(p => p.selected).map(gameCard).join('')}${S.canConfigure ? '<button class="card addgame" data-act="addgame">＋ Add another game</button>' : ''}`;
   else if (tab === 'work') body = `<h2 style="font-size:16px">Everything my AI worked on</h2>${workFirst().map(taskCard).join('') || '<div class="card"><small>Nothing yet.</small></div>'}
     ${S.live.log && S.live.log.length ? `<div class="card"><small>Live activity</small><div class="loglines">${esc(S.live.log.slice(-15).join('\n'))}</div></div>` : ''}`;
   else body = `${DQ.slot('communityPanel')}
-    <h2 style="font-size:16px;margin-top:4px">Games we are moving</h2>${S.projects.filter(p => p.supported).sort((a, b) => (b.selected ? 1 : 0) - (a.selected ? 1 : 0)).slice(0, 6).map(p => {
+    <h2 style="font-size:16px;margin-top:4px">How far each game is</h2>${S.projects.filter(p => p.supported).sort((a, b) => (b.selected ? 1 : 0) - (a.selected ? 1 : 0)).slice(0, 6).map(p => {
       const now = num(p.nowPct ?? p.progressPct), g = cm.byGame && Number.isFinite(+cm.byGame[p.id]) ? pct(+cm.byGame[p.id], 1) : now.toFixed(1) + '%';
       return `<div class="card"><div style="display:flex;gap:12px;align-items:center"><div class="cover" style="background:${col(p.color)};width:44px;height:44px;font-size:20px">${esc(p.emoji)}</div><div style="flex:1;min-width:0"><b style="font-size:15px;display:block">${esc(p.game)}</b><div class="bar" style="margin-top:8px"><u style="width:${Math.min(100, now)}%"></u></div></div><b class="mono" style="font-size:13px">${g}</b></div></div>`;
     }).join('')}`;
-  const tabs = [['shift', '⌂', 'Shift'], ['games', '🎮', 'Games'], ['work', '☰', 'Work'], ['community', '🌍', 'Community']];
+  const tabs = [['shift', '⌂', 'Home'], ['games', '🎮', 'Games'], ['work', '☰', 'Work'], ['community', '🌍', 'Community']];
   return `<div class="m">${head}<div class="body">${body}</div><nav class="tabbar">${tabs.map(([k, i, n]) => `<button class="${tab === k ? 'on' : ''}" data-act="tab" data-t="${k}">${i}<br>${n}</button>`).join('')}</nav></div>`;
 }
 
 /* ---------- modals ---------- */
-const REMOTE_MODES = [['relay', 'DecompQuest link (recommended)'], ['tunnel', 'Cloudflare quick tunnel'], ['off', 'Off (this network only)']];
+const REMOTE_MODES = [['relay', 'On (recommended)'], ['tunnel', 'On, through Cloudflare'], ['off', 'Off']];
 // The sum behind wait mode, with the user's own numbers.
 function paceWords() {
   const c = S.config, u = S.usage, top = 100 - c.reservePct, P = S.pace || {}, ok = c.paceWeek && P.reset && !P.reset.startsWith('0001');
   const reset = new Date(u.resetAt), from = ok ? P.used : u.weeklyPct, since = ok ? new Date(P.since) : new Date();
-  if (u.weeklyPct < 0 || !(reset > new Date())) return 'Wait mode counts from what is used when you switch it on. The numbers appear after the first usage reading.';
+  if (u.weeklyPct < 0 || !(reset > new Date())) return c.paceWeek ? 'It does a bit every day, then waits for the next day.' : 'It works until your limit is reached, then waits for the new week.';
   if (from >= top) return `Your limit is ${top}% and ${from}% is already used, so there is nothing left to spread this week.`;
   const days = (reset - since) / 864e5, each = (top - from) / days;
-  return `Wait mode started at ${from}% used. Up to your limit of ${top}% that leaves ${top - from}% for ${days.toFixed(1)} days: about ${each.toFixed(1)}% a day, then it waits for the next day's share.`.replace('Wait mode started at', ok ? 'Wait mode started at' : 'Wait mode would start at');
+  return `About ${each.toFixed(1)}% of your week each day, then it waits for the next day. It never goes past ${top}%.`;
 }
 function settingsModal() {
   const c = S.config, rm = typed.s_remoteMode || c.remoteMode;
-  const update = W.update || {message: 'Open Settings to check update availability.'};
+  const update = W.update || {message: 'Checking for a new version…'};
   const quota = W.quota?.provider === c.provider ? W.quota : null;
   const remoteModes = c.relayUrl ? REMOTE_MODES : REMOTE_MODES.filter(([v]) => v !== 'relay');
   const ps = window.SpareCyclesPWA?.status() || { notifications: 'Unavailable', enabled: false, canInstall: false };
-  return `<div class="modal-bg" data-act="closemodal"><div class="card modal" style="padding:26px">
+  return `<div class="modal-bg" data-act="closemodal"><div class="card modal" role="dialog" aria-label="Settings" style="padding:26px">
     <h1 style="font-size:24px">Settings</h1>
+    <div class="grid2">
+      ${c.provider === 'api' ? `<div><label class="lbl">Spend at most per week (USD)</label><input id="s_moneyCap" class="field mono" type="number" min="1" value="${c.moneyCap}"></div>`
+      : `<div><label class="lbl">Keep for myself (% of my AI week)</label><input id="s_reservePct" class="field mono" type="number" min="0" max="95" value="${c.reservePct}"></div>
+        <div style="grid-column:1/-1"><label class="lbl" for="s_paceWeek">When it uses the rest</label><select id="s_paceWeek" class="field"><option value="0" ${c.paceWeek ? '' : 'selected'}>As soon as it can</option><option value="1" ${c.paceWeek ? 'selected' : ''}>Spread it over the week</option></select><small style="display:block;margin-top:6px;line-height:1.45">${esc(paceWords())}</small></div>`}
+      <div><label class="lbl" for="s_remoteMode">Use it from my phone</label><div class="selwrap"><div class="field">${esc(remoteModes.find(([v]) => v === rm)?.[1] || remoteModes[0][1])} ▾</div><select id="s_remoteMode">
+        ${remoteModes.map(([v, n]) => `<option value="${v}" ${rm === v ? 'selected' : ''}>${n}</option>`).join('')}</select></div></div>
+    </div>
+    <div class="card setcard"><b>Tell me when a piece is finished</b><small id="pwaStatus">${ps.enabled ? 'Notifications are on.' : ps.notifications === 'Blocked by browser' ? 'Your browser blocks notifications for this page. You can allow them in the browser settings.' : 'Notifications are off.'}</small>${W.pwaNote ? `<p class="pwanote" role="status">${esc(W.pwaNote)}</p>` : ''}
+      <div class="pills"><button class="btn ghost sm" data-act="${ps.enabled ? 'disablenotify' : 'enablenotify'}">${ps.enabled ? 'Turn off' : 'Turn on'}</button><button class="btn ghost sm" data-act="installpwa">${ps.canInstall ? 'Install as an app' : 'How to add it as an app'}</button></div></div>
+    <div class="card setcard"><b>Updates</b><p role="status">${esc(update.message)}${update.available ? ' · ' + esc(update.version) : ''}</p>${update.recovery ? `<p role="alert">${esc(update.recovery)}</p>` : ''}<div class="row"><button class="btn ghost sm" data-act="checkupdate" ${update.checking || update.installing ? 'disabled' : ''}>${update.checking ? 'Checking…' : 'Check for updates'}</button>${update.available && !update.docker && !S.isRemote ? `<button class="btn sm" data-act="installupdate" ${S.shift.active || update.installing ? 'disabled' : ''}>${update.installing ? 'Installing…' : 'Install and restart'}</button>` : ''}</div><small>${update.docker ? 'You run DecompQuest in Docker, so update it there.' : 'Pause first. Your settings and work are kept.'}</small></div>
+    ${DQ.slot('settings')}
+    <p style="margin-top:16px"><button class="linkbtn" id="moresettings" data-act="moresettings" aria-expanded="${!!W.moreSettings}">${W.moreSettings ? 'Hide the detailed settings' : 'Detailed settings'}</button></p>
+    <div class="${W.moreSettings ? '' : 'hidden'}">
     ${modelPicker(c, true)}
-    <div style="margin-top:14px"><label class="lbl" for="settings-work-folder">Work folder</label>
-      <textarea id="settings-work-folder" class="field mono" rows="3" readonly spellcheck="false" aria-describedby="settings-work-folder-help" style="resize:vertical;overflow-wrap:anywhere">${esc(c.workDir || '')}</textarea>
-      <small id="settings-work-folder-help" style="display:block;margin-top:6px">This is the folder chosen during setup on the computer running DecompQuest. You can select and copy the path; viewing it does not move or change your files. In Docker, this path is inside the container.</small></div>
     <div class="grid2" style="margin-top:10px">
       <div><label class="lbl">Processor limit (%)</label><input id="s_cpuPct" class="field mono" type="number" min="10" max="100" value="${c.cpuPct}"></div>
       <div><label class="lbl">Memory limit (%)</label><input id="s_ramPct" class="field mono" type="number" min="10" max="75" value="${c.ramPct}"></div>
       <div><label class="lbl">Disk limit (GB)</label><input id="s_diskGB" class="field mono" type="number" min="5" value="${c.diskGB}"></div>
-      <div><label class="lbl">When it runs</label><p>Only when you press Start. You can keep using your computer.</p></div>
+      <div><label class="lbl" for="s_workers">Pieces at the same time</label><input id="s_workers" class="field mono" type="number" min="1" max="32" value="${Math.max(1, c.workers || 1)}" ${c.provider === 'api' ? 'disabled' : ''}><small style="display:block;margin-top:6px;line-height:1.45">More is faster, but uses up your AI sooner.</small></div>
       <div><label class="lbl" for="s_timeFormat">Time format</label><select id="s_timeFormat" class="field"><option value="24h" ${c.timeFormat !== '12h' ? 'selected' : ''}>24-hour (23:10)</option><option value="12h" ${c.timeFormat === '12h' ? 'selected' : ''}>AM/PM (11:10 PM)</option></select></div>
-      ${c.provider === 'api' ? `<div><label class="lbl">Weekly money cap (USD)</label><input id="s_moneyCap" class="field mono" type="number" min="1" value="${c.moneyCap}"></div>`
-      : `<div><label class="lbl">Keep for myself (% of week)</label><input id="s_reservePct" class="field mono" type="number" min="0" max="95" value="${c.reservePct}"></div>
-        <div style="grid-column:1/-1"><label class="lbl" for="s_paceWeek">How it uses its share</label><select id="s_paceWeek" class="field"><option value="0" ${c.paceWeek ? '' : 'selected'}>Keep going until the limit</option><option value="1" ${c.paceWeek ? 'selected' : ''}>Wait mode: spread it over the week</option></select><small style="display:block;margin-top:6px;line-height:1.45">${esc(paceWords())}</small></div>`}
-      <div><label class="lbl" for="s_workers">AI workers at once</label><input id="s_workers" class="field mono" type="number" min="1" max="32" value="${Math.max(1, c.workers || 1)}" ${c.provider === 'api' ? 'disabled' : ''}><small style="display:block;margin-top:6px;line-height:1.45">Shared by all games you start.</small></div>
-      <div><label class="lbl" for="s_remoteMode">Online link</label><div class="selwrap"><div class="field">${esc(remoteModes.find(([v]) => v === rm)?.[1] || remoteModes[0][1])} ▾</div><select id="s_remoteMode">
-        ${remoteModes.map(([v, n]) => `<option value="${v}" ${rm === v ? 'selected' : ''}>${n}</option>`).join('')}</select></div></div>
     </div>
-    <div class="card" style="margin-top:14px;padding:14px 16px"><div class="kv" style="margin:0"><span><b>App &amp; notifications</b><br><small>Install this page and get local updates while DecompQuest is running.</small></span><span class="row">
-      <button class="btn ghost sm" data-act="installpwa">${ps.canInstall ? 'Install app' : 'How to install'}</button>
-      <button class="btn ghost sm" data-act="${ps.enabled ? 'disablenotify' : 'enablenotify'}">${ps.enabled ? 'Turn off' : 'Enable notifications'}</button></span></div>
-      <small id="pwaStatus" style="display:block;margin-top:8px">Notifications: ${esc(ps.notifications)}</small></div>
-    <div class="card" style="margin-top:14px;padding:14px"><b>Software updates</b><p role="status">${esc(update.message)}${update.available ? ' · ' + esc(update.version) : ''}</p>${update.recovery ? `<p role="alert">${esc(update.recovery)}</p>` : ''}<div class="row"><button class="btn ghost sm" data-act="checkupdate" ${update.checking || update.installing ? 'disabled' : ''}>${update.checking ? 'Checking…' : 'Check for updates'}</button>${update.available && !update.docker && !S.isRemote ? `<button class="btn sm" data-act="installupdate" ${S.shift.active || update.installing ? 'disabled' : ''}>${update.installing ? 'Installing…' : 'Install and restart'}</button>` : ''}</div><small>Install only while paused. Signed downloads are checked before replacement. Docker updates use your Docker manager.</small></div>
-    <div class="card" style="margin-top:14px;padding:14px"><b>Account usage</b><p><small>${c.provider === 'codex' ? 'Ask your installed Codex app for the account limits it reports. No AI task is started, and no login is changed.' : 'Claude usage is shown when its CLI reports it. API spending is tracked by this app. A missing reading means unknown, not unlimited.'}</small></p>${c.provider === 'codex' ? `<button class="btn ghost sm" data-act="refreshquota" ${W.quotaBusy ? 'disabled' : ''}>${W.quotaBusy ? 'Checking usage…' : 'Refresh account usage'}</button>` : ''}${quota ? `<small style="display:block;margin-top:8px">Checked ${esc(ago(quota.observedAt))} · Codex account limits across Codex apps</small>${quota.windows.map(w => `<p><b>${esc(w.bucket)} · ${w.windowDurationMins === 10080 ? 'weekly' : esc(w.windowDurationMins) + '-minute'} allowance</b><br>${Math.max(0,100-w.usedPercent).toFixed(0)}% remaining${w.resetsAt ? ' · resets ' + esc(new Date(w.resetsAt*1000).toLocaleDateString()) + ' ' + esc(formatClock(new Date(w.resetsAt*1000))) : ''}</p>`).join('')}` : ''}</div>
-    ${DQ.slot('settings')}
-    <small style="display:block;margin-top:10px">Link status: ${esc(S.remote.status)} · Limits ${esc(S.machine.method)} · v${esc(S.version)}</small>
-    <div class="foot"><button class="btn ghost" data-act="quit">Quit DecompQuest</button><div class="row"><button class="btn ghost" data-act="closemodal">Cancel</button><button class="btn" data-act="savesettings">Save</button></div></div>
+    <div style="margin-top:14px"><label class="lbl" for="settings-work-folder">Work folder</label>
+      <textarea id="settings-work-folder" class="field mono" rows="3" readonly spellcheck="false" aria-describedby="settings-work-folder-help" style="resize:vertical;overflow-wrap:anywhere">${esc(c.workDir || '')}</textarea>
+      <small id="settings-work-folder-help" style="display:block;margin-top:6px">Where the work is kept, on the computer running DecompQuest. It was chosen during setup. With Docker, this is inside the container.</small></div>
+    <div class="card" style="margin-top:14px;padding:14px"><b>What your plan has left</b><p><small>${c.provider === 'codex' ? 'See what your ChatGPT plan has left. This does not use any of it.' : c.provider === 'api' ? 'DecompQuest adds up what it spends.' : 'Claude reports your usage while it works.'}</small></p>${c.provider === 'codex' ? `<button class="btn ghost sm" data-act="refreshquota" ${W.quotaBusy ? 'disabled' : ''}>${W.quotaBusy ? 'Checking usage…' : 'Check now'}</button>` : ''}${quota ? `<small style="display:block;margin-top:8px">Checked ${esc(ago(quota.observedAt))} · Codex account limits across Codex apps</small>${quota.windows.map(w => `<p><b>${esc(w.bucket)} · ${w.windowDurationMins === 10080 ? 'weekly' : esc(w.windowDurationMins) + '-minute'} allowance</b><br>${Math.max(0,100-w.usedPercent).toFixed(0)}% remaining${w.resetsAt ? ' · resets ' + esc(new Date(w.resetsAt*1000).toLocaleDateString()) + ' ' + esc(formatClock(new Date(w.resetsAt*1000))) : ''}</p>`).join('')}` : ''}</div>
+    <small style="display:block;margin-top:10px">When does it work? Only when you press Start. · Version ${esc(S.version)}</small>
+    </div>
+    <div class="foot stick"><button class="btn ghost" data-act="quit">Quit DecompQuest</button><div class="row"><button class="btn ghost" data-act="closemodal">Cancel</button><button class="btn" data-act="savesettings">Save</button></div></div>
   </div></div>`;
 }
 
 function scheduleModal() {
   const c = S.config;
   return `<div class="modal-bg" data-act="closemodal"><div class="card modal" style="padding:26px">
-    <h1 style="font-size:24px">Shift timer</h1><p class="sub">${S.shift.timeLeft ? esc(S.shift.timeLeft) + ' left on this shift.' : 'No timer: runs until you stop it.'}</p>
+    <h1 style="font-size:24px">Stop by itself after</h1><p class="sub">${S.shift.timeLeft ? esc(S.shift.timeLeft) + ' left.' : 'Pick a time, or let it run.'}</p>
     <div class="pills">${TIMERS.map(([h, n]) => `<button class="pill ${c.shiftHours === h ? 'ok' : ''}" style="font-size:14px;padding:7px 14px" data-act="settimer" data-h="${h}">${n}</button>`).join('')}</div>
-    <div class="row" style="margin-top:14px;align-items:center"><input id="customh" class="field" type="number" min="0.5" step="0.5" placeholder="Custom hours" style="max-width:180px"><button class="btn ghost sm" data-act="settimercustom">Set</button></div>
-    <label style="display:flex;gap:10px;align-items:center;margin-top:16px;font-size:14px;cursor:pointer" data-act="autostart"><span class="chk ${c.autoStart ? 'on' : ''}">${c.autoStart ? '✓' : ''}</span>Open DecompQuest when my computer starts (shift stays paused)</label>
+    <div class="row" style="margin-top:14px;align-items:center"><input id="customh" class="field" type="number" min="0.5" step="0.5" placeholder="Other: hours" aria-label="Hours" style="max-width:180px"><button class="btn ghost sm" data-act="settimercustom">Set</button></div>
+    <label style="display:flex;gap:10px;align-items:center;margin-top:16px;font-size:14px;cursor:pointer" data-act="autostart"><span class="chk ${c.autoStart ? 'on' : ''}">${c.autoStart ? '✓' : ''}</span>Open DecompQuest when my computer starts (it stays paused)</label>
     <div class="foot"><span></span><button class="btn" data-act="closemodal">Done</button></div></div></div>`;
 }
 
 function shareModal() {
   const full = S.remote.fullLink || S.remote.link;
   return `<div class="modal-bg" data-act="closemodal"><div class="card modal" style="padding:26px;display:flex;gap:24px;flex-wrap:wrap;align-items:center">
-    <div style="flex:1;min-width:240px"><h1 style="font-size:24px">Open on your phone</h1><p class="sub">${full ? 'Scan the code, or copy the link. Anyone with this link can pause and start your shift, so keep it to yourself.' : 'The online link is off or still connecting (' + esc(S.remote.status) + ').'}</p>
+    <div style="flex:1;min-width:240px"><h1 style="font-size:24px">Open on your phone</h1><p class="sub">${full ? 'Scan the code, or copy the link. Anyone with this link can pause and start your AI, so keep it to yourself.' : 'The online link is off or still connecting (' + esc(S.remote.status) + ').'}</p>
     ${full ? `<button class="btn ghost sm" data-act="copy" data-v="${esc(full)}">Copy link</button>` : ''}</div>
     ${full ? `<div class="card qr">${qrSVG(full)}<b>Scan with your phone</b></div>` : ''}</div></div>`;
 }
@@ -806,7 +862,7 @@ function bind() {
   const se = $('#search'); if (se) se.oninput = e => { W.search = e.target.value; render(); };
   for (const id of ['apiVendor', 'apiModel', 'apiKey', 'moneyCap', 'apiBase']) {
     const el = $('#' + id); if (!el) continue;
-    el.onchange = e => { delete typed[id]; const v = id === 'moneyCap' ? +e.target.value : e.target.value.trim(); if (id === 'apiKey' && !v) return; setCfg({ [id]: v }); };
+    el.onchange = e => { delete typed[id]; const v = id === 'moneyCap' ? +e.target.value : e.target.value.trim(); if (id === 'apiKey' && !v) return; setCfg({ [id]: v, ...(id === 'apiVendor' ? { apiModel: (VENDORS.find(x => x[0] === v) || VENDORS[0])[3][0] || '' } : {}) }); }; // each service has its own model names
   }
   const f = $('#file');
   if (f) f.onchange = e => { const file = e.target.files[0]; const id = pendingFileFor || pendingGame(); if (file && id) uploadGame(id, file); f.value = ''; };
@@ -825,7 +881,10 @@ document.addEventListener('click', async e => {
   try {
     switch (a) {
       case 'dismiss-error': W.err = ''; render(); break;
-      case 'pickprov': if (S.config.provider !== el.dataset.p) await setCfg({ provider: el.dataset.p }); if (el.dataset.p === 'api') api('api/provider/install', { provider: 'opencode' }); break;
+      case 'morenumbers': W.numbers = !W.numbers; render(); break;
+      case 'moresettings': W.moreSettings = !W.moreSettings; render(); break;
+      case 'preset': { const p = presets()[+el.dataset.i]; await setCfg({ cpuPct: p.cpu, ramPct: p.ram }); break; }
+      case 'pickprov': if (S.config.provider !== el.dataset.p) await setCfg({ provider: el.dataset.p, ...(el.dataset.p === 'api' && !S.config.apiKey ? { apiModel: vendorOf(S.config)[3][0] || S.config.apiModel } : {}) }); if (el.dataset.p === 'api') api('api/provider/install', { provider: 'opencode' }); break;
       case 'install': e.stopPropagation(); await setCfg({ provider: el.dataset.p }); await api('api/provider/install', { provider: el.dataset.p }); pollProvider(true); break;
       case 'login': e.stopPropagation(); await setCfg({ provider: el.dataset.p }); await api('api/provider/login', { provider: el.dataset.p }); pollProvider(false); break;
       case 'sendcode': await api('api/provider/code', { code: $('#code').value }); break;
@@ -847,15 +906,15 @@ document.addEventListener('click', async e => {
       case 'retrypiece': await api('api/piece/retry',{id:el.dataset.id}); await refresh(); break;
       case 'gametoggle': await api('api/project/toggle', { id: el.dataset.id, enabled: el.dataset.on === '1' }); await refresh(); break;
       case 'tab': tab = el.dataset.t; render(); break;
-      case 'settings': for (const k in typed) if (k.startsWith('s_')) delete typed[k]; modal = settingsModal; render(); break;
+      case 'settings': for (const k in typed) if (k.startsWith('s_')) delete typed[k]; modal = settingsModal; W.pwaNote = ''; render(); break;
       case 'checkupdate': await api('api/update/check', {}); await refresh(); break;
       case 'refreshquota': W.quotaBusy = true; render(); try { W.quota = await api('api/usage/refresh', {}); await refresh(); } finally { W.quotaBusy = false; render(); } break;
       case 'installupdate': if (confirm('Pause is required. Install the signed update and restart DecompQuest now? Your saved settings and work will stay.')) { const r = await api('api/update/install', {}); W.update = {installing:true,message:r.message}; render(); } break;
       case 'schedule': modal = scheduleModal; render(); break;
       case 'share': modal = shareModal; render(); break;
-      case 'installpwa': { const r = await window.SpareCyclesPWA.install(); alert(r.message); render(); break; }
-      case 'enablenotify': { const r = await window.SpareCyclesPWA.enableNotifications(); alert(r.message); render(); break; }
-      case 'disablenotify': { const r = window.SpareCyclesPWA.disableNotifications(); alert(r.message); render(); break; }
+      case 'installpwa': { const r = await window.SpareCyclesPWA.install(); W.pwaNote = r.message; render(); break; }
+      case 'enablenotify': { const r = await window.SpareCyclesPWA.enableNotifications(); W.pwaNote = r.ok ? '' : r.message; render(); break; }
+      case 'disablenotify': { window.SpareCyclesPWA.disableNotifications(); W.pwaNote = ''; render(); break; }
       case 'closemodal': if (e.target === el || el.tagName === 'BUTTON') { modal = null; render(); } break;
       case 'settimer': await api('api/shift', { action: 'timer', hours: +el.dataset.h }); await refresh(); break;
       case 'settimercustom': { const h = parseFloat($('#customh').value); if (h > 0) { await api('api/shift', { action: 'timer', hours: h }); await refresh(); } break; }
