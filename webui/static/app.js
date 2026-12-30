@@ -88,11 +88,14 @@ function render() {
   lastPage = next;
   const a = document.activeElement, focus = a && a.id, caret = a && a.selectionStart;
   if (a) a.onchange = null; // taking a half-typed field away must not save it (it cut off API keys)
+  const pop = app.querySelector('.modal'), popTop = pop ? pop.scrollTop : 0, backTop = pop ? pop.parentNode.scrollTop : 0;
   const opened = [...app.querySelectorAll('details[open]>summary')].map(e => e.textContent);
   app.innerHTML = next;
   app.querySelectorAll('details>summary').forEach(e => { if (opened.includes(e.textContent)) e.parentNode.open = true; }); // a redraw must not fold it again
   for (const [id, v] of Object.entries(typed)) { const el = $('#' + id); if (el && el.value !== v) el.value = v; }
   if (focus && $('#' + focus)) { const el = $('#' + focus); el.focus({ preventScroll: true }); try { if (caret != null) el.setSelectionRange(caret, caret); } catch (e) { } }
+  const now = app.querySelector('.modal');
+  if (pop && now && now.getAttribute('aria-label') === pop.getAttribute('aria-label')) { now.scrollTop = popTop; now.parentNode.scrollTop = backTop; } // a redraw must not jump to the top
   bind();
 }
 // While a slider is dragged, only its labels and bars update (re-creating it would end the drag).
@@ -227,7 +230,7 @@ function projRow(p, group) {
 }
 
 function activityTime(p) { const t = Date.parse(p.lastActivity); return Number.isFinite(t) ? t : 0; }
-function activityLabel(p) { return activityTime(p) ? `last worked on ${new Date(activityTime(p)).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })}` : 'last worked on: not known'; }
+function activityLabel(p) { return activityTime(p) ? `team last active ${new Date(activityTime(p)).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })}` : 'last worked on: not known'; }
 function sortedProjects(ps) { return [...ps].sort((a, b) => activityTime(b) - activityTime(a) || a.game.localeCompare(b.game) || a.id.localeCompare(b.id)); }
 function formatClock(value) { return new Date(value).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hourCycle: S.config.timeFormat === '12h' ? 'h12' : 'h23' }); }
 function copyETA(g) {
@@ -336,7 +339,7 @@ function provCard(id, name, plan, icon) {
   const state = st.loggedIn ? W.aiOnly && mine ? '<span class="pill ok">✓ In use now</span>' : `<span class="pill ok">✓ Connected${st.account && st.account.length < 40 ? ' as ' + esc(st.account) : ''}</span>`
     : mine && busy ? `<span class="pill warn" role="status">${installing ? esc(ins.step) + '…' : signing ? 'Finish in your browser…' : 'One moment…'}</span>` : '';
   // The warning sits outside the button: a tap on it, to read it, must not connect.
-  return `<button class="card click prov ${mine && (busy || W.aiOnly && st.loggedIn) ? 'sel' : ''}" data-act="${st.loggedIn ? 'useprov' : st.installed ? 'login' : 'install'}" data-p="${id}" ${W.aiBusy || installing ? 'disabled' : ''}><span class="ico">${icon}</span><span class="names"><b>Continue with ${name}</b><small>${plan}</small></span>${state || '<span class="chev" aria-hidden="true">›</span>'}</button>${id === 'claude' ? '<p class="risk">Could risk your account. You decide on the next screen.</p>' : ''}${ins.error ? `<div class="err">${esc(ins.error)}</div>` : ''}`;
+  return `<button class="card click prov ${mine && (busy || W.aiOnly && st.loggedIn) ? 'sel' : ''}" data-act="${st.loggedIn ? 'useprov' : st.installed ? 'login' : 'install'}" data-p="${id}" ${W.aiBusy || installing ? 'disabled' : ''}><span class="ico">${icon}</span><span class="names"><b>Continue with ${name}</b><small>${plan}</small></span>${state || '<span class="chev" aria-hidden="true">›</span>'}</button>${id === 'claude' ? '<p class="risk">' + (S.config.consentAt ? 'Anthropic could limit or close your account. It has not said this use of a Claude plan is allowed.' : 'Could risk your account. You decide on the next screen.') + '</p>' : ''}${ins.error ? `<div class="err">${esc(ins.error)}</div>` : ''}`;
 }
 function aiButton() {
   if (!usesApi()) return bar('<button class="btn ghost" data-act="back">Back</button>', '<span></span>');
@@ -546,7 +549,12 @@ async function leaveWizard() {
   if (back) await setCfg({ provider: W.wasAI });
   W.forceWizard = W.aiOnly = W.apiOpen = false; step = 'first'; W.trail = []; return refresh();
 }
-function aiChanged() { W.aiOnly = W.forceWizard = false; step = 'first'; W.trail = []; return refresh(); }
+function aiChanged() {
+  if (S.config.provider !== W.wasAI) { // say it on the main screen for a while
+    W.aiNote = { claude: 'Claude', codex: 'ChatGPT', api: 'your API key' }[S.config.provider];
+    setTimeout(() => { W.aiNote = ''; render(); }, 12000);
+  }
+  W.aiOnly = W.forceWizard = false; step = 'first'; W.trail = []; return refresh(); }
 const wizardActions = {
   back: goBack,
   useprov: async el => { W.apiOpen = false; if (S.config.provider !== el.dataset.p) await setCfg({ provider: el.dataset.p }); return wizardActions.next(); },
@@ -698,6 +706,7 @@ function aiBox(title = '') {
     ${W.numbers ? `<div class="numbers">${isApi ? row('AI model', esc(c.apiModel)) : row('Last checked', seen && known ? ago(u.observedAt) : 'Not yet')}${row('Processor', `${M.cpuPct.toFixed(0)}% now, ${M.cpuLimit}% at most`)}${row('Memory', `${gb(M.ramBytes)} GB now, ${gb(M.ramLimit)} GB at most`)}</div>` : ''}</div>`;
 }
 
+const aiNote = () => W.aiNote ? `<p class="ainote" role="status">✓ DecompQuest now uses ${W.aiNote}.</p>` : '';
 function gameCard(p) {
   const my = S.stats.myPct[p.id] || 0;
   const on = S.shift.active && p.enabled, status = on && p.mode === 'setup' ? '<span class="pill ok">● Getting ready</span>' : on && (p.working || S.pieces.some(x => x.status === 'working' && x.project === p.id)) ? '<span class="pill ok">● Working</span>' : on && S.live.mode === 'off' ? '<span class="pill ok">● Starting</span>' : on && S.projects.some(x => x !== p && x.enabled && x.working) ? '<span class="pill">Next in line</span>' : on ? '<span class="pill warn">● Waiting</span>' : p.enabled ? `<span class="pill">Paused</span>` : '<span class="pill">Paused</span>';
@@ -707,7 +716,7 @@ function gameCard(p) {
     <div style="flex:1"><h2 style="font-size:17px">${esc(p.game)} <span class="pill">${esc(p.console)}</span></h2><small>Whole game rebuilt: <b class="mono" style="color:var(--ink)">${now.toFixed(1)}%</b></small></div>${status}</div>
     <div class="bar" style="margin-top:14px;height:10px"><u style="width:${now}%"></u><b style="left:${Math.max(0, now - Math.max(my, .4))}%;width:${Math.max(my, .4)}%;background:var(--acc)"></b></div>
     <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--mute);margin-top:6px"><span>rebuilt by everyone</span><span style="color:var(--acc)">▮ by you ${pct(my)}</span></div>
-    ${doing}<div class="row" style="margin-top:14px">${p.enabled ? `<button class="btn ghost sm" data-act="gametoggle" data-id="${esc(p.id)}" data-on="0">${S.shift.active ? ICON.pause + 'Pause this game' : 'Leave this game out'}</button>` : `<button class="btn sm" data-act="gametoggle" data-id="${esc(p.id)}" data-on="1">${ICON.play}Start this game</button>`}
+    ${doing}<div class="row" style="margin-top:14px">${p.enabled && !S.shift.active && S.projects.filter(x => x.selected && x.enabled).length < 2 ? '' : p.enabled ? `<button class="btn ghost sm" data-act="gametoggle" data-id="${esc(p.id)}" data-on="0">${S.shift.active ? ICON.pause + 'Pause this game' : 'Skip this game'}</button>` : `<button class="btn sm" data-act="gametoggle" data-id="${esc(p.id)}" data-on="1">${ICON.play}Start this game</button>`}
     <a class="btn ghost sm" href="https://github.com/${esc(p.repo)}" target="_blank" rel="noopener">Team page ↗</a></div>${DQ.slot('gameCard', p)}</div>`;
 }
 
@@ -727,7 +736,7 @@ function dashboard() {
   const d = `<div class="dash d">
   <div class="top">${LOGO(26)}<b class="brand">DecompQuest</b>${link ? `<button class="pill" style="margin-left:6px" data-act="share" title="${link}">📱 Open on my phone</button>` : ''}<span style="flex:1"></span>
     ${S.canConfigure ? `<button class="btn ghost sm" data-act="settings">⚙ Settings</button>` : `<span class="who">Hi, ${esc(c.githubUser || c.nickname)}</span>`}</div>
-  <div class="sec">
+  ${aiNote()}<div class="sec">
     <div class="card hero"><div style="display:flex;align-items:center;gap:10px"><span class="dot ${I.dot}"></span><b style="color:${I.dot === 'off' ? 'var(--mute)' : I.dot === 'wait' ? 'var(--acc)' : 'var(--acc2)'}">${I.label}</b>${S.shift.active && I.since ? `<small>· since ${I.since}</small>` : ''}</div>
       <h1 style="font-size:34px;margin:12px 0 4px">${esc(I.title)}</h1><p class="sub" style="margin-bottom:18px">${esc(I.sub)}</p>
       <div class="row">${shiftBtn}${S.canConfigure && S.shift.active && /^Wait mode/.test(S.live.reason || '') ? '<button class="btn ghost" data-act="nowait">Turn off wait mode</button>' : ''}${ctl ? `<button class="btn ghost" data-act="schedule">${S.shift.timeLeft && !idle ? '⏱ ' + esc(left) : c.shiftHours ? `Stops after ${plural(c.shiftHours, 'hour')}` : 'Stop after…'}</button>` : ''}</div></div>
@@ -753,7 +762,7 @@ function phone(I, myTop, top, pieces, shiftBtn) {
   const cur = I.cur;
   const head = `<div class="head">${LOGO(26)}<b>DecompQuest</b><span style="flex:1"></span><span class="pill ${I.dot === 'off' ? '' : I.dot === 'wait' ? 'warn' : 'ok'}">● ${I.dot === 'off' ? 'Paused' : I.dot === 'wait' ? 'Waiting' : I.label === 'On' ? 'Starting' : 'Working'}</span>${S.canConfigure ? '<button class="pill gear" data-act="settings" aria-label="Settings">⚙</button>' : ''}</div>`;
   let body;
-  if (tab === 'shift') body = `<div class="card" style="padding:18px;background:linear-gradient(135deg,#232650,#171a30)"><small>Right now</small><div style="font-size:20px;font-weight:700;margin:4px 0 ${cur ? 12 : 8}px;line-height:1.25">${esc(I.title)}</div>
+  if (tab === 'shift') body = `${aiNote()}<div class="card" style="padding:18px;background:linear-gradient(135deg,#232650,#171a30)"><small>Right now</small><div style="font-size:20px;font-weight:700;margin:4px 0 ${cur ? 12 : 8}px;line-height:1.25">${esc(I.title)}</div>
       ${cur ? `<div class="bar" style="height:10px"><b style="width:${Math.max(2, cur.match)}%"></b></div><div style="display:flex;justify-content:space-between;font-size:12px;color:var(--mute);margin:6px 0 14px"><span>${mtext(cur.match)}% right so far</span></div>`
       : `<p style="color:var(--mute);font-size:13px;margin-bottom:14px">${esc(I.sub)}</p>`}
       ${shiftBtn.replace('class="btn"', 'class="btn" style="width:100%;justify-content:center"')}${S.canControl ? `<button class="btn ghost sm stopafter" data-act="schedule">${S.shift.timeLeft && I.label !== 'Paused' ? '⏱ ' + esc(S.shift.timeLeft) + ' left' : c.shiftHours ? `Stops after ${plural(c.shiftHours, 'hour')}` : 'Stop after…'}</button>` : ''}</div>
@@ -983,11 +992,15 @@ document.addEventListener('click', async e => {
   } catch (err) { W.err = err.message || 'An unexpected problem stopped this action. Nothing was changed. Reload the page and try again.'; render(); }
 });
 
+let providerPoll = 0;
 function pollProvider(install) {
   let n = 0;
-  const t = setInterval(async () => {
+  const p = S.config.provider;
+  clearInterval(providerPoll);
+  const t = providerPoll = setInterval(async () => {
+    if (S.config.provider !== p) { clearInterval(t); W.aiBusy = W._loginStarted = false; return; } // given up: another AI was chosen
     W.provider = await api('api/provider').catch(() => W.provider); W.aiBusy = false;
-    const p = S.config.provider, st = (W.provider || {})[p] || {}, ins = ((W.provider || {}).install || {})[p] || {};
+    const st = (W.provider || {})[p] || {}, ins = ((W.provider || {}).install || {})[p] || {};
     if (install && ins.done && !st.loggedIn && !(W.provider.login || {}).running && !W._loginStarted) {
       W._loginStarted = true; api('api/provider/login', { provider: p }).catch(() => { });
     }

@@ -518,6 +518,10 @@ def main():
                             if more: page.locator('#moresettings').click()
                             over = page.evaluate("[...document.querySelectorAll('.modal *')].filter(e => e.getClientRects().length && e.getBoundingClientRect().right > document.querySelector('.modal').getBoundingClientRect().right + 1).map(e => e.outerHTML.slice(0, 90))")
                             assert not over, over
+                        page.evaluate("document.querySelector('.modal').scrollTop = 300")
+                        low = page.evaluate("document.querySelector('.modal').scrollTop")
+                        page.evaluate("render()")
+                        assert low > 0 and page.evaluate("document.querySelector('.modal').scrollTop") == low, "a redraw must not jump Settings to the top"
                         page.go_back()
                         page.wait_for_function("!modal")
                         page.locator('[data-act="settings"]:visible').click()
@@ -547,6 +551,13 @@ def main():
                         page.locator('[data-act="endwiz"]').click()
                         page.wait_for_selector('.dash', state='attached')
                         assert page.evaluate("S.config.provider") == 'claude'
+                        # A real change is said on the main screen, and the full Claude warning is there before switching to it.
+                        page.evaluate("async () => { await setCfg({provider:'codex'}); W.savedConsent = S.config.consentAt; S.config.consentAt = '2026-12-20T10:00:00Z'; wizardActions.changeai(); }")
+                        page.wait_for_selector('.provs .risk')
+                        assert 'limit or close your account' in page.locator('.provs .risk').inner_text()
+                        page.locator('.prov[data-p="claude"]').click()
+                        page.locator('.ainote:visible').wait_for()
+                        assert 'now uses Claude' in page.locator('.ainote:visible').inner_text()
                         page.unroute('**/api/provider/*')
                         page.unroute('**/api/provider')
                         # Every service has its own model names, so changing the service changes the model.

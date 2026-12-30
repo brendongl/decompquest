@@ -364,3 +364,4 @@ body:has(.modal-bg){overflow:hidden}.modal-bg,.modal{overscroll-behavior:contain
 .provs .prov:not(.slim) .names{flex:1;justify-items:start;text-align:left}.provs .prov:not(.slim) .chev{margin-left:auto}
 @media (max-width:760px){.provs .prov:not(.slim) .names{align-items:flex-start;gap:3px}}
 .provs .prov:not(.slim) .names{flex-wrap:wrap}@media (max-width:760px){.provs .prov:not(.slim) .names{flex-wrap:nowrap}}
+.ainote{color:var(--acc2);font-weight:600;margin:20px 40px -8px}.m .ainote{margin:0}
