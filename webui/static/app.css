@@ -338,5 +338,10 @@ canvas.pix{display:block;width:100%;height:170px;border-radius:16px;margin-botto
 @media (max-width:760px){.provs{grid-template-columns:1fr}.provs .prov:not(.slim){min-height:104px}}
 @media (max-width:760px){.quiet{padding:0;gap:14px}.quiet>span:first-child{flex:1;max-width:none}}
 body:has(.modal-bg){overflow:hidden}.modal-bg,.modal{overscroll-behavior:contain}
-.go{position:absolute;right:16px;top:14px;color:var(--mute);font-size:20px}.provs .prov .names .pill{white-space:normal}.next1 .linkbtn{font-size:inherit;margin-left:4px}
-@media (max-width:760px){.go{position:static;font-size:22px;color:var(--ink)}}
+.provs .prov .names .pill{white-space:normal}.next1 .linkbtn{font-size:inherit;margin-left:4px}
+
+.sub,.next1,.bubble p{text-wrap:balance}
+.need{justify-content:flex-start;flex-wrap:wrap;gap:12px 22px;margin-top:26px;font-size:15px}.need b{width:100%}.need .art{width:28px;height:23px}
+.prov .go{padding:11px 30px;font-size:15px}.provs .prov:not(.slim){justify-content:flex-start}.provs .prov .names{min-height:86px;align-content:start}.prov:disabled{opacity:1}.prov:disabled .go{opacity:.45}
+@media (max-width:760px){.need{margin-top:22px}.prov .go{padding:9px 14px;font-size:13px}.provs .prov .names{min-height:0;align-content:center}}
+@media (max-width:760px){.provs{grid-template-columns:minmax(0,1fr)}.provs .prov:not(.slim){gap:12px}.provs .prov:not(.slim) .art{width:48px;height:40px}.prov .names .pill{padding:3px 7px;font-size:11px}}

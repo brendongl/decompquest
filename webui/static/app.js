@@ -141,9 +141,8 @@ function howItKnows() {
 function wFirst() {
   return `<div class="hello">${DQ.scene('fight')}<div><div class="first-logo">${LOGO(56)}</div>
   <h1>Help bring classic games back</h1>
-  <p class="sub">Your AI rebuilds them piece by piece, so fans can keep playing them.</p>
-  <div class="first-go"><button class="btn" data-act="findgames">Find my games</button>${DQ.actions.demo ? '<button class="btn ghost" data-act="demo">Try the demo</button>' : ''}</div></div></div>
-  <div class="need"><b>You need</b><span><i>${ART.disc}</i>Your own copy of a game</span><span><i>${ART.chat}</i>A paid Claude or ChatGPT plan</span></div>
+  <p class="sub">Your AI rebuilds them, so fans can keep playing.</p>
+  <div class="first-go"><button class="btn" data-act="findgames">Find my games</button>${DQ.actions.demo ? '<button class="btn ghost" data-act="demo">Try the demo</button>' : ''}</div><div class="need"><b>You need</b><span><i>${ART.disc}</i>Your own copy of a game</span><span><i>${ART.chat}</i>A paid Claude or ChatGPT plan</span></div></div></div>
   <p class="legal">Not affiliated with or endorsed by Anthropic or OpenAI.</p>`;
 }
 
@@ -320,7 +319,7 @@ function provCard(id, name, plan, icon) {
   const state = st.loggedIn ? `<span class="pill ok">✓ Connected${st.account && st.account.length < 40 ? ' as ' + esc(st.account) : ''}</span>`
     : mine && busy ? `<span class="pill warn" role="status">${installing ? esc(ins.step) + '…' : signing ? 'Finish in your browser…' : 'One moment…'}</span>`
       : id === 'claude' ? '<span class="pill warn">Could risk your account</span>' : '';
-  return `<button class="card click prov ${mine && (busy || st.loggedIn) ? 'sel' : ''}" data-act="${st.loggedIn ? 'useprov' : st.installed ? 'login' : 'install'}" data-p="${id}" ${W.aiBusy || installing ? 'disabled' : ''}><span class="ico">${icon}</span><span class="names"><b>Continue with ${name}</b><small>${plan}</small>${state}</span><span class="go">→</span></button>${ins.error ? `<div class="err">${esc(ins.error)}</div>` : ''}`;
+  return `<button class="card click prov ${mine && (busy || st.loggedIn) ? 'sel' : ''}" data-act="${st.loggedIn ? 'useprov' : st.installed ? 'login' : 'install'}" data-p="${id}" ${W.aiBusy || installing ? 'disabled' : ''}><span class="ico">${icon}</span><span class="names"><b>${name}</b><small>${plan}</small>${state}</span><span class="go btn">Continue</span></button>${ins.error ? `<div class="err">${esc(ins.error)}</div>` : ''}`;
 }
 function aiButton() {
   if (S.config.provider !== 'api') return bar('<button class="btn ghost" data-act="back">Back</button>', '<span></span>');
@@ -688,7 +687,7 @@ function dashboard() {
   const pieces = workFirst().slice(0, 12);
   const ctl = S.canControl;
   const idle = S.shift.active && !mine.some(p => p.enabled) && mine[0];
-  const shiftBtn = !ctl ? '' : idle ? `<button class="btn" data-act="gametoggle" data-id="${esc(idle.id)}" data-on="1">${ICON.play}Start ${esc(idle.game)}</button>` : S.shift.active
+  const shiftBtn = !ctl ? '' : idle ? `<button class="btn" data-act="gametoggle" data-id="${esc(idle.id)}" data-on="1">${ICON.play}Start my game</button>` : S.shift.active
     ? `<button class="btn" data-act="pause">${ICON.pause}Pause</button>` : `<button class="btn" data-act="start">${ICON.play}Start</button>`;
   const M = S.machine;
   const left = S.shift.timeLeft ? `${S.shift.timeLeft} left` : (S.shift.active ? 'until you stop it' : 'off');

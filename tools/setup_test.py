@@ -127,7 +127,7 @@ def check_first_run(browser, app_bin, width, height):
             click('[data-act="usematches"]')
             page.wait_for_selector('[data-act="install"][data-p="claude"]')
             text = page.locator("#app").inner_text()
-            assert "free helper app: Claude Code or Codex" in text and "Continue with Claude" in text and "We never see your password" in text
+            assert "free helper app: Claude Code or Codex" in text and "Continue" in text and "Could risk your account" in text and "We never see your password" in text
             assert "API key" in text
             fits()
             click('[data-act="install"][data-p="claude"]')
