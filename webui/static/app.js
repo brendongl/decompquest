@@ -139,7 +139,7 @@ function howItKnows() {
 function wFirst() {
   return `<div class="hello">${DQ.scene('fight')}<div><div class="first-logo">${LOGO(56)}</div>
   <h1>Help bring classic games back</h1>
-  <p class="sub">Join the fans who rebuild them. Your AI does the work.</p>
+  <p class="sub">Your AI rebuilds them, piece by piece.</p>
   <div class="first-go"><button class="btn" data-act="findgames">Find my games</button>${DQ.actions.demo ? '<button class="btn ghost" data-act="demo">Try the demo</button>' : ''}</div></div></div>
   <div class="need"><b>You need</b><span><i>${ART.disc}</i>Your own copy of a game</span><span><i>${ART.chat}</i>A paid Claude or ChatGPT plan</span></div>
   <p class="legal">Not affiliated with or endorsed by Anthropic or OpenAI.</p>`;
@@ -159,7 +159,7 @@ function wFind() {
   <div class="card scan" role="status"><div class="scan-n"><b class="mono">${num(L.checked)}</b> ${num(L.checked) === 1 ? 'file' : 'files'} checked<br><b class="mono hit">${num(L.matched)}</b> ${num(L.matched) === 1 ? 'game' : 'games'} you can help</div>
     <p>${esc(L.message || '')}</p><small class="mono clip">${esc(L.current || '')}</small>${W.helper && !W.helper.ready ? `<small>The first time, it also gets a small free disc reader (about ${num(W.helper.mb)} MB).</small>` : ''}</div>
   ${bar('<button class="btn ghost" data-act="librarycancel">Stop looking</button>', '<span></span>')}`;
-  const rows = !F ? '<div class="card folder ghosted" role="status"><span class="ico">${ART.folder}</span><span class="names"><b>Looking for your game folders…</b></span></div>' : F.map((f, i) => `<button class="card click folder ${f.on ? 'sel' : ''}" data-act="togglefolder" data-i="${i}" role="checkbox" aria-checked="${!!f.on}"><span class="chk ${f.on ? 'on' : ''}">${f.on ? '✓' : ''}</span><span class="ico">${folderArt(f)}</span><span class="names" title="${esc(f.path)}"><b>${esc(folderName(f.path))}</b><small>${f.source === 'dolphin' ? 'Your Dolphin games' : esc(folderPlace(f.path))}</small><small class="path sr">${esc(f.path)}</small></span></button>`).join('');
+  const rows = !F ? `<div class="card folder ghosted" role="status"><span class="ico">${ART.folder}</span><span class="names"><b>Looking for your game folders…</b></span></div>` : F.map((f, i) => `<button class="card click folder ${f.on ? 'sel' : ''}" data-act="togglefolder" data-i="${i}" role="checkbox" aria-checked="${!!f.on}"><span class="chk ${f.on ? 'on' : ''}">${f.on ? '✓' : ''}</span><span class="ico">${folderArt(f)}</span><span class="names" title="${esc(f.path)}"><b>${esc(folderName(f.path))}</b><small>${f.source === 'dolphin' ? 'Your Dolphin games' : esc(folderPlace(f.path))}</small><small class="path sr">${esc(f.path)}</small></span></button>`).join('');
   const typePath = W.typePath || S.isRemote;
   return `${stepsBar()}
   ${askRow('Where are your games?', 'We only look. Nothing is changed or uploaded.', 'wave')}
@@ -360,11 +360,10 @@ function aiReady() {
 function wAI() {
   const c = S.config, api = c.provider === 'api';
   return `${stepsBar()}
-  ${askRow('Which AI do you have?')}
+  ${askRow('Which AI do you have?', 'We never see your password.')}
   <div class="provs" role="radiogroup" aria-label="Your AI">${provCard('claude', 'Claude', 'Pro or Max plan', ART.chat.replaceAll(PX.g, PX.a).replaceAll(PX.e, PX.d))}${provCard('codex', 'ChatGPT', 'Plus or Pro plan', ART.bot)}
-    <button class="card click prov slim ${api ? 'sel' : ''}" data-act="pickprov" data-p="api" role="radio" aria-checked="${api}"><span class="ico">${ART.key}</span><span class="names"><b>Use an API key instead</b><small>Pay per use</small></span>${api && aiReady() ? '<span class="pill ok">✓ Key saved</span>' : ''}<span class="dotmark"></span></button></div>
-  ${api ? `<div class="card gap-s">${apiForm(c)}</div>` : loginBox() || (aiReady() ? '' : `<p class="next1">${((W.provider || {})[c.provider] || {}).installed ? 'Next: sign in in your browser.' : `Next: this installs ${c.provider === 'codex' ? 'Codex' : 'Claude Code'}, a free helper app. Then you sign in in your browser.`} We never see your password.</p>`)}
-  <p class="hint">${DQ.actions.demo ? 'No plan? <button class="linkbtn" data-act="demo">Try the demo</button>' : ''}</p>
+    <button class="card click prov ${api ? 'sel' : ''}" data-act="pickprov" data-p="api" role="radio" aria-checked="${api}"><span class="ico">${ART.key}</span><span class="names"><b>API key</b><small>Pay per use</small></span>${api && aiReady() ? '<span class="pill ok">✓ Key saved</span>' : ''}<span class="dotmark"></span></button></div>
+  ${api ? `<div class="card gap-s">${apiForm(c)}</div>` : loginBox() || (aiReady() ? '' : `<p class="next1">${((W.provider || {})[c.provider] || {}).installed ? 'Next: sign in in your browser.' : `Next: this installs ${c.provider === 'codex' ? 'Codex' : 'Claude Code'} (free), then you sign in in your browser.`}</p>`)}
   ${aiButton()}`;
 }
 
@@ -392,7 +391,8 @@ function apiForm(c) {
 const TIMERS = [[1, '1 hour'], [3, '3 hours'], [5, '5 hours'], [0, 'Until I stop it']];
 const share = p => ({ 25: 'a quarter of', 50: 'half', 75: 'three quarters of', 100: 'all of' }[p] || p + '% of');
 function limitsSentence(c) {
-  return `<span>Computer <b>up to ${share(c.cpuPct).replace(/ of$/, '')}</b></span><span>${c.provider === 'api' ? `Spends <b>at most $${(+c.moneyCap).toFixed(2)} a week</b>` : `Kept for you <b>${c.reservePct}% of your AI week</b>`}</span>`;
+  const who = { claude: 'Claude', codex: 'ChatGPT', api: 'Key' }[c.provider];
+  return `<span class="good">✓ ${who} ${c.provider === 'api' ? 'saved' : 'connected'}</span><span>Computer <b>up to ${share(c.cpuPct).replace(/ of$/, '')}</b></span><span>${c.provider === 'api' ? `Spends <b>at most $${(+c.moneyCap).toFixed(2)} a week</b>` : `Kept for you <b>${c.reservePct}% of your AI week</b>`}</span>`;
 }
 // "Normal" is what the app advises for this computer. None of them goes below the memory a build needs.
 function presets() {
@@ -402,11 +402,9 @@ function presets() {
 function wLimits() {
   const c = S.config, H = (W.hw || {}).hw || {}, A = W.advice || {}, api = c.provider === 'api';
   const free = num(A.freeGB), consent = S.config.consentAt || W.consent;
-  const who = { claude: 'Claude', codex: 'ChatGPT', api: 'Your key' }[c.provider];
   return `${stepsBar()}
-  ${askRow('Ready to start?', `<span class="good">✓ ${who} is ${api ? 'saved' : 'connected'}</span>`, 'cheer')}
-  ${S.config.consentAt ? '' : consentCard()}
-  <div class="quiet"><span class="ico">${ART.gauge}</span><span id="lv-sentence" class="two">${limitsSentence(c)}</span><button class="btn ghost sm" id="advanced" data-act="advanced" aria-expanded="${!!W.adv}">${W.adv ? 'Done' : 'Change'}</button></div>
+  ${S.config.consentAt ? askRow('Ready to start?', '', 'cheer') : consentCard()}
+  <div class="quiet"><span id="lv-sentence" class="two">${limitsSentence(c)}</span><button class="linkbtn" id="advanced" data-act="advanced" aria-expanded="${!!W.adv}">${W.adv ? 'Done' : 'Change'}</button></div>
   ${A.tooFull ? `<div class="game-error" role="alert"><b>This drive is nearly full</b><span>Your games need about ${num(A.needGB)} GB and only ${free} GB is free. Free some space, pick fewer games, or press Change and choose another drive.</span></div>` : ''}
   ${W.adv ? howHard(c) + advanced(c, H) : ''}
   ${foot('startfirst', W.starting ? 'Starting…' : 'Start', true, !consent || !!W.starting)}`;
@@ -418,9 +416,10 @@ function howHard(c) {
 }
 function consentCard() {
   const api = S.config.provider === 'api';
-  return `<div class="card consent"><h2>Good to know first</h2><ul>
-    ${!api && S.config.provider === 'claude' ? '<li class="warn"><b>Anthropic could limit or close your account.</b> It has not said this use of a Claude plan is allowed. An API key is the safest choice. <button class="btn ghost sm" data-act="useapikey">Use a key instead</button></li>' : '<li class="warn"><b>The AI company could limit your account</b> if it does not allow this use.</li>'}
-    <li>${api ? 'It spends money on your own key, up to your weekly limit.' : 'It uses part of your own AI plan.'} Finished pieces stay on this computer${S.handInDisabled ? '.' : ' until you choose to send them.'}</li></ul>
+  const risk = !api && S.config.provider === 'claude'
+    ? ['Anthropic could limit or close your account', 'It has not said this use of a Claude plan is allowed. An API key is the safest choice. <button class="linkbtn" data-act="useapikey">Use a key instead</button>']
+    : ['The AI company could limit your account', api ? 'That can happen if it does not allow this use. It spends your own money, up to your weekly limit.' : 'That can happen if it does not allow this use. It uses part of your own AI plan.'];
+  return `<div class="consent"><p class="before">One thing to know first</p>${askRow(...risk)}
     <button class="tick" id="consent" data-act="consent" role="checkbox" aria-checked="${!!W.consent}"><span class="chk ${W.consent ? 'on' : ''}">${W.consent ? '✓' : ''}</span>I understand and own these games</button>
     <small><a href="https://decompquest.com/terms.html" target="_blank" rel="noopener" style="text-decoration:underline">Read the full terms ↗</a></small></div>`;
 }
@@ -481,7 +480,7 @@ function wDone() {
     ${bar(again || '<span></span>', '<button class="btn" data-act="endwiz">Done</button>')}`;
   const full = S.remote.fullLink || S.remote.link;
   return `${DQ.scene('win')}<div class="done"><div><h1>You're all set!</h1>
-    <p class="sub">${imp.running ? 'Your game is being copied in. Then your AI starts by itself.' : 'Your AI is picking its first piece now.'}</p><p class="next1">You can close this window. It carries on, and you can pause it any time.</p>
+    <p class="sub">${imp.running ? 'Your game is being copied in. Then your AI starts by itself.' : 'Your AI is picking its first piece now.'}</p><p class="next1">You can close this window: it carries on. Finished pieces stay on this computer${S.handInDisabled ? '.' : ' until you choose to send them.'}</p>
     ${imp.running || failed ? importRows() : ''}${again}</div>
     ${full ? `<div class="card qr">${qrSVG(full)}<b>Scan with your phone</b><br><small>to check in from anywhere</small></div>` : ''}</div>
     ${bar(full ? `<button class="btn ghost" data-act="copy" data-v="${esc(full)}">Copy phone link</button>` : '<span></span>', '<button class="btn" data-act="opendash">See it work →</button>')}`;

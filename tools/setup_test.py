@@ -82,6 +82,7 @@ def check_first_run(browser, app_bin, width, height):
                 clicks.append(selector)
 
             def fits():
+                assert "${" not in page.locator("#app").inner_text(), "unfinished template text on screen"
                 wide = page.evaluate("[...document.querySelectorAll('#app *')].filter(e => e.getBoundingClientRect().right > innerWidth + 1).map(e => e.outerHTML.slice(0, 120))")
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), f"screen is wider than the window: {wide[:3]}"
 
@@ -93,6 +94,10 @@ def check_first_run(browser, app_bin, width, height):
             assert page.locator('[data-act="demo"]').count() == 1
             assert "Not affiliated with or endorsed by" in page.locator("#app").inner_text()
             fits()
+            page.evaluate("W.folders = null; W.library = null; step = 'find'; render()")
+            assert "Looking for your game folders" in page.locator("#app").inner_text()
+            fits()
+            page.evaluate("step = 'first'; render()")
             click('[data-act="findgames"]')
             page.wait_for_selector(".folder.sel")
             assert page.locator(".folder.sel .path").all_inner_texts() == [str(games)], "only Dolphin's folder is ticked"

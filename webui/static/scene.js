@@ -24,7 +24,7 @@ function creature(c, b, x, ground, z, done, bob) {
 function paint(cv, now) {
   const w = cv.clientWidth, h = cv.clientHeight; if (!w || !h) return;
   const dpr = Math.min(2, devicePixelRatio || 1); if (cv.width !== Math.round(w * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
-  const K = Math.max(1.4, h / 105), W = w / K, H = h / K, ground = Math.round(H - 14), kind = cv.dataset.scene, look = STAGES[0], t = calm.matches ? 0 : now;
+  const K = Math.max(1.4, h / (cv.dataset.scene === 'fight' ? 88 : 105)), W = w / K, H = h / K, ground = Math.round(H - 14), kind = cv.dataset.scene, look = STAGES[0], t = calm.matches ? 0 : now;
   const c = cv.getContext('2d'); c.setTransform(dpr * K, 0, 0, dpr * K, 0, 0); c.imageSmoothingEnabled = false;
   if (kind === 'ask') { c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, cv.width, cv.height); const z = h / 66; c.setTransform(dpr * z, 0, 0, dpr * z, 0, 0); c.fillStyle = '#0006'; c.fillRect(w / z / 2 - 15, h / z - 7, 32, 3); drawHero(c, Math.round(w / z / 2), Math.round(h / z - 5), ASK[cv.dataset.pose] ? ASK[cv.dataset.pose](t) : blend(CALM, { ...CALM, up: -1 }, .5 - .5 * Math.cos(t / 700)), HEROES[0], t, front(HEROES[0]).bind(c)); return; }
   const sky = c.createLinearGradient(0, 0, 0, ground); sky.addColorStop(0, look[0]); sky.addColorStop(1, look[1]); c.fillStyle = sky; c.fillRect(0, 0, W, H);
