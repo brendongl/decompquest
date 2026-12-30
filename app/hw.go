@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -29,14 +30,14 @@ func scanHardware(extra string) Hardware {
 	home, _ := os.UserHomeDir()
 	h := Hardware{OS: runtime.GOOS, Cores: effectiveCPUs(), RAMGB: float64(totalRAM()) / (1 << 30), Home: home}
 	seen := map[string]bool{}
-	for _, p := range append(candidateDrives(home), extra) {
-		if p == "" {
+	drives := append(candidateDrives(home), extra)
+	spaces := driveSpaces(drives, driveCheckTime)
+	for _, p := range drives {
+		sp, ok := spaces[p]
+		if !ok || sp.total == 0 {
 			continue
 		}
-		free, total, ok := diskSpace(p)
-		if !ok || total == 0 {
-			continue
-		}
+		free, total := sp.free, sp.total
 		key := strconv.FormatUint(total, 10) + "/" + strconv.FormatUint(free/(1<<28), 10)
 		if seen[key] && p != extra {
 			continue
@@ -45,6 +46,62 @@ func scanHardware(extra string) Hardware {
 		h.Drives = append(h.Drives, Drive{Path: p, FreeGB: int(free >> 30), TotalGB: int(total >> 30)})
 	}
 	return h
+}
+
+// driveCheckTime is how long start-up waits for the drives at most.
+const driveCheckTime = 1500 * time.Millisecond
+
+type driveSpace struct{ free, total uint64 }
+
+var (
+	askSpace    = diskSpace // replaced in tests by a drive that never answers
+	askingMu    sync.Mutex
+	askingDrive = map[string]time.Time{} // a silent drive is not asked again while an old question still waits
+)
+
+// driveSpaces asks all drives side by side. A network drive that is asleep or gone can block such a
+// question for ever, and the window only opens after this; what does not answer in time is left out.
+func driveSpaces(paths []string, wait time.Duration) map[string]driveSpace {
+	type answer struct {
+		path string
+		driveSpace
+		ok bool
+	}
+	answers := make(chan answer, len(paths))
+	asked, ask := 0, askSpace
+	for _, p := range paths {
+		askingMu.Lock()
+		since, waiting := askingDrive[p]
+		skip := p == "" || waiting && time.Since(since) >= wait
+		if !skip && !waiting {
+			askingDrive[p] = time.Now()
+		}
+		askingMu.Unlock()
+		if skip {
+			continue
+		}
+		asked++
+		go func(p string) {
+			free, total, ok := ask(p)
+			askingMu.Lock()
+			delete(askingDrive, p)
+			askingMu.Unlock()
+			answers <- answer{p, driveSpace{free, total}, ok}
+		}(p)
+	}
+	out := map[string]driveSpace{}
+	limit := time.After(wait)
+	for ; asked > 0; asked-- {
+		select {
+		case a := <-answers:
+			if a.ok {
+				out[a.path] = a.driveSpace
+			}
+		case <-limit:
+			return out
+		}
+	}
+	return out
 }
 
 func candidateDrives(home string) []string {

@@ -82,6 +82,7 @@ def check_first_run(browser, app_bin, width, height):
                 clicks.append(selector)
 
             def fits():
+                assert "${" not in page.locator("#app").inner_text(), "unfinished template text on screen"
                 wide = page.evaluate("[...document.querySelectorAll('#app *')].filter(e => e.getBoundingClientRect().right > innerWidth + 1).map(e => e.outerHTML.slice(0, 120))")
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), f"screen is wider than the window: {wide[:3]}"
 
@@ -91,7 +92,12 @@ def check_first_run(browser, app_bin, width, height):
             assert page.locator('[data-act="demo"]').count() == 0, "no demo button without a demo"
             page.evaluate("DQ.actions.demo = () => {}; render()")
             assert page.locator('[data-act="demo"]').count() == 1
+            assert "Not affiliated with or endorsed by" in page.locator("#app").inner_text()
             fits()
+            page.evaluate("W.folders = null; W.library = null; step = 'find'; render()")
+            assert "Looking for your game folders" in page.locator("#app").inner_text()
+            fits()
+            page.evaluate("step = 'first'; render()")
             click('[data-act="findgames"]')
             page.wait_for_selector(".folder.sel")
             assert page.locator(".folder.sel .path").all_inner_texts() == [str(games)], "only Dolphin's folder is ticked"
@@ -103,6 +109,13 @@ def check_first_run(browser, app_bin, width, height):
             assert page.locator(".proj").count() == 1, "one row per game, not one per team"
             assert page.locator(".proj .chk.on").count() == 1, "matches start ticked"
             assert page.locator("#game-injection, #file-injection").count() == 0
+            page.locator('details.how summary').click()
+            page.wait_for_timeout(3300)
+            assert page.evaluate("document.querySelector('details.how').open"), "an opened explanation must stay open"
+            page.locator('details.how summary').click()
+            page.go_back()
+            page.wait_for_function("step === 'find'")  # the browser's own Back is one step, not out of the app
+            page.evaluate("go('matches')")
             page.locator('[data-act="unused"]').click()
             assert "European version" in page.locator(".leftout").inner_text()
             assert page.locator("#file-injection").count() == 0
@@ -111,22 +124,39 @@ def check_first_run(browser, app_bin, width, height):
             page.locator('[data-act="useteam"]').first.click()
             second = page.evaluate("[...W.selected]")
             assert len(second) == 1 and second[0] != first, "choosing another team swaps it, never adds it"
+            page.locator('[data-act="showlist"]').click()  # looking at the full list keeps the tick
+            page.wait_for_selector(".wiz-list")
+            page.evaluate("W.selected.add(S.projects.find(p => isAvailable(p) && !W.selected.has(p.id)).id); render()")  # ticked, then left with Back
+            page.locator('[data-act="back"]').click()
+            page.wait_for_selector('[data-act="usematches"]')
+            assert page.evaluate("[...W.selected]") == second and page.locator('[data-act="usematches"]').is_enabled()
             nav = page.locator('[data-act="usematches"]').bounding_box()
             assert nav and nav["y"] + nav["height"] <= height and nav["x"] + nav["width"] <= width
             fits()
             click('[data-act="usematches"]')
             page.wait_for_selector('[data-act="install"][data-p="claude"]')
             text = page.locator("#app").inner_text()
-            assert "Install Claude Code and sign in there" in text and "Not affiliated with or endorsed by" in text
+            assert "free helper app: Claude Code or Codex" in text and "Continue" in text and "grey area for your account" in text and "We never see your password" in text
             assert "API key" in text
             fits()
+            page.locator(".provs .risk").click()
+            assert page.evaluate("step") == "ai" and not page.evaluate("W.aiBusy || (W.provider.claude || {}).loggedIn"), "reading the warning must not connect Claude"
             click('[data-act="install"][data-p="claude"]')
             page.wait_for_selector("#consent")
             page.wait_for_function("W.advice && W.advised")
-            assert "keeps 25% of your AI week for you" in page.locator("#app").inner_text()
+            risk = page.locator(".warnbox").inner_text()
+            assert "grey area" in risk and "not approved this app" in risk and "limit or close your account" in risk, risk
+            assert "25% of your Claude plan each week" in page.locator("#app").inner_text()
             assert page.locator("#cpuPct").count() == 0, "today's controls stay behind Advanced"
             page.locator('[data-act="advanced"]').click()
-            assert page.locator("#cpuPct, #ramPct, #diskGB, #reserve, #workDir").count() == 5
+            assert page.locator("#reserve").is_visible() and not page.locator("#cpuPct").is_visible(), "what stays yours comes first"
+            page.locator("#advmore").click()
+            page.locator("#advanced").focus()
+            page.evaluate("scrollTo(0, 9999)")
+            low = page.evaluate("scrollY")
+            page.evaluate("render()")
+            assert low > 0 and page.evaluate("scrollY") == low, "a redraw must not scroll back to the last field used"
+            assert page.locator("#cpuPct, #ramPct, #diskGB, #reserve, #workDir").count() == 5 and page.locator("#cpuPct").is_visible()
             page.locator('[data-act="advanced"]').click()
             start = page.locator('[data-act="startfirst"]')
             assert start.is_disabled(), "Start needs the tick"
@@ -173,7 +203,12 @@ def check_first_run(browser, app_bin, width, height):
             assert hidden and shown and "Mario Kart DS" in hidden and "Mario Kart DS" not in listed
             page.locator('[data-act="showlater"]').click()
             assert page.locator("h1").inner_text() == "Coming later"
-            assert page.locator(".works li").count() == len(hidden)
+            later = page.evaluate("laterProjects().map(p => p.game + p.console)")
+            ready = page.evaluate("S.projects.filter(isAvailable).map(p => p.game + p.console)")
+            assert later and not set(later) & set(ready), "a game that works today is not also listed as later"
+            missing = page.evaluate("S.projects.filter(p => !p.available).map(p => p.game + p.console)")
+            assert set(missing) - set(later) <= set(ready), "every other game is still listed"
+            assert page.locator(".works li").count() == len(later)
             assert page.evaluate("S.projects.every(p => p.available !== !!p.later)")
             fits()
             page.locator('[data-act="back"]').click()
@@ -225,8 +260,9 @@ def main():
                         # Rendering fixtures expose experimental support and policy uncertainty
                         # without depending on the live catalogue or this test host's architecture.
                         page.evaluate("W.selected = new Set()")
-                        adapter_row = page.evaluate("projRow({id:'review-fixture',repo:'owner/project',game:'Synthetic console',template:'n64-gex',supported:true,aiPolicy:'assisted',supportNote:'Clean whole-game check required',progressPct:0})")
-                        assert 'Experimental adapter' in adapter_row and 'Clean whole-game check required' in adapter_row
+                        adapter_row = page.evaluate("projRow({id:'review-fixture',repo:'owner/project',game:'Synthetic console',template:'n64-gex',supported:true,aiPolicy:'assisted',supportNote:'Clean whole-game check required',progressPct:0}, (W.open = 'fixture', {key:'fixture', teams:[]}))")
+                        page.evaluate("W.open = null")
+                        assert 'Still being tested' in adapter_row and 'may not work on every computer' in adapter_row and 'Clean whole-game check required' in adapter_row
                         unknown_row = page.evaluate("projRow({id:'policy-fixture',repo:'owner/project',game:'Synthetic policy',supported:false,aiPolicy:'unconfirmed',progressPct:0})")
                         later_row = page.evaluate("laterRow({id:'policy-fixture',repo:'owner/project',game:'Synthetic policy',supported:false,aiPolicy:'unconfirmed'})")
                         assert 'AI permission unconfirmed' in later_row
@@ -265,6 +301,12 @@ def main():
                         nav.click()
                         page.wait_for_selector("#file", state="attached")
                         assert page.locator("h1").inner_text() == "Add your copy of the games"
+                        # Fast typing: a redraw used to put the previous letters back ("zelda" became "zzla").
+                        page.evaluate("go('list')")
+                        page.locator("#search").press_sequentially("zelda", delay=5)
+                        assert page.locator("#search").input_value() == "zelda"
+                        assert page.evaluate("W.search") == "zelda"
+                        page.evaluate("W.search = ''; delete typed.search; go('files')")
                         print(f"PASS {width}px: Continue enabled on selection and reachable at top/middle/bottom")
                         library = data / f"library-{width}"
                         library.mkdir()
@@ -272,6 +314,9 @@ def main():
                         page.evaluate("go('find')")
                         page.wait_for_function("W.folders")
                         page.locator('[data-act="typepath"]').click()
+                        page.locator('#library-path').fill('zelda')
+                        page.locator('[data-act="addpath"]').click()
+                        assert 'Type the whole path' in page.locator('#app').inner_text() and not page.evaluate("W.folders.some(f => f.path === 'zelda')")
                         page.locator('#library-path').fill(str(library))
                         page.wait_for_timeout(3300)
                         assert page.locator('#library-path').input_value() == str(library), 'typed path must survive refreshes'
@@ -332,6 +377,8 @@ def main():
                         assert "100%" not in page.locator("#app").inner_text()
                         print(f"PASS {width}px: transfer/check stages and real invalid-file rejection")
                         page.evaluate("W.forceWizard = false; modal = settingsModal; render()")
+                        assert not page.locator("#s_cpuPct").is_visible(), "technical settings start folded away"
+                        page.locator("#moresettings").click()
                         work_folder = page.get_by_label("Work folder", exact=True)
                         assert work_folder.count() == 1, "Settings must show the work folder chosen during setup"
                         assert work_folder.input_value() == str(data / "work")
@@ -359,8 +406,11 @@ def main():
                         page.locator("#s_timeFormat").select_option("12h")
                         page.wait_for_timeout(3300)
                         assert page.locator("#s_timeFormat").input_value() == "12h"
+                        page.evaluate("window.pops = 0; addEventListener('popstate', () => pops++)")
                         page.locator('[data-act="savesettings"]').click()
                         page.wait_for_function("S.config.timeFormat === '12h'")
+                        page.wait_for_timeout(200)
+                        assert page.evaluate("pops") == 0, "closing a pop-up must not press the browser's Back: it cancels a reload"
                         page.reload(wait_until="networkidle")
                         assert page.evaluate("S.config.timeFormat") == "12h"
                         assert page.evaluate("S.config.workDir") == str(data / "work")
@@ -373,11 +423,11 @@ def main():
                         page.evaluate("async () => { await setCfg({timeFormat:'bad'}); }")
                         assert page.evaluate("S.config.timeFormat") == "24h"
                         assert page.evaluate("sortedProjects([{id:'a',game:'A'},{id:'b',game:'B',lastActivity:'2026-01-01T00:00:00Z'},{id:'c',game:'C',lastActivity:'2026-02-01T00:00:00Z'}]).map(p=>p.id)") == ['c','b','a']
-                        assert page.evaluate("activityLabel({lastActivity:'invalid'})") == 'Last code push: not known'
+                        assert page.evaluate("activityLabel({lastActivity:'invalid'})") == 'last worked on: not known'
                         assert page.evaluate("copyETA({etaSeconds:20,progressAt:Date.now()})") == 'About 20s remaining'
                         assert page.evaluate("copyETA({etaSeconds:20,progressAt:Date.now()-11000})") == 'Estimating time remaining…'
                         print(f"PASS {width}px: time format survives refresh/save, midnight, activity ordering and ETA expiry")
-                        page.evaluate("modal = settingsModal; render()")
+                        page.evaluate("W.moreSettings = true; modal = settingsModal; render()")
                         page.locator('#s_aiModel').select_option('sonnet')
                         page.wait_for_timeout(3300)
                         assert page.locator('#s_aiModel').input_value() == 'sonnet'
@@ -386,7 +436,7 @@ def main():
                         page.reload(wait_until='networkidle')
                         assert page.evaluate('S.config.claudeModel') == 'sonnet'
                         page.evaluate("async () => { await setCfg({provider:'codex', codexModel:'gpt-6.2-sol'}); }")
-                        page.evaluate("modal = settingsModal; render()")
+                        page.evaluate("W.moreSettings = true; modal = settingsModal; render()")
                         assert page.locator('#s_aiModel').input_value() == 'gpt-6.2-sol'
                         # Read-only provider payload fixture: never query the tester's actual account.
                         page.route('**/api/usage/refresh', lambda route: route.fulfill(json={
@@ -402,13 +452,13 @@ def main():
                         page.wait_for_function("S.config.codexModel === 'auto'")
                         rejected = page.evaluate("async () => { try { await api('api/config',{claudeModel:'--help'}); return false; } catch(e) { return true; } }")
                         assert rejected
-                        assert 'Resting · will revisit' in page.evaluate("statusPill({status:'tricky', attempts:2, updated:new Date().toISOString(), note:'The AI did not change anything'})")
-                        assert 'No match yet' in page.evaluate("statusPill({status:'tricky', attempts:20, updated:new Date(Date.now()-7*3600000).toISOString(), note:'No match'})")
+                        assert '>Later<' in page.evaluate("statusPill({status:'tricky', attempts:2, updated:new Date().toISOString(), note:'The AI did not change anything'})")
+                        assert 'Not solved yet' in page.evaluate("statusPill({status:'tricky', attempts:20, updated:new Date(Date.now()-7*3600000).toISOString(), note:'No match'})")
                         retry_note = page.evaluate("pieceNote({status:'tricky', attempts:3, startMatch:99.5, match:99.6, gainPct:0.01, note:'Not finished'}, 'Game')")
-                        assert 'Started at 99.50% before our work' in retry_note and 'of 2' not in retry_note and 'six hours' in retry_note
-                        assert 'No match yet' in page.evaluate("statusPill({status:'tricky', attempts:1})")
-                        assert 'Resting' not in page.evaluate("statusPill({status:'tricky', attempts:3, improved:true, updated:new Date().toISOString()})")
-                        assert 'Resting' not in page.evaluate("statusPill({status:'tricky', attempts:3, retryRequested:true, updated:new Date().toISOString()})")
+                        assert 'It was at 99.50% before your AI began' in retry_note and 'Tried 3 times' in retry_note and 'of 2' not in retry_note and 'another turn later' in retry_note
+                        assert 'Not solved yet' in page.evaluate("statusPill({status:'tricky', attempts:1})")
+                        assert '>Later<' not in page.evaluate("statusPill({status:'tricky', attempts:3, improved:true, updated:new Date().toISOString()})")
+                        assert '>Later<' not in page.evaluate("statusPill({status:'tricky', attempts:3, retryRequested:true, updated:new Date().toISOString()})")
                         eta = page.evaluate("""() => {
                             const oldLive = S.live, oldShift = S.shift;
                             S.shift = {...oldShift, active:true};
@@ -416,7 +466,8 @@ def main():
                             const result = liveInfo().sub;
                             S.live = oldLive; S.shift = oldShift; return result;
                         }""")
-                        assert 'remaining for this stage' in eta and 'previous successful run' in eta
+                        assert 'About 50 seconds to go' in eta or 'About 49 seconds to go' in eta, eta
+                        assert 'going by last time' in eta
                         # Two workers on one game: the title counts both, and a retried old piece is not hidden by history.
                         title, first = page.evaluate("""() => {
                             const old = [S.live, S.shift, S.pieces];
@@ -428,11 +479,99 @@ def main():
                             [S.live, S.shift, S.pieces] = old; return result;
                         }""")
                         assert title == 'Working on 2 pieces' and first == 'new,retried,past0', (title, first)
-                        assert 'Attempt interrupted' in page.evaluate("statusPill({status:'tricky', note:'Paused before it finished'})")
+                        assert 'Interrupted' in page.evaluate("statusPill({status:'tricky', note:'Paused before it finished'})")
                         page.evaluate("S.usage.weeklyPct = 16; S.usage.observedAt = new Date().toISOString(); render()")
-                        assert '84% · last reported' in page.locator('#app').inner_text()
+                        assert '16% of your week is used' in page.locator('#app').inner_text()
                         assert 'Leftover used for games' not in page.locator('#app').inner_text()
-                        page.evaluate("async () => { await setCfg({provider:'claude', claudeModel:'auto'}); }")
+                        # What the pages say has to agree with what is going on.
+                        said = page.evaluate("""() => {
+                            const old = [S.live, S.shift]; const piece = {status:'working', project:''};
+                            S.shift = {...old[1], active:false}; const paused = statusPill(piece);
+                            S.shift = {...old[1], active:true}; S.projects.forEach(p => { p.enabled = p.selected; }); const on = statusPill(piece);
+                            S.live = {mode:'off', reason:'Paused by you'}; const fresh = liveInfo();
+                            [S.live, S.shift] = old; return [paused, on, fresh.title, fresh.label];
+                        }""")
+                        assert 'Paused' in said[0] and 'Working' in said[1], said
+                        assert said[2:] == ['Getting started', 'On'], "an old pause reason must not follow a new start"
+                        stopped = page.evaluate("""() => {
+                            const old = [S.live, S.shift, S.projects];
+                            S.shift = {...old[1], active:true}; S.live = {mode:'off'};
+                            S.projects = old[2].map(p => ({...p, enabled:false})); const title = liveInfo().title;
+                            [S.live, S.shift, S.projects] = old; return title;
+                        }""")
+                        assert stopped in ('Your game is paused', 'Your games are paused', 'No game yet'), stopped
+                        words = page.evaluate("""() => {
+                            typed.s_paceWeek = '1'; const spread = paceWords(); typed.s_paceWeek = '0'; const soon = paceWords();
+                            delete typed.s_paceWeek; return [spread, soon];
+                        }""")
+                        assert words[0] != words[1] and 'until your limit' in words[1], "the explanation follows the picked choice"
+                        # With its only game switched off, the main button offers the thing that helps.
+                        button = page.evaluate("""() => {
+                            const old = [S.shift, S.projects, W.forceWizard]; W.forceWizard = false;
+                            S.shift = {...old[0], active:true}; S.projects = old[1].map((p, i) => ({...p, selected:i === 0, enabled:false}));
+                            const box = document.createElement('div'); box.innerHTML = dashboard();
+                            [S.shift, S.projects, W.forceWizard] = old; const b = box.querySelector('.hero .btn'); return [b.dataset.act, b.textContent.slice(0, 5)];
+                        }""")
+                        assert button == ['gametoggle', 'Start'], button
+                        # Settings: keyboard stays inside, Escape closes, nothing runs off the edge.
+                        page.locator('[data-act="settings"]:visible').click()
+                        page.evaluate("W.moreSettings = false; render()")
+                        for more in (False, True):
+                            if more: page.locator('#moresettings').click()
+                            over = page.evaluate("[...document.querySelectorAll('.modal *')].filter(e => e.getClientRects().length && e.getBoundingClientRect().right > document.querySelector('.modal').getBoundingClientRect().right + 1).map(e => e.outerHTML.slice(0, 90))")
+                            assert not over, over
+                        page.evaluate("document.querySelector('.modal').scrollTop = 300")
+                        low = page.evaluate("document.querySelector('.modal').scrollTop")
+                        page.evaluate("render()")
+                        assert low > 0 and page.evaluate("document.querySelector('.modal').scrollTop") == low, "a redraw must not jump Settings to the top"
+                        page.go_back()
+                        page.wait_for_function("!modal")
+                        page.locator('[data-act="settings"]:visible').click()
+                        for _ in range(45):
+                            page.keyboard.press('Tab')
+                            assert page.evaluate("!!document.activeElement.closest('.modal')"), "Tab must stay in Settings"
+                        page.keyboard.press('Escape')
+                        assert page.locator('.modal').count() == 0, "Escape closes Settings"
+                        # The AI can be changed after setup, and Back leaves everything as it was.
+                        page.evaluate("async () => { await setCfg({provider:'claude'}); }")
+                        signed_out = {'claude': {'installed': True, 'loggedIn': True}, 'codex': {'installed': True, 'loggedIn': False}, 'install': {}, 'login': {}}
+                        page.route('**/api/provider', lambda route: route.fulfill(json=signed_out))  # whatever this computer is signed in to
+                        page.locator('[data-act="settings"]:visible').click()
+                        page.locator('[data-act="changeai"]').click()
+                        page.wait_for_selector('.wiz-ai')
+                        page.route('**/api/provider/*', lambda route: route.fulfill(json={'ok': True}))  # never install or sign in here
+                        page.locator('.prov[data-p="codex"]').click()
+                        page.wait_for_function("S.config.provider === 'codex'")
+                        page.locator('[data-act="back"]').click()
+                        page.wait_for_selector('.dash', state='attached')
+                        page.wait_for_function("!W.forceWizard && !W.aiOnly && S.config.provider === 'claude'")  # not signed in to ChatGPT: keep the AI that worked
+                        # Looking at the key form and leaving without a key changes nothing either.
+                        page.evaluate("wizardActions.changeai()")
+                        page.locator('.prov[data-p="api"]').click()
+                        page.wait_for_selector('#apiKey')
+                        assert page.evaluate("S.config.provider") == 'claude' and page.locator('[data-act="next"]').is_disabled()
+                        page.locator('[data-act="endwiz"]').click()
+                        page.wait_for_selector('.dash', state='attached')
+                        assert page.evaluate("S.config.provider") == 'claude'
+                        # A real change is said on the main screen, and the full Claude warning is there before switching to it.
+                        page.evaluate("async () => { await setCfg({provider:'codex'}); W.savedConsent = S.config.consentAt; S.config.consentAt = '2026-12-20T10:00:00Z'; wizardActions.changeai(); }")
+                        page.wait_for_selector('.provs .risk')
+                        assert 'limit or close your account' in page.locator('.provs .risk').inner_text()
+                        page.locator('.prov[data-p="claude"]').click()
+                        page.locator('.ainote:visible').wait_for()
+                        assert 'now uses Claude' in page.locator('.ainote:visible').inner_text()
+                        page.unroute('**/api/provider/*')
+                        page.unroute('**/api/provider')
+                        # Every service has its own model names, so changing the service changes the model.
+                        page.evaluate("async () => { await setCfg({provider:'api', apiVendor:'openrouter', apiModel:'anthropic/claude-sonnet-5.6'}); W.forceWizard = true; go('ai'); }")
+                        page.locator('#apiVendor').select_option('anthropic')
+                        page.wait_for_function("S.config.apiVendor === 'anthropic' && S.config.apiModel === 'claude-sonnet-5-6'")
+                        page.locator('#apiKey').press_sequentially('made-up-key', delay=5)
+                        assert page.locator('[data-act="next"]').is_enabled(), "the button wakes up while the key is typed"
+                        assert page.locator('#apiKey').input_value() == 'made-up-key'
+                        page.wait_for_timeout(3300)  # a periodic redraw must not save a key that is still being typed
+                        assert not page.evaluate('S.config.apiKey') and page.locator('#apiKey').input_value() == 'made-up-key'
+                        page.evaluate("async () => { delete typed.apiKey; W.forceWizard = false; await setCfg({provider:'claude', claudeModel:'auto'}); }")
                         print(f"PASS {width}px: model settings, invalid-name rejection, clear outcomes and account quota labels")
                         assert not errors, errors
                         page.close()

@@ -286,7 +286,7 @@
     return `<span>${[0, 2, 4, 6].map(i => { const v = a.slice(i, i + 2); return `<i class="${v && v === b.slice(i, i + 2) ? 'same' : 'diff'}">${v || '··'}</i>`; }).join('')}</span>`;
   }).join('');
   function compareView(res) {
-    if (res.error) return `<p class="demo-error">The compiler could not read this code. ${safe(res.error)}</p>`;
+    if (res.error) return `<p class="demo-error">This code has a mistake in it, so it could not be built. ${safe(res.error)}</p>`;
     return `<div class="demo-bytes mono"><div><h3>Original game</h3><p>${cells(res.rows, 'o')}</p></div><div><h3>Rebuilt</h3><p>${cells(res.rows, 'r')}</p></div></div>`;
   }
   const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
@@ -295,7 +295,7 @@
     const t = piece.tries[attempt];
     const before = attempt ? new Set(piece.tries[attempt - 1].code.split('\n').map(s => s.trim())) : null;
     el('.demo-work', page).innerHTML = `<div class="demo-head"><small>Piece ${number + 1} of ${data.pieces.length}</small><h1>${safe(piece.title)}</h1></div>
-      <ol class="demo-steps"><li class="now">AI writes the code</li><li>Compiler builds it</li><li>Bytes are checked</li></ol>
+      <ol class="demo-steps"><li class="now">AI writes a piece</li><li>It is built</li><li>It is compared</li></ol>
       <div class="demo-from"><span class="pill warn">Recorded AI answer</span><small>${attempt ? `Try ${attempt + 1}, after seeing what was wrong` : 'Try 1'}</small></div>
       <pre class="demo-code mono">${t.code.trimEnd().split('\n').map(line => `<span class="${before && line.trim() && !before.has(line.trim()) ? 'new' : ''}">${paint(line) || ' '}</span>`).join('')}</pre>
       <div class="demo-out"></div>
@@ -335,7 +335,7 @@
     bar.style.width = res.percent + '%'; pct.textContent = res.percent + '%';
     el('.demo-verdict', page).classList.add(res.ok ? 'ok' : 'miss');
     if (res.ok) {
-      text.textContent = `All ${res.total} bytes are the same. This piece counts.`;
+      text.textContent = `All ${res.total} numbers are the same. This piece counts.`;
       state.set(piece.id, { status: 'ok', percent: 100, code: t.code, bytes: res.bytes });
       el('.demo-title', page).classList.add('gone');
       game.install(piece.id, bytesOf(res.bytes), !quiet);
@@ -343,7 +343,7 @@
       news(piece.effect);
       if (!moving) game.draw();
     } else {
-      text.textContent = res.error ? 'It did not compile, so it does not count.' : `Close, but ${plural(res.wrong, 'byte')} ${res.wrong === 1 ? 'is' : 'are'} wrong, so it does not count.${last ? '' : ' The AI gets the list and tries again.'}`;
+      text.textContent = res.error ? 'It could not be built, so it does not count.' : `Close, but ${plural(res.wrong, 'number')} ${res.wrong === 1 ? 'is' : 'are'} wrong, so it does not count.${last ? '' : ' The AI tries again.'}`;
       state.set(piece.id, { status: 'miss', percent: res.percent });
     }
     drawMap(res.ok ? piece.id : '');
@@ -359,10 +359,10 @@
     stopped = false; tries = 0; micros = 0; picked = null; state.clear(); game.reset(); drawMap();
     // Slow computer or busy browser: shorten the pauses so the whole demo still ends well inside a minute.
     const pace = ms => performance.now() - began > 48000 ? ms / 6 : ms;
-    el('.demo-work', page).innerHTML = `<div class="demo-head"><h1>First, the idea</h1></div>
-      <p class="demo-lead">Old games shipped without their source code, only the finished bytes.</p>
-      <p class="demo-lead">An AI writes the code again, one piece at a time. A compiler turns it back into bytes.</p>
-      <p class="demo-lead">If every byte is the same as in the original, the piece is right. Almost the same does not count.</p>`;
+    el('.demo-work', page).innerHTML = `<div class="demo-head"><h1>Sit back and watch</h1></div>
+      <p class="demo-lead">An old game is one long row of numbers. How it was written is lost.</p>
+      <p class="demo-lead">The AI writes it again, one piece at a time, and we compare the numbers with the original.</p>
+      <p class="demo-lead">Green means exactly the same. This plays by itself and takes less than a minute.</p>`;
     await wait(2800);
     for (let i = 0; i < data.pieces.length; i++) {
       const piece = data.pieces[i];
@@ -386,13 +386,13 @@
     const time = micros < 1000 ? 'less than a thousandth of a second' : `${(micros / 1000).toFixed(1)} thousandths of a second`;
     el('.demo-work', page).innerHTML = all ? `<div class="demo-end">${own ? `<h1>This is your version now.</h1>
       <p class="demo-lead">You changed ${plural(own, 'piece')}, so the game no longer matches the original. Pick an amber block to put it back.</p>` : `<h1>The whole game matches.</h1>
-      <p class="demo-lead">${data.pieces.length} pieces and ${data.bytes} bytes, all the same as the original. It took the AI ${tries} tries.</p>
-      <p class="demo-lead">The game on this page is running on the bytes that were just built.</p>`}
-      <button class="btn demo-go" data-act="demodone">Now do it for a real game</button>
+      <p class="demo-lead">All ${data.pieces.length} pieces are the same as the original. It took the AI ${tries} tries.</p>
+      <p class="demo-lead">The game you see is running on the pieces that were just built.</p>`}
+      <button class="btn demo-go" data-act="demoreal">Now do it for a real game</button>
       <div class="demo-more"><h2>Do not take our word for it</h2>
       <p>Pick any block and change a number. You will see the check fail, and the game change.</p>
       <div class="pills"><button type="button" class="btn ghost sm" data-try="hop">Change the hop</button><button type="button" class="btn ghost sm" data-try="paint">Change the colours</button><button type="button" class="btn ghost sm" data-try="*">Watch again</button></div></div>
-      <small>Compiling and checking took ${time} in total. Kettle Hop is our own little game for a make-believe console. A real game uses the tools made for its own console, a copy of the game you own, and takes much longer.</small></div>`
+      <small>Building and comparing took ${time}. Kettle Hop is our own little game. A real one takes much longer and needs your own copy.</small></div>`
       : `<div class="demo-end"><h1>Something did not match.</h1><p class="demo-lead">The demo should end with every block green, and it did not. Your setup is not affected. Please watch it again, and report it if it happens twice.</p>
       <div class="pills"><button type="button" class="btn" data-try="*">Watch again</button><button class="btn ghost" data-act="demodone">Close demo</button></div></div>`;
   }
@@ -405,7 +405,7 @@
       <textarea id="demo-edit" class="demo-code mono" spellcheck="false" autocapitalize="off" autocomplete="off" maxlength="4000">${safe(s.code)}</textarea>
       <div class="pills"><button type="button" class="btn" data-try="check">Check my change</button><button type="button" class="btn ghost" data-try="undo">Put the original back</button></div>
       <div class="demo-out"></div><div class="demo-verdict"><div class="bar"><b></b></div><strong class="mono"></strong><p role="status"></p></div>
-      <div class="demo-back"><button type="button" class="btn ghost sm" data-try="back">Back</button><button class="btn sm" data-act="demodone">Now do it for a real game</button></div>`;
+      <div class="demo-back"><button type="button" class="btn ghost sm" data-try="back">Back</button><button class="btn sm" data-act="demoreal">Now do it for a real game</button></div>`;
   }
   async function check(code) {
     const id = picked, piece = data.pieces.find(p => p.id === id), token = runId;
@@ -414,9 +414,9 @@
     el('.demo-out', page).innerHTML = compareView(res);
     const v = el('.demo-verdict', page); v.className = 'demo-verdict ' + (res.ok ? 'ok' : 'miss');
     el('b', v).style.width = res.percent + '%'; el('strong', v).textContent = res.percent + '%';
-    el('p', v).textContent = res.ok ? `All ${res.total} bytes are the same as the original.`
+    el('p', v).textContent = res.ok ? `All ${res.total} numbers are the same as the original.`
       : res.error ? 'The game keeps the last version that worked.'
-        : `${plural(res.wrong, 'byte')} different, so it no longer matches the original. It still runs: look at the game.`;
+        : `${plural(res.wrong, 'number')} different, so it no longer matches the original. It still runs: look at the game.`;
     if (!res.error) {
       state.set(id, { status: res.ok ? 'ok' : 'own', percent: res.percent, code });
       game.install(id, bytesOf(res.bytes), !calm()); if (!moving) game.draw();
@@ -491,7 +491,8 @@
     if (page) return;
     data = fresh; page = shell(); document.body.append(page); document.body.classList.add('in-demo');
     el('#app').inert = true; scrollTo(0, 0);
-    el('.demo-honest', page).innerHTML = `<b>Recorded:</b> the AI’s answers, written by ${safe(data.model)} on ${safe(new Date(data.recorded + 'T12:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }))}, mistakes included. <b>Happening now:</b> the compiling and the byte checks. No sign-in, no internet, and nothing on this computer is changed.`;
+    const honest = el('.demo-honest', page); honest.textContent = 'The AI’s answers were recorded earlier, mistakes included. The building and comparing happen now. Nothing on this computer is changed.';
+    honest.title = `Written by ${data.model} on ${new Date(data.recorded + 'T12:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}`;
     game = new Game(el('canvas', page)); game.size(); moving = !calm();
     el('.demo-play', page).classList.toggle('hidden', moving);
     wire(); page.focus({ preventScroll: true }); game.draw(); loop(); start();
@@ -506,5 +507,11 @@
 
   DQ.actions.demo = open;
   // Close and show the first setup screen (or the dashboard when setup is already finished).
+  // "Now do it for a real game" means just that: straight to looking for games.
+  DQ.actions.demoreal = async () => {
+    await DQ.actions.demodone();
+    if (S.config.setupDone) { W.forceWizard = true; W.showDone = false; W.selected = null; }
+    return S.canConfigure ? wizardActions.findgames() : undefined;
+  };
   DQ.actions.demodone = async () => { close(); W.err = ''; wizardActions.demodone(); scrollTo(0, 0); await refresh(); };
 })();

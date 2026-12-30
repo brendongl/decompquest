@@ -65,28 +65,74 @@ type gameFolder struct {
 // suggestedGameFolders lists folders worth offering. It only checks that they
 // exist: nothing inside is opened until the player presses Scan.
 func suggestedGameFolders() []gameFolder {
-	out := []gameFolder{}
-	seen := map[string]bool{}
-	add := func(path, source string) {
-		if len(out) >= 8 || !filepath.IsAbs(path) {
-			return
-		}
-		real, err := filepath.EvalSymlinks(path)
-		if err != nil || seen[real] || insideLibraryPath(libraryWorkDir(), real) {
-			return
-		}
-		if st, err := os.Stat(real); err != nil || !st.IsDir() {
-			return
-		}
-		seen[real] = true
-		out = append(out, gameFolder{filepath.Clean(path), source})
-	}
-	for _, path := range dolphinGameFolders() {
-		add(path, "dolphin")
-	}
 	home, _ := os.UserHomeDir()
-	for _, path := range commonGameFolders(runtime.GOOS, home, candidateDrives(home)) {
-		add(path, "common")
+	paths := []gameFolder{}
+	for _, path := range dolphinGameFolders() {
+		paths = append(paths, gameFolder{path, "dolphin"})
+	}
+	local := commonGameFolders(runtime.GOOS, home, nil)
+	for _, path := range local {
+		paths = append(paths, gameFolder{path, "common"})
+	}
+	// Listing the drives can hang on a network drive too, so it shares the time limit.
+	drives := make(chan []string, 1)
+	go func() { drives <- commonGameFolders(runtime.GOOS, home, candidateDrives(home)) }()
+	deadline := time.Now().Add(folderCheckTime)
+	select {
+	case more := <-drives:
+		for _, path := range more {
+			paths = append(paths, gameFolder{path, "common"})
+		}
+	case <-time.After(time.Until(deadline)):
+	}
+	return existingFolders(paths, time.Until(deadline))
+}
+
+// folderCheckTime is how long the player waits for folder suggestions at most.
+const folderCheckTime = 1500 * time.Millisecond
+
+var resolveFolder = filepath.EvalSymlinks // replaced in tests by a drive that never answers
+
+// existingFolders keeps the folders that exist, in order. They are checked side by side: one
+// sleeping or unreachable network drive must not hold up the others. What does not answer in
+// time is left out; the player can still choose it by hand.
+func existingFolders(paths []gameFolder, wait time.Duration) []gameFolder {
+	type answer struct {
+		i    int
+		real string
+	}
+	work := libraryWorkDir()
+	answers := make(chan answer, len(paths))
+	for i, f := range paths {
+		go func(i int, path string) {
+			real := ""
+			if filepath.IsAbs(path) {
+				if r, err := resolveFolder(path); err == nil && !insideLibraryPath(work, r) {
+					if st, err := os.Stat(r); err == nil && st.IsDir() {
+						real = r
+					}
+				}
+			}
+			answers <- answer{i, real}
+		}(i, f.Path)
+	}
+	found := make([]string, len(paths))
+	limit := time.After(max(wait, 100*time.Millisecond))
+wait:
+	for range paths {
+		select {
+		case a := <-answers:
+			found[a.i] = a.real
+		case <-limit:
+			break wait
+		}
+	}
+	out, seen := []gameFolder{}, map[string]bool{}
+	for i, f := range paths {
+		if found[i] != "" && !seen[found[i]] && len(out) < 8 {
+			seen[found[i]] = true
+			out = append(out, gameFolder{filepath.Clean(f.Path), f.Source})
+		}
 	}
 	return out
 }

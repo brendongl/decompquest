@@ -206,6 +206,7 @@ function addFight(piece, hits) {
   const used = scene.list.map(f => f.look), look = [0, 1, 2, 3].find(k => !used.includes(k)) ?? scene.list.length % 4;
   const f = { id: piece.id, piece, boss, look, beast: breed(piece, boss), pct: 0, shown: 0, hits: 0, come: 1, moves: [], pose: POSE.idle, from: POSE.idle, squash: 0, flash: 0, white: 0, mode: 'fight', born: scene.t, seed: hash(piece.id) % 1000 };
   if (hits) { f.hits = hits.n; f.pct = f.shown = Math.floor(hits.best); }
+  else if (piece.match > 0) f.pct = f.shown = Math.floor(piece.match); // the words say how much is right, so the squares must too
   scene.list.push(f);
   return f;
 }
@@ -248,9 +249,10 @@ function burst(f) { // its squares fly up to become a lit window
 // Compare the newest answer from the app with what is on stage.
 function sync() {
   if (!S || !S.pieces) return;
-  const working = S.pieces.filter(x => x.status === 'working').reverse(), hits = S.fights || {};
+  const on = !S.shift || S.shift.active, working = on ? S.pieces.filter(x => x.status === 'working' && (S.projects.find(p => p.id === x.project) || {}).enabled !== false).reverse() : [], hits = S.fights || {};
   if (scene.replay && scene.auto && working.length) { scene.replay = null; scene.auto = false; scene.list = []; } // live work always comes first
   if (scene.replay) return;
+  scene.list = scene.list.filter(f => f.mode !== 'fight' || on && (S.projects.find(p => p.id === f.piece.project) || {}).enabled !== false); // paused: the fighter rests, the piece waits
   for (const piece of working) {
     const h = hits[piece.id]; let f = scene.list.find(x => x.id === piece.id);
     if (!f) { f = addFight(piece, h); continue; }
@@ -286,6 +288,8 @@ function nextReplay() {
 let W = 0, H = 0, K = 2, ground = 0;
 const slotWidth = () => W / clamp(scene.list.length, 1, room());
 const room = () => Math.max(1, Math.floor(W / 94));
+// With every game paused the fighter rests too, even while the shift itself is still on.
+const awake = () => S.shift.active && (!(S.projects || []).some(x => x.selected) || S.projects.some(x => x.selected && x.enabled));
 const shownFights = () => scene.list.slice(0, room());
 function place(f) { const list = shownFights(), i = list.indexOf(f), w = slotWidth(); return { x: Math.round(w * (i + .5)), y: ground + (i % 2 ? 7 : 0), i }; }
 function enemyBox(f) {
@@ -380,6 +384,7 @@ function heroPose(f, dt) {
 
 function step(dt) {
   scene.t += dt;
+  if (!scene.list.length && !calm.matches && S && S.shift && awake()) scene.camTo += dt * .03; // on the way to the next piece
   scene.cam = mix(scene.cam, scene.camTo, 1 - Math.pow(.12, dt / 1000 * 2));
   scene.shake = Math.max(0, scene.shake - dt / 40);
   for (const f of scene.list) {
@@ -387,7 +392,7 @@ function step(dt) {
     f.pose = heroPose(f, dt); // also for fights that do not fit on a narrow screen, so they end too
   }
   // Nothing to fight for a while: show earlier wins, marked as a replay, until real work comes back.
-  if (scene.list.length || calm.matches) scene.idle = 0; else if ((scene.idle = (scene.idle || 0) + dt) > 4000 && finished().length) {
+  if (scene.list.length || calm.matches) scene.idle = 0; else if ((scene.idle = (scene.idle || 0) + dt) > 4000 && finished().length && (!S.shift || awake())) {
     scene.idle = 0; scene.auto = true; scene.queue = finished().slice(0, 12).reverse(); nextReplay();
   }
   const gone = scene.list.filter(f => f.endAt && scene.t - f.endAt > 2000 && !f.moves.length);
@@ -418,7 +423,11 @@ function draw(dt) {
   if (s.floor) for (let x = -Math.floor(scene.cam % s.floor.width); x < W; x += s.floor.width) c.drawImage(s.floor, x, ground + 1);
   else { c.fillStyle = s.look[3]; for (let x = -Math.floor(scene.cam % 34); x < W + 34; x += 34) { c.fillRect(x, ground + 3, 20, 1); c.fillRect(x + 15, ground + 10, 26, 1); c.fillRect(x + 4, ground + 17, 30, 1); } }
   const list = shownFights();
-  if (!list.length) { c.fillStyle = '#0006'; c.fillRect(W / 2 - 14, ground + 2, 34, 3); drawLead(c, Math.round(W / 2), ground + 3, null, POSE.rest, calm.matches ? 0 : scene.t); }
+  if (!list.length) { c.fillStyle = '#0006'; c.fillRect(W / 2 - 14, ground + 2, 34, 3); 
+    const on = S && S.shift && awake(), at = scene.t / 120, run = ['runA', 'runB', 'runC', 'runB'];
+    drawLead(c, Math.round(W / 2), ground + 3, null, !on || calm.matches ? POSE.rest : blend(POSE[run[Math.floor(at) % 4]], POSE[run[Math.floor(at + 1) % 4]], at % 1), calm.matches ? 0 : scene.t);
+    if (!on) { c.fillStyle = '#0c0d1c77'; c.fillRect(-4, 0, W + 8, H); c.fillStyle = '#fff'; c.textAlign = 'center'; c.font = `700 ${22 / K}px ${FONT}`; c.fillText('Paused', W / 2, ground - 42); }
+  }
   for (const f of list.slice().sort((a, b) => place(a).y - place(b).y)) {
     const at = place(f), pose = f.pose, run = f.come * -34;
     c.fillStyle = '#0006'; c.fillRect(at.x - 30 + run, at.y - 1, 26, 3);
@@ -450,23 +459,25 @@ function words() {
   if (!box || !S) return;
   const now = games(), many = now.length > 1 && !scene.replay, a = area(), live = S.live || {}, today = new Date().toDateString(), mine = S.pieces.filter(x => new Date(x.updated).toDateString() === today);
   const front = scene.list[scene.list.length - 1], p = front ? S.projects.find(x => x.id === front.piece.project) : project();
-  const won = mine.filter(x => DONE.includes(x.status)).length, away = mine.filter(x => x.status === 'tricky' && /handed it back|tried|change/i.test(x.note || '')).length;
-  let place = p ? p.game : 'No game picked yet', under = '';
+  const won = mine.filter(x => DONE.includes(x.status)).length;
+  let place = p ? p.game : front ? nameOf(front.piece.project) : '', under = '';
   if (a) {
     let done = 0; for (let i = a.unit.from; i < a.unit.to; i++) if (rebuilt(a.g.m, i)) done++;
     under = `${a.unit.name}: ${num(done)} of ${num(a.unit.to - a.unit.from)} beaten`;
   }
-  const hud = `<div><b>${esc(place)}</b><span>${esc(under)}</span></div><div><b>${scene.replay ? 'Replay' : `${num(won)} beaten today`}</b><span>${scene.replay ? (scene.auto ? 'Earlier wins, until the next piece' : 'Not happening now') : `${num(away)} got away`}</span></div>`;
+  const hud = `<div><b>${esc(place)}</b><span>${esc(under)}</span></div><div><b>${scene.replay ? 'Replay' : `${num(won)} finished today`}</b><span>${scene.replay ? (scene.auto ? 'Earlier wins, until the next piece' : 'Not happening now') : ''}</span></div>`;
   set('.fighthud', hud);
-  const cards = scene.list.map(f => {
+  const none = S.shift.active && !S.projects.some(x => x.selected && x.enabled);
+  const told = !view && !scene.replay && (!S.shift.active || none || scene.list.length === 1 && scene.list[0].mode === 'fight'); // the card above says the same
+  const cards = told ? '' : scene.list.map(f => {
     const x = f.piece, done = f.mode === 'beaten' || f.mode === 'ending' && f.pct === 100;
-    const how = scene.replay ? 'Already rebuilt' : done ? 'Rebuilt, every byte the same' : f.mode === 'fled' || f.mode === 'ending' ? `Got away${f.pct ? ' at ' + pctWords(f.pct) : ''}. It can be tried again later` : f.hits ? `${f.hits} ${f.hits === 1 ? 'check' : 'checks'}, best match ${pctWords(f.pct)}` : 'First look, not checked yet';
-    return `<div><b>${esc(x.emoji || '')} ${esc(x.title)}${f.boss ? ' (boss)' : ''}</b><small>${many ? esc(nameOf(x.project)) + '. ' : ''}${num(x.size)} bytes. ${how}.</small></div>`;
-  }).join('') || `<div><b>${live.mode === 'off' ? 'Resting' : 'Waiting for the next one'}</b><small>${esc(live.reason || 'Start a shift to send in the next piece.')}</small></div>`;
+    const how = scene.replay ? 'Already rebuilt' : done ? 'Rebuilt, exactly like the original' : f.mode === 'fled' || f.mode === 'ending' ? `Not solved yet${f.pct ? ', ' + pctWords(f.pct) + ' right' : ''}. It gets another turn later` : f.hits ? `${pctWords(f.pct)} right so far` : x.match > 0 ? `${pctWords(x.match)} right so far` : 'Your AI is having a first look';
+    return `<div><b>${esc(x.emoji || '')} ${esc(x.title)}${f.boss ? ' (boss)' : ''}</b><small>${many ? esc(nameOf(x.project)) + '. ' : ''}${how}.</small></div>`;
+  }).join('') || `<div><b>${!S.shift.active || none ? 'Resting' : S.pieces.length ? 'Choosing the next piece' : 'Choosing the first piece'}</b><small>${esc(!S.shift.active ? 'Press Start to carry on.' : none ? 'Start a game to see it here.' : live.mode === 'off' ? 'It shows up here soon.' : live.reason || 'It shows up here by itself.')}</small></div>`;
   const soon = now.filter(g => g.mode === 'setup' && !S.pieces.some(x => x.status === 'working' && x.project === g.id)).map(g => `<div><b>${esc(g.game)}</b><small>Getting ready. ${esc(g.reason || '')}</small></div>`).join('');
   set('.fightcards', cards + (scene.list.length ? soon : ''));
-  set('.fightfoot', `<small>Each creature is one piece of the game. A combo is a real check, and squares turn green as the code matches.</small>
-    ${finished().length ? `<button class="btn ghost sm" id="fight-replay" data-act="fightreplay">${scene.replay && !scene.auto ? 'Back to live' : 'Replay last wins'}</button>` : ''}<button class="btn sm" id="fight-open" data-act="fightopen">Watch full screen</button>`);
+  set('.fightfoot', `${scene.list.some(f => f.mode === 'fight') || scene.replay ? '<small>Each creature is one small piece of the game. Squares turn green as your AI gets it right.</small>' : '<small></small>'}
+    ${finished().length ? `<button class="btn ghost sm" id="fight-replay" data-act="fightreplay">${scene.replay && !scene.auto ? 'Back to live' : 'Replay last wins'}</button>` : ''}<button class="btn ghost sm" id="fight-open" data-act="fightopen">Watch full screen</button>`);
   canvas.setAttribute('aria-label', scene.list.length ? `Fighting ${scene.list.map(f => f.piece.title).join(', ')}` : 'The fighter is resting');
 }
 const old = {};
@@ -496,7 +507,8 @@ function drawSquares() {
   const cv = view.el.querySelector('.squares canvas'), g = mapOf(shownGame()), tabs = withMap(), bar = view.el.querySelector('.squaretabs'), w = cv.clientWidth, h = cv.clientHeight, dpr = Math.min(2, devicePixelRatio || 1);
   const row = tabs.length > 1 ? tabs.map(p => `<button class="pill ${p === shownGame() ? 'ok' : ''}" data-act="fightgame" data-id="${esc(p.id)}" aria-pressed="${p === shownGame()}">${esc(p.game)}</button>`).join('') : '';
   if (view.tabs !== row) { view.tabs = row; bar.innerHTML = row; }
-  if (!g || !w || !h) { view.el.querySelector('.squareinfo').textContent = g ? '' : 'The squares appear here once the map of this game is ready.'; return; }
+  if (!g || !w || !h) { view.el.querySelector('.squareinfo').textContent = ''; view.el.classList.toggle('nomap', !g); return; }
+  view.el.classList.remove('nomap');
   const n = g.m.sizes.length, key = [g.view.id, w, h, n].join();
   if (!squares || squares.key !== key) { let z = Math.floor(Math.sqrt(w * h / n)); while (z > 2 && Math.ceil(n / Math.floor(w / z)) * z > h) z--; z = clamp(z, 2, 26); squares = { key, z, cols: Math.floor(w / z), n, sel: null }; }
   cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
@@ -539,5 +551,5 @@ const section = () => S.projects.some(p => p.selected) ? '<section class="fight"
 DQ.on('dashboardTop', section);
 DQ.on('phoneShift', section);
 DQ.on('bind', () => { attach(); if (box) { sync(); words(); } });
-DQ.fight = { scene, POSE };
+DQ.fight = { scene, POSE, parts: { drawHero, breed, blend, POSE, HEROES, STAGES, GREEN, DARK } };
 })();

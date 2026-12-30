@@ -46,3 +46,9 @@
   #fightview .fighthud{inset:12px 64px auto 14px}#fightview .fighthud b{font-size:16px}
   .squares{margin:10px 12px 0}.squareinfo{padding:8px 12px max(10px,env(safe-area-inset-bottom));font-size:12px;gap:4px 12px}
 }
+
+/* no map yet: the fight gets the whole screen */
+#fightview.nomap .fv{grid-template-rows:minmax(0,1fr) auto}
+#fightview.nomap .squares,#fightview.nomap .squareinfo{display:none}
+.fightcards:empty{display:none}
+.d .sec+.fight{margin-top:0}
