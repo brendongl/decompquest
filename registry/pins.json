@@ -86,7 +86,7 @@
       "scripts": "849db4c7a9695598eeae6dbe6b710e9a30f965a794533ae7d3faedf7bab84186",
       "how": "starting point, not read by a person",
       "held": "The build scripts changed.",
-      "waiting": "6fedb31c4c43626d7deb583aee74bafc4001a628ba1fadc5dc4bedd75e4f8c18",
+      "waiting": "ba35362d7c130f9e1ded122ff2482232ed70e54b261ed735238406f78a037d4a",
       "look": [
         "tools/ninja_syntax.py differs from the public template.",
         "tools/project.py differs from the public template.",
@@ -179,7 +179,7 @@
       "scripts": "d729780f3808f10132deadca0943836c68f1bd0890af4754293e5e3a7050dc52",
       "how": "starting point, not read by a person",
       "held": "The build scripts changed.",
-      "waiting": "65646a89485ad24802540a6ed3f2907118e16a70b3c7beccaec30a3e9f4601ea",
+      "waiting": "f24819757374d527055850c2cf0baa62dce0a6bb05d70070f855cddb19d5d0c2",
       "look": [
         "tools/download_tool.py differs from the public template.",
         "tools/project.py differs from the public template.",
@@ -253,7 +253,7 @@
       "scripts": "58dca54bcabee312265c769472def67d9da2f0e70bd26871265718a75aa5a8fd",
       "how": "starting point, not read by a person",
       "held": "The build scripts changed.",
-      "waiting": "d3b090abfe4054d3da06a070c73a53a10af1fd2bc2a4c6c1125b1247f7cb6c71",
+      "waiting": "b1e9df7188530d633cfd96d353fe06f9323ab3768ca1c77f99a95dc226b9536d",
       "look": [
         "tools/download_tool.py differs from the public template.",
         "tools/project.py differs from the public template.",
