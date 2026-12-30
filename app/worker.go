@@ -367,7 +367,12 @@ func workOn(ctx context.Context, p Project) {
 			stopShift(why)
 			return
 		}
-		setLiveFor(p.ID, "waiting", "DecompQuest could not finish this piece. Nothing was handed in. It will try again in one minute. You do not need to do anything unless this message keeps returning.")
+		reason := "DecompQuest could not finish this piece. Nothing was handed in. It will try again in one minute. You do not need to do anything unless this message keeps returning."
+		var setup packageSetupError
+		if errors.As(err, &setup) {
+			reason = setup.Error()
+		}
+		setLiveFor(p.ID, "waiting", reason)
 		select {
 		case <-ctx.Done():
 		case <-time.After(60 * time.Second):

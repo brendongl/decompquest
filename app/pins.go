@@ -27,10 +27,13 @@ func noPin(p Project) bool { return needsPin(p) && !fullCommit.MatchString(p.Pin
 
 // codeChecked: the copy on this computer came from a checked commit, today's or an earlier one.
 func codeChecked(p Project) bool {
+	return checkedManifest(p, readManifest(p.ID))
+}
+
+func checkedManifest(p Project, m map[string]string) bool {
 	if !needsPin(p) {
 		return true
 	}
-	m := readManifest(p.ID)
 	commit := m["__commit"]
 	return !noPin(p) && commit != "" && (commit == p.Pin || commit == m[pinKey])
 }

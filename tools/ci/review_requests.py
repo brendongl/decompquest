@@ -110,13 +110,14 @@ def bullets(facts: list[tuple[str, str]], most: int) -> list[str]:
 TITLES = {
     "addresses": "Internet addresses in the scripts (they may download from there)",
     "programs": "Programs they start",
+    "packages": "Python packages DecompQuest may install before the build",
     "outside": "Reads or writes outside the project's own folder",
     "hidden": "Ways to run code that cannot be seen in the file",
     "talks": "Text that speaks to a reviewer or an AI (build scripts normally have none)",
     "unread": "Files these rules could not read",
     "binaries": "Finished programs and archives in the repository (nobody can read what they do)",
 }
-SHORT = {"addresses": "internet addresses", "programs": "programs", "outside": "places outside the folder", "hidden": "ways to run unseen code",
+SHORT = {"addresses": "internet addresses", "programs": "programs", "packages": "Python packages", "outside": "places outside the folder", "hidden": "ways to run unseen code",
          "talks": "texts aimed at a reader", "unread": "unreadable files", "binaries": "programs or archives"}
 
 
@@ -148,7 +149,7 @@ def describe(one: dict[str, Any], info: dict[str, Any], folder: Path) -> tuple[s
     """Title and body. Everything above the AI part is made by fixed rules."""
     new, old = content(info, folder, "new"), content(info, folder, "old")
     now, then = all_facts(new, info["new"]), all_facts(old, info.get("old") or [])
-    used = script_facts.reach({path: text for path, text in new.items() if text is not None})
+    used = script_facts.reach(new)
     known = {kind: Counter(map(place, list_)) for kind, list_ in then.items()}
     changed = sorted(path for path in new if path not in old or info_sha(info, "new", path) != info_sha(info, "old", path))
     gone = sorted(set(old) - set(new))

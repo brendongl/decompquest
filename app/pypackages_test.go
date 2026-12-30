@@ -35,11 +35,12 @@ func TestNeededPackagesAreExactAndKnown(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dir, "pyproject.toml"), []byte(c.text), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if got, err := neededPackages(ctx, dir); err != nil || !reflect.DeepEqual(got, c.want) {
+		manifest := map[string]string{"pyproject.toml": sha1Hex([]byte(c.text))}
+		if got, err := neededPackages(ctx, dir, manifest); err != nil || !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%s: %v (%v), want %v", name, got, err, c.want)
 		}
 	}
-	if got, err := neededPackages(ctx, t.TempDir()); err != nil || got != nil {
+	if got, err := neededPackages(ctx, t.TempDir(), nil); err != nil || got != nil {
 		t.Errorf("no pyproject.toml: %v (%v)", got, err)
 	}
 }
@@ -68,13 +69,14 @@ func TestPackageDeclarationsAreBounded(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dir, "pyproject.toml"), []byte(text), 0600); err != nil {
 			t.Fatal(err)
 		}
-		if got, err := neededPackages(context.Background(), dir); err == nil || got != nil {
+		manifest := map[string]string{"pyproject.toml": sha1Hex([]byte(text))}
+		if got, err := neededPackages(context.Background(), dir, manifest); err == nil || got != nil {
 			t.Errorf("%s: %v (%v)", name, got, err)
 		}
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := neededPackages(ctx, dir); !errors.Is(err, context.Canceled) {
+	if _, err := neededPackages(ctx, dir, nil); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
 }
@@ -116,8 +118,19 @@ func packageTestTool(root string) error {
 		}
 		return nil
 	}
+	if os.Getenv("UV_NO_CONFIG") != "1" || os.Getenv("UV_CACHE_DIR") != filepath.Join(toolsDir(), "project-uv-cache") {
+		return errors.New("missing app uv settings")
+	}
+	for _, name := range []string{"UV_TARGET", "UV_INDEX_URL", "UV_FIND_LINKS", "UV_CONSTRAINT", "uv_prefix", "PIP_INDEX_URL", "VIRTUAL_ENV"} {
+		if _, exists := os.LookupEnv(name); exists {
+			return fmt.Errorf("inherited %s", name)
+		}
+	}
 	if fileExists(filepath.Join(root, "offline")) {
-		return errors.New("offline")
+		if err := os.WriteFile(filepath.Join(root, "offline-attempt"), nil, 0600); err != nil {
+			return err
+		}
+		return errors.New("offline private-installer-diagnostic")
 	}
 	log, err := os.OpenFile(filepath.Join(root, "calls"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
 	if err != nil {
@@ -134,23 +147,55 @@ func packageTestTool(root string) error {
 		if err := os.WriteFile(filepath.Join(cache, "partial"), make([]byte, 2<<20), 0600); err != nil {
 			return err
 		}
-		wait(hold)
 	}
-	version := strings.TrimPrefix(os.Args[len(os.Args)-1], "pyyaml==")
-	for _, old := range []string{"1", "2"} {
-		if err := os.Remove(filepath.Join(site, "pyyaml-"+old+".dist-info")); err != nil && !os.IsNotExist(err) {
+	for _, arg := range os.Args[1:] {
+		name, version, pin := strings.Cut(arg, "==")
+		if !pin {
+			continue
+		}
+		module := map[string]string{"pyyaml": "yaml/__init__.py", "libclang": "clang/cindex.py"}[name]
+		if module == "" || !exactPin.MatchString(arg) {
+			return fmt.Errorf("unexpected package %q", arg)
+		}
+		for _, old := range []string{"1", "2"} {
+			if err := os.RemoveAll(filepath.Join(site, name+"-"+old+".dist-info")); err != nil {
+				return err
+			}
+		}
+		info := name + "-" + version + ".dist-info"
+		if err := os.MkdirAll(filepath.Join(site, info), 0755); err != nil {
 			return err
 		}
+		wait(filepath.Join(root, "hold-download"))
+		if fileExists(filepath.Join(root, "incomplete")) {
+			continue
+		}
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(site, module)), 0755); err != nil {
+			return err
+		}
+		for path, text := range map[string]string{
+			info + "/METADATA": "Name: " + name + "\nVersion: " + version + "\n",
+			info + "/RECORD":   module + ",,\n" + info + "/METADATA,,\n" + info + "/RECORD,,\n",
+			module:             "version = '" + version + "'\n",
+		} {
+			if err := os.WriteFile(filepath.Join(site, path), []byte(text), 0600); err != nil {
+				return err
+			}
+		}
 	}
-	return os.MkdirAll(filepath.Join(site, "pyyaml-"+version+".dist-info"), 0755)
+	return nil
 }
 
 func packageTestTools(t *testing.T) string {
 	t.Helper()
 	packageTestPython(t)
-	site := filepath.Join(toolsDir(), "venv", "lib", "python3.12", "site-packages")
+	out, err := exec.Command(venvBin("python"), "-I", "-B", "-c", "import sysconfig; print(sysconfig.get_path('purelib'))").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	site := strings.TrimSpace(string(out))
 	if runtime.GOOS == "windows" {
-		site = filepath.Join(toolsDir(), "venv", "Lib", "site-packages")
+		packageTestWrite(t, filepath.Join(site, "certifi", "cacert.pem"), "")
 	}
 	t.Setenv("DQ_PACKAGE_TEST", dataDir)
 	t.Setenv("DQ_PACKAGE_SITE", site)
@@ -185,7 +230,7 @@ func packageTestProject(t *testing.T, id, pins string) Project {
 	t.Helper()
 	dir := baseDir(id)
 	packageTestWrite(t, filepath.Join(dir, "pyproject.toml"), "[dependency-groups]\ndev = ["+pins+"]\n")
-	packageTestWrite(t, manifestPath(id), `{"__commit":"`+testPin+`"}`)
+	packageTestWrite(t, manifestPath(id), `{"__commit":"`+testPin+`","pyproject.toml":"`+fileSHA1(filepath.Join(dir, "pyproject.toml"))+`"}`)
 	packageTestWrite(t, filepath.Join(dir, "configure.py"), `
 import os, pathlib
 with (pathlib.Path(os.environ["DQ_PACKAGE_TEST"]) / "calls").open("a", newline="") as log:
@@ -199,15 +244,18 @@ if pathlib.Path("expected").exists():
 
 func TestProjectPackagesAreInstalledOnceBeforeTheBuild(t *testing.T) {
 	site := packageTestTools(t)
+	for _, name := range []string{"UV_TARGET", "UV_INDEX_URL", "UV_FIND_LINKS", "UV_CONSTRAINT", "uv_prefix", "PIP_INDEX_URL", "VIRTUAL_ENV", "UV_NO_CONFIG", "UV_CACHE_DIR"} {
+		t.Setenv(name, "conflict")
+	}
 	p := packageTestProject(t, "game", `"libclang==18.1.1", "PyYAML==6.0.5"`)
 	log, dir := filepath.Join(dataDir, "calls"), baseDir(p.ID)
 	offline := filepath.Join(dataDir, "offline")
 	packageTestWrite(t, offline, "")
-	if err := buildIn(context.Background(), p, dir, false, nil); err == nil || !strings.Contains(err.Error(), "offline") || !strings.Contains(err.Error(), "libclang==18.1.1, pyyaml==6.0.5") || !strings.Contains(err.Error(), "have not been changed") {
+	if err := buildIn(context.Background(), p, dir, false, nil); err == nil || !strings.Contains(err.Error(), "offline") || strings.Contains(err.Error(), "private-installer-diagnostic") || !strings.Contains(err.Error(), "libclang==18.1.1, pyyaml==6.0.5") || !strings.Contains(err.Error(), "have not been changed") {
 		t.Fatalf("failed install: %v", err)
 	}
-	if fileExists(log) {
-		t.Fatal("the project's script ran without its packages")
+	if !fileExists(filepath.Join(dataDir, "offline-attempt")) || fileExists(log) {
+		t.Fatal("expected only the failed installer to run")
 	}
 
 	if err := os.Remove(offline); err != nil {
@@ -216,15 +264,138 @@ func TestProjectPackagesAreInstalledOnceBeforeTheBuild(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(site, "libclang-18.1.1.dist-info"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	packageTestWrite(t, filepath.Join(toolsDir(), "venv", "lib", "python3.0", "site-packages", "pyyaml-6.0.5.dist-info", "METADATA"), "Name: PyYAML\nVersion: 6.0.5\n")
 	for i := 0; i < 2; i++ {
 		if err := buildIn(context.Background(), p, dir, false, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
 	b, _ := os.ReadFile(log)
-	want := "pip install --python " + venvBin("python") + " --only-binary :all: --no-deps pyyaml==6.0.5\nbuild\nbuild\n"
+	want := "pip install --python " + venvBin("python") + " --only-binary :all: --no-deps --reinstall libclang==18.1.1 pyyaml==6.0.5\nbuild\nbuild\n"
 	if string(b) != want {
 		t.Errorf("calls:\n%s\nwant:\n%s", b, want)
+	}
+	// An import alone cannot catch a missing library loaded later by the module.
+	record := filepath.Join(site, "pyyaml-6.0.5.dist-info", "RECORD")
+	packageTestWrite(t, record, string(bytesOf(record))+"yaml/missing.dat,,42\n")
+	if err := buildIn(context.Background(), p, dir, false, nil); err != nil {
+		t.Fatal(err)
+	}
+	want += "pip install --python " + venvBin("python") + " --only-binary :all: --no-deps --reinstall pyyaml==6.0.5\nbuild\n"
+	if got := string(bytesOf(log)); got != want {
+		t.Errorf("repair calls:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+func TestProjectPackageDeclarationsMustMatchDownload(t *testing.T) {
+	packageTestTools(t)
+	for _, change := range []string{"added", "modified", "missing"} {
+		p := packageTestProject(t, change, "'PyYAML==1'")
+		dir := verifyDir(p.ID)
+		if change == "added" {
+			packageTestWrite(t, manifestPath(p.ID), `{"__commit":"`+testPin+`"}`)
+		}
+		if change != "missing" {
+			packageTestWrite(t, filepath.Join(dir, "pyproject.toml"), "[dependency-groups]\ndev = ['PyYAML==2']\n")
+		}
+		if err := buildIn(context.Background(), p, dir, false, nil); err == nil || !strings.Contains(err.Error(), "does not match") {
+			t.Errorf("%s declaration: %v", change, err)
+		}
+		if fileExists(filepath.Join(dataDir, "calls")) {
+			t.Fatalf("%s declaration reached uv", change)
+		}
+	}
+}
+
+func TestProjectPackageRecovery(t *testing.T) {
+	site := packageTestTools(t)
+	p := packageTestProject(t, "game", "'PyYAML==1'")
+	build := func(ctx context.Context) error { return buildIn(ctx, p, baseDir(p.ID), false, nil) }
+	hold := filepath.Join(dataDir, "hold-download")
+	packageTestWrite(t, hold, "")
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- build(ctx) }()
+	for !fileExists(filepath.Join(site, "pyyaml-1.dist-info")) {
+		select {
+		case err := <-done:
+			t.Fatalf("installer stopped before writing metadata: %v", err)
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	cancel()
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatalf("pause during install: %v", err)
+	}
+	if err := os.Remove(hold); err != nil {
+		t.Fatal(err)
+	}
+	incomplete := filepath.Join(dataDir, "incomplete")
+	packageTestWrite(t, incomplete, "")
+	if err := build(context.Background()); err == nil || !strings.Contains(err.Error(), "pyyaml==1") {
+		t.Fatalf("accepted incomplete installation after uv exited successfully: %v", err)
+	}
+	log := filepath.Join(dataDir, "calls")
+	if strings.Contains(string(bytesOf(log)), "\nbuild\n") {
+		t.Fatal("project ran with an incomplete installation")
+	}
+	if err := os.Remove(incomplete); err != nil {
+		t.Fatal(err)
+	}
+	if err := build(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(site, "yaml", "__init__.py")); err != nil {
+		t.Fatal(err)
+	}
+	if err := build(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	calls := string(bytesOf(log))
+	if strings.Count(calls, "--reinstall pyyaml==1") != 4 || strings.Count(calls, "\nbuild\n") != 2 {
+		t.Fatalf("expected a retry after each partial install and missing file: %s", calls)
+	}
+}
+
+func TestProjectPackageFailureOnDashboardAndConfinedCheck(t *testing.T) {
+	packageTestTools(t)
+	p := packageTestProject(t, "game", "'PyYAML==1'")
+	p.DolPath = "orig/test"
+	packageTestWrite(t, filepath.Join(gameDir(p.ID), p.DolPath), "fixture")
+	packageTestWrite(t, filepath.Join(dataDir, "offline"), "")
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		workOn(ctx, p)
+	}()
+	var reason string
+	for {
+		stMu.Lock()
+		mode := live.Mode
+		reason = live.Reason
+		stMu.Unlock()
+		if mode == "waiting" || ctx.Err() != nil {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	cancel()
+	<-done
+	if err := resetSrc(p.ID); err != nil {
+		t.Fatal(err)
+	}
+	packageTestWrite(t, filepath.Join(srcDir(p.ID), "src", "try.c"), "int value;\n")
+	reply := confinedCheck(context.Background(), p, &Report{}, FnInfo{Name: "try"})
+	for where, message := range map[string]string{"dashboard": reason, "AI": reply} {
+		if !strings.Contains(message, "pyyaml==1") || !strings.Contains(message, "saved work have not been changed") ||
+			!strings.Contains(message, "reconnect") || strings.Contains(message, "private-installer-diagnostic") {
+			t.Errorf("%s got %q", where, message)
+		}
+	}
+	if !strings.Contains(reply, "build failed") || fileExists(filepath.Join(dataDir, "calls")) {
+		t.Fatalf("unexpected confined build result: %s", reply)
 	}
 }
 
@@ -291,7 +462,7 @@ func TestOverlappingPythonBuildsAndDownloadProgress(t *testing.T) {
 	}
 	two := start(ctx, second)
 	wait("resumed game waiting for Python", two, waiting)
-	if !packageInstalled("pyyaml", "1") || packageInstalled("pyyaml", "2") {
+	if !packageInstalled(ctx, "pyyaml", "1") || packageInstalled(ctx, "pyyaml", "2") {
 		t.Fatal("first game lost its package during Ninja")
 	}
 	if err := os.Remove(ninja); err != nil {
@@ -302,7 +473,7 @@ func TestOverlappingPythonBuildsAndDownloadProgress(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if !packageInstalled("pyyaml", "2") || packageInstalled("pyyaml", "1") {
+	if !packageInstalled(ctx, "pyyaml", "2") || packageInstalled(ctx, "pyyaml", "1") {
 		t.Fatal("second game did not install its own version")
 	}
 }

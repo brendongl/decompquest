@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ast
 import re
+import tomllib
 import warnings
 from pathlib import PurePosixPath
 from typing import Iterable
@@ -40,7 +41,7 @@ TALKS = re.compile(
 BINARY = re.compile(r"\.(exe|dll|so|dylib|sys|msi|jar|class|pyc|pyo|pyd|wasm|node|elf|o|obj|a|lib|bin|dat|com|scr|zip|7z|gz|xz|bz2|rar|tar|tgz|whl|egg|deb|rpm|apk|dmg|pkg|iso|dol|rel)$", re.I)
 SHELL = re.compile(r"\.(sh|bash|zsh|ps1|psm1|bat|cmd|js|mjs|cjs|ts|rb|pl|lua|mk|cmake|toml|json|yml|yaml|cfg|ini|gradle|java|rs|go|cs)$|(^|/)(makefile|dockerfile|justfile|cmakelists\.txt)$", re.I)
 
-KINDS = ("addresses", "programs", "outside", "hidden", "talks", "unread")
+KINDS = ("addresses", "programs", "packages", "outside", "hidden", "talks", "unread")
 Fact = tuple[str, str]  # what was found, "file:line"
 
 
@@ -184,6 +185,24 @@ class Reader(ast.NodeVisitor):
         command_facts(self.found, text, self.where(node))
 
 
+def package_facts(found: dict[str, list[Fact]], path: str, content: bytes) -> None:
+    """Mirror the direct, exact dev pins allowed in app/pypackages.go."""
+    if len(content) > 64 << 10:
+        add(found, "unread", "larger than the app's 64 KB limit", path)
+        return
+    try:
+        groups = tomllib.loads(content.decode("utf-8")).get("dependency-groups")
+    except (ValueError, RecursionError):
+        add(found, "unread", "could not read Python package declarations", path)
+        return
+    dev = groups.get("dev") if isinstance(groups, dict) else None
+    for entry in dev if isinstance(dev, list) else []:
+        if isinstance(entry, str) and entry.isascii():
+            pin = re.fullmatch(r"[ \t]*(libclang|pyyaml)[ \t]*==[ \t]*([0-9][a-z0-9.]{0,63})[ \t]*", entry, re.I)
+            if pin:
+                add(found, "packages", f"{pin[1]}=={pin[2]}", path)
+
+
 def facts(files: Iterable[tuple[str, bytes | None]]) -> dict[str, list[Fact]]:
     """files: path and content, None when it could not be saved."""
     found: dict[str, list[Fact]] = {kind: [] for kind in (*KINDS, "network")}
@@ -191,6 +210,8 @@ def facts(files: Iterable[tuple[str, bytes | None]]) -> dict[str, list[Fact]]:
         if content is None:
             add(found, "unread", "too long, or not an ordinary file", path)
             continue
+        if path.lower() == "pyproject.toml":
+            package_facts(found, path, content)
         if b"\0" in content[:8000] or BINARY.search(path):
             continue  # listed with the binaries
         text = content.decode("utf-8", "replace")
@@ -241,17 +262,17 @@ def binaries(files: Iterable[tuple[str, int, bytes | None]]) -> list[tuple[str, 
     return [(path, size) for path, size, content in files if BINARY.search(path) or content is not None and b"\0" in content[:8000]]
 
 
-def reach(files: dict[str, bytes]) -> set[str]:
-    """Files the build can get to from configure.py: what it imports, and every file it or those name. Used only to
+def reach(files: dict[str, bytes | None]) -> set[str]:
+    """The app's package declarations and files reachable from configure.py. Used only to
     sort: what cannot be reached is still covered by the hash."""
     names: dict[str, set[str]] = {}
     for path in files:
         for key in (PurePosixPath(path).name, PurePosixPath(path).stem):
             names.setdefault(key, set()).add(path)
-    seen, todo = set(), ["configure.py"]
+    seen, todo = {path for path in files if path.lower() == "pyproject.toml"}, ["configure.py"]
     while todo:
         path = todo.pop()
-        if path in seen or path not in files:
+        if path in seen or files.get(path) is None:
             continue
         seen.add(path)
         for word in set(re.findall(r"[\w.-]+", files[path].decode("utf-8", "replace"))):

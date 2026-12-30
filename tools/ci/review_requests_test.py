@@ -31,6 +31,31 @@ def rows(files: dict[str, str]) -> list[dict]:
     return [{"path": path, "mode": "100644", "sha": hashlib.sha1(text.encode()).hexdigest(), "size": len(text), "saved": True} for path, text in files.items()]
 
 
+class PackageReviewTest(unittest.TestCase):
+    def test_only_the_package_declarations_changed(self) -> None:
+        one = {"before": "a" * 40, "game": "Quest", "console": "Wii", "percent": 5, "start": False}
+        info = {"repo": "team/quest", "commit": "b" * 40, "scripts": sha("scripts")}
+        with tempfile.TemporaryDirectory() as root:
+            folder = Path(root)
+            for side, version in (("old", "17"), ("new", "18.1.1")):
+                files = {**OLD, "pyproject.toml": f"""[dependency-groups]
+dev = ["libclang=={version}", "PyYAML == 6.0.5", "other==1", "PyYAML>=8"]
+docs = ["libclang==99"]
+"""}
+                info[side] = rows(files)
+                (folder / side).mkdir()
+                for number, text in enumerate(files.values()):
+                    (folder / side / str(number)).write_text(text)
+            _, body = job.describe(one, info, folder)
+        facts = body.split("## Advice from an AI")[0]
+        self.assertNotIn("does not seem to use", facts)
+        self.assertIn("Python packages DecompQuest may install", facts)
+        self.assertIn("`libclang==18.1.1` in `pyproject.toml`", facts.split("What the scripts already did")[0])
+        self.assertIn("`PyYAML==6.0.5`", facts)
+        for ignored in ("libclang==17", "libclang==99", "other==1", "PyYAML>=8"):
+            self.assertNotIn(ignored, facts)
+
+
 class Test(unittest.TestCase):
     def setUp(self) -> None:
         self.root = Path(tempfile.mkdtemp())

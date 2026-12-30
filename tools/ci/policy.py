@@ -55,6 +55,7 @@ HIGH_RISK_FILES = {
     "registry/registry.go",
     "app/main.go",
     "app/providers.go",
+    "app/pypackages.go",
     "app/remote.go",
     "app/report_stats.go",
     "app/report_api.go",

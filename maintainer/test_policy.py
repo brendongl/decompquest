@@ -3,9 +3,15 @@ from __future__ import annotations
 import unittest
 
 from maintainer.policy import classify
+from tools.ci.policy import classify as ci_classify
 
 
 class PolicyTests(unittest.TestCase):
+    def test_project_package_installer_requires_human_review(self) -> None:
+        paths = ["app/pypackages.go"]
+        self.assertFalse(classify(paths).autonomous)
+        self.assertEqual(ci_classify(paths)["risk"], "human-review-required")
+
     def test_normal_source_is_low_risk(self) -> None:
         decision = classify(["README.md", "BUGS.md", "mockups/dash.html"])
         self.assertTrue(decision.autonomous)

@@ -436,7 +436,8 @@ func buildIn(ctx context.Context, p Project, dir string, full bool, log func(str
 		l.BuildStage, l.BuildEstimate, l.BuildStarted = "", 0, time.Time{}
 		headline()
 	})
-	if !codeChecked(p) {
+	manifest := readManifest(p.ID)
+	if !checkedManifest(p, manifest) {
 		return uncheckedError(p)
 	}
 	steps, err := adapterSteps(p, full)
@@ -455,9 +456,12 @@ func buildIn(ctx context.Context, p Project, dir string, full bool, log func(str
 		}
 	}
 	if adapterPython(p) == venvBin("python") { // a console adapter has its own Python and packages
-		packages, err := neededPackages(ctx, dir)
+		packages, err := neededPackages(ctx, dir, manifest)
 		if err != nil {
-			return fmt.Errorf("could not check the Python packages for %s. Your game and saved work have not been changed. Try again when the project updates its build settings: %w", p.Game, err)
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			return packageSetupError(fmt.Sprintf("DecompQuest could not check the Python packages for %s (%s). Your game and saved work have not been changed. Check for a project update and try again.", p.Game, err))
 		}
 		select {
 		case pythonBuild <- struct{}{}:
