@@ -253,7 +253,7 @@
       "scripts": "58dca54bcabee312265c769472def67d9da2f0e70bd26871265718a75aa5a8fd",
       "how": "starting point, not read by a person",
       "held": "The build scripts changed.",
-      "waiting": "b1e9df7188530d633cfd96d353fe06f9323ab3768ca1c77f99a95dc226b9536d",
+      "waiting": "f6075669eac7213f49cbb5421347f70d9a5a50e5bf507c043958d4b781c540ae",
       "look": [
         "tools/download_tool.py differs from the public template.",
         "tools/project.py differs from the public template.",
