@@ -243,6 +243,15 @@ func (f *handInFixture) setRules(maxOpen, batch int, extra string) {
 func setupHandIn(t *testing.T) *handInFixture {
 	t.Helper()
 	isolateShift(t)
+	// The queue's stand-in builds use an already prepared base environment.
+	for _, path := range []string{venvBin("python"), venvBin("ninja"), filepath.Join(toolsDir(), "venv", "Lib", "site-packages", "certifi", "cacert.pem")} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
 	f := &handInFixture{fakeGitHub: &fakeGitHub{t: t, login: "me", next: 100, blobs: map[string]string{}, content: map[string]string{}}}
 	api := httptest.NewServer(f.fakeGitHub)
 	raw := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

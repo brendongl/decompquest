@@ -418,6 +418,19 @@ func archTriple() (arch, osTriple string) {
 
 // ---------- the build tools every project needs: python + ninja (via uv) ----------
 
+// --no-config disables file discovery, but uv still accepts environment overrides
+// for the installation target, package indexes and other settings.
+func buildUVEnv(env []string) []string {
+	clean := make([]string, 0, len(env)+2)
+	for _, entry := range env {
+		if len(entry) >= 3 && strings.EqualFold(entry[:3], "UV_") {
+			continue
+		}
+		clean = append(clean, entry)
+	}
+	return append(clean, "UV_PYTHON_INSTALL_DIR="+filepath.Join(toolsDir(), "python"), "UV_CACHE_DIR="+filepath.Join(toolsDir(), "uv-cache"))
+}
+
 func ensureBuildTools() error {
 	key := "buildtools"
 	if fileExists(venvBin("python")) && fileExists(venvBin("ninja")) && (runtime.GOOS != "windows" || certEnv() != nil) {
@@ -437,10 +450,11 @@ func ensureBuildTools() error {
 		}
 	}
 	uv := filepath.Join(toolsDir(), "bin", exe("uv"))
-	env := append(os.Environ(), "UV_PYTHON_INSTALL_DIR="+filepath.Join(toolsDir(), "python"), "UV_CACHE_DIR="+filepath.Join(toolsDir(), "uv-cache"))
+	env := buildUVEnv(os.Environ())
 	run := func(step string, args ...string) error {
 		setInstall(key, step, nil, false)
-		c := newCmd(uv, args...)
+		c := newCmd(uv, append([]string{"--no-config"}, args...)...)
+		c.Dir = toolsDir()
 		c.Env = env
 		prepareCmdOS(c)
 		out, err := c.CombinedOutput()

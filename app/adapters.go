@@ -143,14 +143,24 @@ func ensureProjectPackages(ctx context.Context, p Project) error {
 	}
 	setupProgress("proj:"+p.ID, "Getting Python packages for "+p.Game+", one time only (about 27 MB)")
 	// Ready-made packages only: building one would run its own setup code.
-	args := append([]string{"pip", "install", "--python", venvBin("python"), "--only-binary", ":all:", "--no-deps"}, packages...)
-	env := []string{"UV_CACHE_DIR=" + filepath.Join(toolsDir(), "uv-cache")}
-	out, err := runCaptured(limitedCmd(ctx, "", env, filepath.Join(toolsDir(), "bin", exe("uv")), args...))
+	args := append([]string{"--no-config", "pip", "install", "--python", venvBin("python"), "--only-binary", ":all:", "--no-deps"}, packages...)
+	cmd := limitedCmd(ctx, toolsDir(), nil, filepath.Join(toolsDir(), "bin", exe("uv")), args...)
+	cmd.Env = buildUVEnv(cmd.Env)
+	out, err := runCaptured(cmd)
 	if err != nil {
 		return fmt.Errorf("could not get the Python packages %s needs (%s). Check the internet connection; the app tries again by itself. Your game and saved work have not been changed: %w\n%s",
 			p.Game, strings.Join(packages, ", "), err, tail(out, 800))
 	}
 	return os.WriteFile(stamp, want, 0600)
+}
+
+func ensureProjectTools(ctx context.Context, p Project) error {
+	toolsMu.Lock()
+	defer toolsMu.Unlock()
+	if err := ensureBuildTools(); err != nil {
+		return err
+	}
+	return ensureAdapterTools(ctx, p)
 }
 
 func ensureAdapterTools(ctx context.Context, p Project) error {
