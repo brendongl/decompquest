@@ -6,7 +6,7 @@
 # DecompQuest
 
 [Website](https://decompquest.com/) · [Questions and answers](docs/FAQ.md) ·
-[How AI builds this app](https://decompquest.com/how-its-built.html)
+[How AI builds this app](https://decompquest.com/how-its-built.html) · [Discord](https://discord.gg/2g5baCEQGQ)
 
 > **Preview beta:** Docker and Linux only. It verifies work and saves it locally. Finished pieces can only go to a
 > project whose team has agreed, and no team has yet. Windows test downloads are experimental, not supported releases. The hosted phone
@@ -170,6 +170,11 @@ go build ./app          # the app (Go 1.22+)
 go build ./relay        # the self-hostable link/stats/bot server
 go run ./scanner        # rebuild the project list (needs GITHUB_TOKEN)
 ```
+
+## Help and chat
+
+Stuck, or something broke? Ask in **#help** on the [DecompQuest Discord](https://discord.gg/2g5baCEQGQ). An AI helper answers first, a person can
+step in, and it can turn a real problem into an issue here if you agree. Please don't post game files or links to them.
 
 ## Contributing
 
