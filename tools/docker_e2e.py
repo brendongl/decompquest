@@ -84,7 +84,7 @@ def main() -> None:
             check(fetch_json(local + "/api/state")["config"]["cpuPct"] == changed_cpu, "Settings save reaches the backend")
 
             desktop.locator('.d [data-act="schedule"]').click()
-            check(desktop.get_by_role("heading", name="Shift timer").is_visible(), "Shift timer modal opens")
+            check(desktop.get_by_role("heading", name="Stop by itself after").is_visible(), "Stop after pop-up opens")
             desktop.locator("#customh").fill("0.5")
             desktop.get_by_role("button", name="Set", exact=True).click()
             desktop.wait_for_timeout(250)

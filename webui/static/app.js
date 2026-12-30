@@ -565,7 +565,7 @@ const wizardActions = {
   typepath: () => { W.typePath = true; render(); $('#library-path').focus(); },
   addpath: () => {
     const path = $('#library-path').value.trim();
-    if (!/^(\/|[a-z]:[\\/]|\\\\)/i.test(path)) { W.pathNote = 'Type the whole path, for example /home/me/Games or C:\\Games.'; return render(); }
+    if (!/^(\/|[a-z]:[\\/]|\\\\)/i.test(path)) { W.pathNote = 'Type the whole path, for example /media/disk/Games or C:\\Games.'; return render(); }
     W.pathNote = ''; addFolder(path); delete typed['library-path']; $('#library-path').value = ''; render(); },
   librarypick: async () => { const r = await api('api/folder/pick', {}); if (r.path) addFolder(r.path); else W.typePath = true; render(); },
   libraryscan: async () => { W.library = await api('api/library/start', { paths: W.folders.filter(f => f.on).map(f => f.path) }); render(); await watchScan(); },
