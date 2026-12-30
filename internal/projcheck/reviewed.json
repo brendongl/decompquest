@@ -1,4 +1,13 @@
 {
   "schema": 1,
-  "projects": []
+  "projects": [
+    {
+      "repo": "sh1ftmaker/fsa",
+      "commit": "a3c7a3977374ce8fc5db92c07575bf3b82ae881d",
+      "scripts": "f6075669eac7213f49cbb5421347f70d9a5a50e5bf507c043958d4b781c540ae",
+      "by": "brendongl",
+      "at": "2026-12-30",
+      "note": "Approved by merging the review request."
+    }
+  ]
 }
