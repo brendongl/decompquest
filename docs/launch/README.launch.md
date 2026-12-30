@@ -14,6 +14,7 @@ of GameCube and Wii games, one small piece at a time. A piece counts only when i
 [**Download**](https://github.com/brendongl/decompquest/releases/latest) ·
 [Website](https://decompquest.com/) ·
 [Questions and answers](docs/FAQ.md) ·
+[Discord](https://discord.gg/2g5baCEQGQ) ·
 [How AI builds this app](https://decompquest.com/how-its-built.html)
 
 <!-- PLACEHOLDER demo-recording: 30 to 60 second recording of the demo from the release build -->
