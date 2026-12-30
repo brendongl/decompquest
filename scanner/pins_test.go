@@ -11,6 +11,7 @@ import (
 
 	"github.com/sparecycles/sparecycles/internal/fakehub"
 	"github.com/sparecycles/sparecycles/internal/projcheck"
+	"github.com/sparecycles/sparecycles/internal/teamfile"
 )
 
 // A project our own search found, with build scripts of its own.
@@ -123,6 +124,40 @@ func TestStandardScriptsArePinnedByThemselves(t *testing.T) {
 	r.run()
 	if p := r.pin(); p.How != projcheck.ByTemplate || p.Commit != r.head() {
 		t.Fatalf("%+v", p)
+	}
+}
+
+func TestTemplatePythonPackagesNeedReview(t *testing.T) {
+	f := projcheck.Facts{Commit: "template", Console: "GameCube", Template: "dtk", SHA1: strings.Repeat("ab", 20),
+		Team: &teamfile.File{AcceptsAI: true}}
+	for path, file := range fakehub.Project("team/quest-decomp", 7).Branches["main"] {
+		f.Files.Files = append(f.Files.Files, projcheck.TreeFile{Path: path, Type: "blob", Mode: "100644", SHA: file.SHA})
+	}
+	decide := func(old projcheck.Known) projcheck.Verdict {
+		f.Look = f.Files.Check()
+		return projcheck.Decide(&f, projcheck.ScriptCheck{OK: true}, "", old)
+	}
+	first := decide(projcheck.Known{})
+	if first.Approval == nil || first.Approval.How != projcheck.ByTemplate {
+		t.Fatalf("template: %+v", first)
+	}
+	old := projcheck.Known{Approval: first.Approval}
+	f.Commit = "added"
+	f.Files.Files = append(f.Files.Files, projcheck.TreeFile{Path: "pyproject.toml", Type: "blob", Mode: "100644", SHA: strings.Repeat("12", 20)})
+	added := decide(old)
+	if !added.Held || added.Approval != first.Approval || added.Scripts == first.Scripts || decide(projcheck.Known{}).Approval != nil {
+		t.Fatalf("unreviewed packages: %+v", added)
+	}
+	old.Reviewed = added.Scripts
+	reviewed := decide(old)
+	if reviewed.Held || reviewed.Approval == nil || reviewed.Approval.How != projcheck.ByReview || reviewed.Approval.Commit != f.Commit {
+		t.Fatalf("approved packages: %+v", reviewed)
+	}
+	old.Approval = reviewed.Approval
+	f.Commit = "downgraded"
+	f.Files.Files[len(f.Files.Files)-1].SHA = strings.Repeat("34", 20)
+	if changed := decide(old); !changed.Held || changed.Approval != reviewed.Approval || changed.Scripts == added.Scripts {
+		t.Fatalf("only pyproject.toml changed: %+v", changed)
 	}
 }
 

@@ -483,8 +483,9 @@ func watchFirstBuild(key, dir string) func() {
 	if ents, _ := os.ReadDir(folders[0]); len(ents) > 0 {
 		return func() {}
 	}
-	done := make(chan struct{})
+	done, stopped := make(chan struct{}), make(chan struct{})
 	go func() {
+		defer close(stopped)
 		for {
 			var n int64
 			for _, f := range folders {
@@ -502,5 +503,5 @@ func watchFirstBuild(key, dir string) func() {
 			}
 		}
 	}()
-	return func() { close(done) }
+	return func() { close(done); <-stopped }
 }

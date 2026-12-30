@@ -141,7 +141,9 @@ func (t Tree) Check() Look {
 		if here == "tools" && (stem == "ninja_syntax" || stem == "project") && importable.MatchString(low) && !strings.HasSuffix(low, ".py") {
 			strange("%s could replace the build tools.", show(f.Path))
 		}
-		if blobs, ok := known.Files[f.Path]; ok && !has(blobs, f.SHA) {
+		// The app installs packages from this file. A template alone cannot approve
+		// them, even on a case-insensitive filesystem. The scripts hash covers the blob.
+		if blobs, ok := known.Files[f.Path]; low == "pyproject.toml" || ok && !has(blobs, f.SHA) {
 			l.Changed = append(l.Changed, f.Path)
 		}
 		if isScript(f.Path) {

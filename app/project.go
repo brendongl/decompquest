@@ -253,17 +253,22 @@ func ensureDTK(ctx context.Context) (string, error) {
 
 func runCaptured(cmd *exec.Cmd) (string, error) {
 	var b strings.Builder
-	w := &limitedWriter{w: &b, n: 200000}
+	err := runWithOutput(cmd, &b)
+	return b.String(), err
+}
+
+func runWithOutput(cmd *exec.Cmd, output io.Writer) error {
+	w := &limitedWriter{w: output, n: 200000}
 	cmd.Stdout, cmd.Stderr = w, w
 	if err := cmd.Start(); err != nil {
-		return "", err
+		return err
 	}
 	afterStart(cmd)
 	trackPID(cmd.Process.Pid, true)
 	err := cmd.Wait()
 	afterWait(cmd)
 	trackPID(cmd.Process.Pid, false)
-	return b.String(), err
+	return err
 }
 
 // pickTargets returns unmatched functions in units that already have source, best odds first

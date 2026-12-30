@@ -455,9 +455,31 @@ func buildIn(ctx context.Context, p Project, dir string, full bool, log func(str
 		}
 	}
 	if adapterPython(p) == venvBin("python") { // a console adapter has its own Python and packages
-		if err := ensureProjectPackages(ctx, p, dir); err != nil {
+		packages, err := neededPackages(ctx, dir)
+		if err != nil {
+			return fmt.Errorf("could not check the Python packages for %s. Your game and saved work have not been changed. Try again when the project updates its build settings: %w", p.Game, err)
+		}
+		select {
+		case pythonBuild <- struct{}{}:
+		default:
+			setupProgress("proj:"+p.ID, "Waiting to use the Python build tools")
+			select {
+			case pythonBuild <- struct{}{}:
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+		defer func() { <-pythonBuild }()
+		if err := ensureProjectPackages(ctx, p, packages); err != nil {
 			return err
 		}
+	}
+	stMu.Lock()
+	setup := liveOf(p.ID).Mode == "setup"
+	stMu.Unlock()
+	if setup {
+		setupProgress("proj:"+p.ID, "Preparing a clean build of "+p.Game+" for the next attempt")
+		defer watchFirstBuild("proj:"+p.ID, dir)()
 	}
 	steps = chooseVersion(p, dir, steps)
 	for _, s := range steps {
@@ -618,10 +640,7 @@ func workOnce(ctx context.Context, p Project) error {
 	if err := syncTree(p.ID, verifyDir(p.ID), desired(p.ID)); err != nil {
 		return err
 	}
-	setLiveFor(p.ID, "setup", "Preparing a clean build of "+p.Game+" for the next attempt")
-	stopWatching := watchFirstBuild("proj:"+p.ID, verifyDir(p.ID))
 	err = buildIn(ctx, p, verifyDir(p.ID), adapted, liveLogFor(p.ID))
-	stopWatching()
 	if err != nil {
 		return err
 	}
