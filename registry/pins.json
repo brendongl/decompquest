@@ -86,7 +86,7 @@
       "scripts": "849db4c7a9695598eeae6dbe6b710e9a30f965a794533ae7d3faedf7bab84186",
       "how": "starting point, not read by a person",
       "held": "The build scripts changed.",
-      "waiting": "a333f2608ec8bbd55795461522b1235e1db1761526315f3982676fcd5c96685a",
+      "waiting": "d0709ec04c48bbcd8b5bcaeea5ec8eeb9e71d2dac306e01acca3db5e8b3e17a6",
       "look": [
         "tools/ninja_syntax.py differs from the public template.",
         "tools/project.py differs from the public template.",
@@ -148,7 +148,7 @@
       "scripts": "8a03ef72c5f3679aa6c3f97e485f8a07ca7cce63b88e6a307074906253169eba",
       "how": "starting point, not read by a person",
       "held": "The build scripts changed.",
-      "waiting": "8117545556e88d1621b1ae53cb86e259cc390cec8e9a1d5c9f1f89e95557e98a",
+      "waiting": "f823d87d2bc1b33cd3fab71d2c83e0ac956df86795b3d3986bafc1911eb3e65d",
       "look": [
         "tools/project.py differs from the public template.",
         "configure.py, line 20: it loads extra Python code.",
