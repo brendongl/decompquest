@@ -1,5 +1,11 @@
 # Spare Cycles bugs
 
+## 2026-12-31: After Quit, the open window only said "Connection lost"
+- **Symptom:** Reported by the owner on Windows. The program had been closed while its window was open. The window kept a dashboard with a working-looking Start button, and pressing it advised checking the network.
+- **Cause:** Confirmed: Quit ended the program but not its separate browser window, and every failed request was described as a network fault.
+- **Fix:** Quit closes the window on Windows. A page that gets no answer for 8 seconds says that DecompQuest is closed and how to open it, without the dead buttons, and comes back by itself. A phone is told to check the computer instead.
+- **Guard:** `tools/pwa_test.py` closes the connection under an open page and restores it.
+
 ## 2026-12-31: The home screen showed a six-day-old usage number, and Start trusted it
 - **Symptom:** Found on a real Windows PC with ChatGPT: the share of the week shown was ten points too low, with the wrong day for the new week. After a break, Start could also run a first piece past the limit the user had set.
 - **Cause:** Confirmed: the reading was only renewed after a piece or with a button deep in Settings; its age was only visible under "More numbers".

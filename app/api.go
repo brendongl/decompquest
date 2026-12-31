@@ -486,7 +486,7 @@ func newMux() http.Handler {
 	})
 	post("/api/quit", true, func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]bool{"ok": true})
-		go func() { time.Sleep(300 * time.Millisecond); stopShift("App closed"); os.Exit(0) }()
+		go func() { time.Sleep(300 * time.Millisecond); stopShift("App closed"); closeAppWindow(); os.Exit(0) }()
 	})
 	return mux
 }

@@ -6,6 +6,7 @@ package main
 func desktopInstall() bool    { return false }
 func desktopUninstall(bool)   {}
 func focusAppWindow() bool    { return false }
+func closeAppWindow()         {}
 func fileBusy(error) bool     { return false }
 func smartAppControlOn() bool { return false }
 func windowsDrives() []string { return nil }

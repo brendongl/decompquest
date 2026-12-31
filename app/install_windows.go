@@ -270,7 +270,7 @@ func messageBox(text string, kind uintptr) uintptr {
 
 // focusAppWindow brings an open DecompQuest window to the front. A dashboard in an ordinary browser tab
 // has the browser's name after the title, so an exact title only matches our own app-style window.
-func focusAppWindow() bool {
+func findAppWindow() uintptr {
 	var found uintptr
 	text, class := u32.NewProc("GetWindowTextW"), u32.NewProc("GetClassNameW")
 	visible := u32.NewProc("IsWindowVisible")
@@ -291,6 +291,18 @@ func focusAppWindow() bool {
 		return 0
 	})
 	u32.NewProc("EnumWindows").Call(cb, 0)
+	return found
+}
+
+// closeAppWindow: after Quit the window would stay open with nothing behind it.
+func closeAppWindow() {
+	if h := findAppWindow(); h != 0 {
+		u32.NewProc("PostMessageW").Call(h, 0x0010, 0, 0) // WM_CLOSE
+	}
+}
+
+func focusAppWindow() bool {
+	found := findAppWindow()
 	if found == 0 {
 		return false
 	}

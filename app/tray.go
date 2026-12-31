@@ -56,6 +56,7 @@ func runTray(url string) {
 					}
 				case <-quit.ClickedCh:
 					stopShift("App closed")
+					closeAppWindow()
 					systray.Quit()
 					os.Exit(0)
 				case <-trayTick():
