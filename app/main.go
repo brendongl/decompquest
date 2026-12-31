@@ -1,7 +1,9 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"net"
@@ -113,6 +115,7 @@ func main() {
 		fmt.Printf("Open from another computer: http://<this-machine>:%d/?k=%s\n", *port, getConfig().LinkSecret)
 	}
 	if *demo {
+		readCodexUsage = func(context.Context) (accountQuota, error) { return accountQuota{}, errors.New("not in demo mode") }
 		startDemo()
 	} else {
 		go scheduler()

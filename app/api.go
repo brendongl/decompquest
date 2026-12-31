@@ -134,7 +134,10 @@ func newMux() http.Handler {
 	get("/api/ping", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]any{"app": "sparecycles", "version": version})
 	})
-	get("/api/state", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, buildState(r)) })
+	get("/api/state", func(w http.ResponseWriter, r *http.Request) {
+		go freshenUsage() // somebody is looking at the numbers
+		writeJSON(w, buildState(r))
+	})
 	get("/api/hardware", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]any{"hw": scanHardware(getConfig().WorkDir), "limitMethod": limitMethod()})
 	})

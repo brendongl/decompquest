@@ -287,6 +287,9 @@ func tick() {
 			st.SpendWeek, st.SpendSince = 0, time.Now()
 		}
 	})
+	if getConfig().ShiftActive {
+		freshenUsage() // before deciding, so an old number cannot start work
+	}
 	if reason := canWork(); reason != "" {
 		if !getConfig().ShiftActive {
 			setLive("off", reason)

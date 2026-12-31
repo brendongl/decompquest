@@ -1,5 +1,16 @@
 # Spare Cycles bugs
 
+## 2026-12-31: The home screen showed a six-day-old usage number, and Start trusted it
+- **Symptom:** Found on a real Windows PC with ChatGPT: the share of the week shown was ten points too low, with the wrong day for the new week. After a break, Start could also run a first piece past the limit the user had set.
+- **Cause:** Confirmed: the reading was only renewed after a piece or with a button deep in Settings; its age was only visible under "More numbers".
+- **Fix:** With ChatGPT, `freshenUsage` reads the account again when the number is over an hour old: when the page is open, and before a shift decides to work. This uses none of the plan. A failed check is tried again after 15 minutes. For Claude, which only reports while it works, a number older than a day says how old it is, and a number from a finished week is no longer shown.
+- **Guard:** `TestOldUsageIsReadAgainBeforeWorkIsAllowed`, and the old-reading check in `tools/setup_test.py`.
+
+## 2026-12-31: Bright white scroll bars on Windows
+- **Symptom:** Found on the same PC: the page and the demo's code box had white scroll bars on the dark screen.
+- **Cause:** Confirmed: the page never told the browser that it is dark. Linux and phone browsers hide their scroll bars, so earlier screenshots looked right.
+- **Fix:** `color-scheme: dark` for the app and the website.
+
 ## 2026-12-31: The app never opened while a network drive did not answer
 - **Symptom:** Start-up hung for ever, with no window and no message, on a computer with a mounted network drive that had stopped answering. Older builds did the same.
 - **Cause:** Confirmed with a system-call trace: before it opens its port, `scanHardware` asked every folder under `/mnt`, `/media` and `/Volumes` for its free space, one after another; the call for a silent network drive never returns.

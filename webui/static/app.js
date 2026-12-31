@@ -648,7 +648,8 @@ function ago(t) {
   const s = (Date.now() - new Date(t)) / 1000;
   if (s < 3600) return Math.max(1, Math.round(s / 60)) + ' min ago';
   if (s < 86400) return Math.round(s / 3600) + ' h ago';
-  return Math.round(s / 86400) + ' days ago';
+  const d = Math.round(s / 86400);
+  return d === 1 ? '1 day ago' : d + ' days ago';
 }
 function taskCard(p) {
   const proj = S.projects.find(x => x.id === p.project) || { game: p.project };
@@ -692,12 +693,13 @@ function liveInfo() {
 
 // Three plain lines about the AI allowance. The rest waits behind "More numbers".
 function aiBox(title = '') {
-  const c = S.config, u = S.usage, M = S.machine, isApi = c.provider === 'api', stop = 100 - c.reservePct, known = isApi || u.weeklyPct >= 0;
+  const c = S.config, u = S.usage, M = S.machine, isApi = c.provider === 'api', stop = 100 - c.reservePct;
   const date = v => !v || v.startsWith('0001') ? '' : new Date(v);
-  const reset = date(u.resetAt), seen = date(u.observedAt), used = isApi ? (c.moneyCap ? Math.min(100, u.spendWeek / c.moneyCap * 100) : 0) : Math.max(0, Math.min(100, u.weeklyPct));
+  const reset = date(u.resetAt), known = isApi || u.weeklyPct >= 0 && !(reset && reset < Date.now()), seen = date(u.observedAt), used = isApi ? (c.moneyCap ? Math.min(100, u.spendWeek / c.moneyCap * 100) : 0) : Math.max(0, Math.min(100, u.weeklyPct));
   const who = c.provider === 'codex' ? 'ChatGPT' : 'Claude';
   const line = isApi ? `$${u.spendWeek.toFixed(2)} of your $${(+c.moneyCap).toFixed(2)} limit spent this week.`
     : !known ? `How much of your week is used shows here after the next piece.`
+    : seen && Date.now() - seen > 864e5 ? `${used.toFixed(0)}% of your week was used when last checked, ${ago(u.observedAt)}.`
     : used >= stop ? `${used.toFixed(0)}% of your week is used, so DecompQuest has stopped. The rest is yours.` : `${used.toFixed(0)}% of your week is used, by all your apps together.`;
   const rule = isApi ? 'DecompQuest stops when the limit is reached.' : `DecompQuest stops at ${stop}%, so ${c.reservePct}% stays yours.${reset && known ? ` A new week starts ${reset.toLocaleDateString(undefined, { weekday: 'long' })} at ${formatClock(u.resetAt)}.` : ''}`;
   const row = (k, v) => `<div class="kv"><span>${k}</span><b class="mono">${v}</b></div>`, gb = b => (b / 2 ** 30).toFixed(1);
