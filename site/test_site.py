@@ -196,7 +196,7 @@ def test_record() -> dict:
 
 def check_pages(out: Path) -> dict[str, PageParser]:
     pages = {path.name: parse(path) for path in out.glob("*.html")}
-    assert set(pages) == {"index.html", "faq.html", "how-its-built.html", "terms.html", "add.html", "team-file.html"}
+    assert set(pages) == {"index.html", "faq.html", "how-its-built.html", "terms.html", "add.html", "team-file.html", "teams.html"}
     for name, page in pages.items():
         raw = (out / name).read_text(encoding="utf-8")
         # Only the form for game projects may use a script, its own one, and it says how to do without.
@@ -234,6 +234,25 @@ def check_preview(out: Path) -> None:
     for phrase in ("Download for Windows", "Try the demo", "one minute", "Demo recording"):
         for name, page in pages.items():
             assert phrase not in page.text, f"{name} advertises the unreleased launch: {phrase}"
+
+
+def check_teams(root: Path) -> None:
+    """Only a public yes on the team's own repository, not paused, gets the star. The READMEs say the same."""
+    yes = {"id": "a", "repo": "them/a", "consent": "agreed", "consentUrl": "https://github.com/them/a/issues/1"}
+    rules = [yes, {**yes, "id": "b", "repo": "them/b", "consentUrl": "https://github.com/them/b/issues/2", "paused": True},
+             {"id": "c", "repo": "them/c", "consent": "none"}, {**yes, "id": "d", "repo": "them/d"}]
+    (root / "registry").mkdir(parents=True)
+    (root / "registry/launch.json").write_text(json.dumps({"schema": 1, "projects": rules}), encoding="utf-8")
+    (root / "registry/projects.json").write_text(json.dumps(
+        [{"id": key, "repo": f"them/{key}", "game": f"<Game {key}>", "console": "Wii"} for key in "abcd"]), encoding="utf-8")
+    teams = build_site.partners(root)
+    assert [team["repo"] for team in teams] == ["them/a"], teams
+    page = build_site.teams_page(teams)
+    assert "★ &lt;Game a&gt;" in page and 'href="https://github.com/them/a/issues/1"' in page
+    assert "No team has said yes yet" in build_site.teams_page([]) and "them/a" in build_site.readme_teams(teams)
+    for path in ("README.md", "docs/launch/README.launch.md"):
+        assert build_site.readme_teams(build_site.partners()) in (ROOT / path).read_text(encoding="utf-8"), \
+            f"{path}: run python3 tools/build_site.py --readme"
 
 
 def check_launch(out: Path) -> None:
@@ -295,6 +314,7 @@ def main() -> None:
     with tempfile.TemporaryDirectory() as temporary:
         root = Path(temporary)
         build_site.build(record, root / "preview", "preview")
+        check_teams(root / "teams")
         check_preview(root / "preview")
         check_record_page(root / "preview")
         check_add_page(root / "preview")

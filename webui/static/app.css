@@ -26,6 +26,8 @@ small{color:var(--mute)}
 .pill{display:inline-block;font-size:12px;padding:3px 9px;border-radius:99px;background:var(--panel2);color:var(--mute);white-space:nowrap}
 .pill.ok{background:#7cf2c41f;color:var(--acc2)}.pill.warn{background:#ffb5471f;color:var(--acc)}.pill.pink{background:#ff6fa81f;color:var(--pink)}
 button.pill{cursor:pointer}
+.pill.star{background:var(--acc);color:#1b1300;font-weight:600}.starred{color:var(--acc)}
+.partner{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:12px;font-size:13px}
 .bar{height:8px;border-radius:5px;background:var(--line);overflow:hidden;position:relative}
 .bar b{position:absolute;inset:0 auto 0 0;background:linear-gradient(90deg,var(--acc),var(--pink));border-radius:5px}
 .bar u{position:absolute;inset:0 auto 0 0;background:var(--acc2);border-radius:5px}

@@ -207,17 +207,20 @@ const versionWords = p => `${REGION[p.region] || p.region || 'Any'} version${p.r
 const newlyTicked = () => [...(W.selected || [])].filter(id => { const p = S.projects.find(x => x.id === id); return !(W.forceWizard && p && p.selected && p.gameOk); }).length;
 const isAvailable = p => p.available ?? !!(p.supported && !p.finished && num(p.progressPct) < 99.995);
 const teamOf = p => String(p.repo || '').split('/')[0];
+// Teams that said yes to DecompQuest work come first everywhere, with a star that leads to where they said it.
+const partnerFirst = (a, b) => !!b.partner - !!a.partner;
+const star = p => p.partner ? '<span class="pill star">★ The team wants your help</span>' : '';
 // Several teams may rebuild the same game version. Best first: one the player already helps, then
-// teams that openly welcome AI, then the most recently active, then the furthest along.
+// teams that said yes to DecompQuest, then teams that openly welcome AI, then the most recently active, then the furthest along.
 function gameGroups(ps) {
   const groups = new Map();
   for (const p of ps) { const k = p.sha1 || p.id; groups.set(k, [...(groups.get(k) || []), p]); }
   const rank = p => (p.selected ? 2 : 0) + (p.gameOk ? 1 : 0);
-  for (const g of groups.values()) g.sort((a, b) => rank(b) - rank(a) || (b.aiPolicy === 'welcomes') - (a.aiPolicy === 'welcomes') || activityTime(b) - activityTime(a) || num(b.progressPct) - num(a.progressPct) || a.id.localeCompare(b.id));
+  for (const g of groups.values()) g.sort((a, b) => rank(b) - rank(a) || partnerFirst(a, b) || (b.aiPolicy === 'welcomes') - (a.aiPolicy === 'welcomes') || activityTime(b) - activityTime(a) || num(b.progressPct) - num(a.progressPct) || a.id.localeCompare(b.id));
   return [...groups].map(([key, teams]) => ({ key, teams, best: teams.find(p => W.team[key] === p.id) || teams[0] }));
 }
 const matchFor = id => ((W.library || {}).matches || []).find(m => m.id === id);
-const foundGroups = () => gameGroups(S.projects.filter(p => isAvailable(p) && matchFor(p.id)));
+const foundGroups = () => gameGroups(S.projects.filter(p => isAvailable(p) && matchFor(p.id))).sort((a, b) => partnerFirst(a.best, b.best));
 
 function projRow(p, group) {
   const on = W.selected.has(p.id);
@@ -227,7 +230,7 @@ function projRow(p, group) {
   const m = matchFor(p.id), done = num(p.nowPct ?? p.progressPct);
   const others = group ? group.teams.filter(t => t.id !== p.id) : [];
   const open = group && W.open === group.key;
-  const pills = (added ? '<span class="pill ok">✓ Already added</span>' : '') + (unsure ? '<span class="pill">AI permission unconfirmed</span>' : '') + (experimental ? '<span class="pill warn">Still being tested</span>' : '');
+  const pills = star(p) + (added ? '<span class="pill ok">✓ Already added</span>' : '') + (unsure ? '<span class="pill">AI permission unconfirmed</span>' : '') + (experimental ? '<span class="pill warn">Still being tested</span>' : '');
   return `<div class="card proj ${on ? 'sel' : ''}"><button class="proj-main" ${added ? 'disabled' : `data-act="toggleproj" data-id="${esc(p.id)}"`} role="checkbox" aria-checked="${on}">
       ${added ? '' : `<span class="chk ${on ? 'on' : ''}">${on ? '✓' : ''}</span>`}<span class="cover" style="background:${col(p.color)}">${esc(p.emoji || '🎮')}</span>
       <span class="proj-t"><b>${esc(p.game.replace(/ \(AI-assisted fork\)$/, ''))}</b><small>${esc(consoleOf(p))} · ${esc(versionWords(p))}</small></span>
@@ -265,8 +268,8 @@ const leftOut = ps => `<div class="card leftout">${ps.map(p => `<p><b class="mon
 /* ---------- none: nothing matched ---------- */
 const DISC_GUIDE = 'https://dolphin-emu.org/docs/guides/ripping-games/';
 function worksTable() {
-  const gs = gameGroups(S.projects.filter(isAvailable)).map(g => g.best).sort((a, b) => a.game.localeCompare(b.game));
-  return `<ul class="works">${gs.map(p => `<li><b>${esc(p.game.replace(/ \(AI-assisted fork\)$/, ''))}</b><small>${esc(consoleOf(p))} · ${esc(versionWords(p))}</small></li>`).join('')}</ul>`;
+  const gs = gameGroups(S.projects.filter(isAvailable)).map(g => g.best).sort((a, b) => partnerFirst(a, b) || a.game.localeCompare(b.game));
+  return `<ul class="works">${gs.map(p => `<li><b>${p.partner ? '<span class="starred" title="The team wants your help">★</span> ' : ''}${esc(p.game.replace(/ \(AI-assisted fork\)$/, ''))}</b><small>${esc(consoleOf(p))} · ${esc(versionWords(p))}</small></li>`).join('')}</ul>`;
 }
 function wNone() {
   const L = W.library || {}, close = (L.problems || []).filter(p => p.game);
@@ -285,7 +288,7 @@ function wList() {
   const all = gameGroups(sortedProjects(S.projects.filter(isAvailable))), later = laterProjects().filter(p => p.later !== FINISHED).length;
   const consoles = ['All', ...new Set(all.map(g => consoleOf(g.best)))];
   const q = W.search.toLowerCase(), here = g => g.teams.some(p => matchFor(p.id) || p.gameOk);
-  const shown = all.filter(g => (W.filter === 'All' || consoleOf(g.best) === W.filter) && (!q || g.best.game.toLowerCase().includes(q))).sort((a, b) => here(b) - here(a));
+  const shown = all.filter(g => (W.filter === 'All' || consoleOf(g.best) === W.filter) && (!q || g.best.game.toLowerCase().includes(q))).sort((a, b) => here(b) - here(a) || partnerFirst(a.best, b.best));
   const n = newlyTicked();
   return `${stepsBar()}
   ${askRow('Games that work today', 'Tick the ones you own. You add your copy next.')}
@@ -727,13 +730,13 @@ function gameCard(p) {
     <div style="flex:1"><h2 style="font-size:17px">${esc(p.game)} <span class="pill">${esc(p.console)}</span></h2><small>Whole game rebuilt: <b class="mono" style="color:var(--ink)">${now.toFixed(1)}%</b></small></div>${status}</div>
     <div class="bar" style="margin-top:14px;height:10px"><u style="width:${now}%"></u><b style="left:${Math.max(0, now - Math.max(my, .4))}%;width:${Math.max(my, .4)}%;background:var(--acc)"></b></div>
     <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--mute);margin-top:6px"><span>rebuilt by everyone</span><span style="color:var(--acc)">▮ by you ${pct(my)}</span></div>
-    ${doing}<div class="row" style="margin-top:14px">${p.enabled && !S.shift.active && S.projects.filter(x => x.selected && x.enabled).length < 2 ? '' : p.enabled ? `<button class="btn ghost sm" data-act="gametoggle" data-id="${esc(p.id)}" data-on="0">${S.shift.active ? ICON.pause + 'Pause this game' : 'Skip this game'}</button>` : `<button class="btn sm" data-act="gametoggle" data-id="${esc(p.id)}" data-on="1">${ICON.play}Start this game</button>`}
+    ${p.partner ? `<p class="partner">${star(p)}${safeUrl(p.partnerUrl) ? `<a href="${esc(safeUrl(p.partnerUrl))}" target="_blank" rel="noopener">They said yes here ↗</a>` : ''}</p>` : ''}${doing}<div class="row" style="margin-top:14px">${p.enabled && !S.shift.active && S.projects.filter(x => x.selected && x.enabled).length < 2 ? '' : p.enabled ? `<button class="btn ghost sm" data-act="gametoggle" data-id="${esc(p.id)}" data-on="0">${S.shift.active ? ICON.pause + 'Pause this game' : 'Skip this game'}</button>` : `<button class="btn sm" data-act="gametoggle" data-id="${esc(p.id)}" data-on="1">${ICON.play}Start this game</button>`}
     <a class="btn ghost sm" href="https://github.com/${esc(p.repo)}" target="_blank" rel="noopener">Team page ↗</a></div>${DQ.slot('gameCard', p)}</div>`;
 }
 
 function dashboard() {
   const c = S.config, I = liveInfo(), st = S.stats;
-  const mine = S.projects.filter(p => p.selected).sort((a, b) => b.enabled - a.enabled); // the game being worked on first
+  const mine = S.projects.filter(p => p.selected).sort((a, b) => partnerFirst(a, b) || b.enabled - a.enabled); // starred teams, then the game being worked on
   const top = mine.slice().sort((a, b) => (st.myPct[b.id] || 0) - (st.myPct[a.id] || 0))[0];
   const myTop = top ? st.myPct[top.id] || 0 : 0;
   const pieces = workFirst().slice(0, 12);

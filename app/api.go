@@ -533,6 +533,9 @@ type ProjectView struct {
 	// Available projects run on this computer; the others say why not in plain words.
 	Available bool   `json:"available"`
 	Later     string `json:"later,omitempty"`
+	// Partner: the team said yes to DecompQuest work, in public, and has not paused it. Shown first, with a star.
+	Partner    bool   `json:"partner,omitempty"`
+	PartnerURL string `json:"partnerUrl,omitempty"`
 }
 
 func buildState(r *http.Request) map[string]any {
@@ -588,6 +591,9 @@ func buildState(r *http.Request) map[string]any {
 		available := projectAvailable(p)
 		v := ProjectView{Project: p, Selected: ok && available, Enabled: ch.Enabled && available, GameOK: ch.GameOK, GameFile: ch.GameFile, NowPct: p.ProgressPct, MyPct: my[p.ID],
 			Available: available, Later: laterReason(p)}
+		if rules := policyFor(p); rules.agreed() && !rules.Paused {
+			v.Partner, v.PartnerURL = true, rules.ConsentURL
+		}
 		if x, ok := pp[p.ID]; ok && x > 0 {
 			v.NowPct = x
 		}

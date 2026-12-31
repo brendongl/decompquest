@@ -114,6 +114,51 @@ def faq(markdown: str, name: str = "Questions and answers", contents: str = "Que
             f'<div class="answers">{"".join(answers)}</div></div>')
 
 
+# ---------- teams that said yes ----------
+
+def partners(root: Path = ROOT) -> list[dict[str, str]]:
+    """Teams whose public yes is on record and not paused: the same rule the app uses for its star."""
+    games = {(item["id"], item["repo"].lower()): item for item in json.loads((root / "registry/projects.json").read_text(encoding="utf-8"))}
+    found = []
+    for rule in json.loads((root / "registry/launch.json").read_text(encoding="utf-8"))["projects"]:
+        game = games.get((rule["id"], rule["repo"].lower()))
+        url = rule.get("consentUrl", "")
+        if rule["consent"] == "agreed" and not rule.get("paused") and game and url.lower().startswith(f"https://github.com/{rule['repo'].lower()}/"):
+            found.append({"game": game["game"], "console": game["console"], "repo": rule["repo"], "url": url})
+    return sorted(found, key=lambda item: item["game"].lower())
+
+
+def teams_page(teams: list[dict[str, str]]) -> str:
+    if teams:
+        rows = "".join(f'<li><h2>★ {esc(team["game"])}</h2><p>{esc(team["console"])}, rebuilt by '
+                       f'{link("https://github.com/" + team["repo"], team["repo"])}. {link(team["url"], "They said yes here")}.</p></li>'
+                       for team in teams)
+        body = f'<ul class="teams-list">{rows}</ul>'
+    else:
+        body = "<p>No team has said yes yet. The first one goes at the top of this page.</p>"
+    return ('<div class="page"><header class="page-head"><h1>Teams that want your help</h1><p>These teams rebuild a game and '
+            "said yes, in public, to checked work from DecompQuest users. The app lists them first, with a star.</p></header>"
+            f'<div class="answers">{body}<section><h2>Is this your project?</h2><p>Add one small file to your repository and you are on this '
+            'page. You set the limits, and deleting the file stops everything. <a href="add.html">Add your project</a></p></section></div></div>')
+
+
+def readme_teams(teams: list[dict[str, str]]) -> str:
+    if not teams:
+        return "No team has said yes yet. [Be the first](https://decompquest.com/add.html)."
+    return "\n".join(f"- ★ **{team['game']}** ({team['console']}): [{team['repo']}](https://github.com/{team['repo']}) "
+                     f"([they said yes here]({team['url']}))" for team in teams)
+
+
+def update_readmes() -> None:
+    for path in (ROOT / "README.md", LAUNCH_README):
+        text = path.read_text(encoding="utf-8")
+        new, changed = re.subn(r"(<!-- teams:start -->\n).*?(\n<!-- teams:end -->)",
+                               lambda found: found[1] + readme_teams(partners()) + found[2], text, flags=re.S)
+        if changed != 1:
+            raise SiteError(f"{path} needs exactly one teams block")
+        path.write_text(new, encoding="utf-8")
+
+
 # ---------- how it is built ----------
 
 def pull_url(repo: str, number: int, tail: str = "") -> str:
@@ -306,6 +351,8 @@ def build(record: dict[str, Any], out: Path, mode: str, *, draft: bool = False) 
     page("terms.html", "DecompQuest terms",
          "What you agree to when you use DecompQuest: your AI account, your games and the work you send.",
          faq((ROOT / "docs/TERMS.md").read_text(encoding="utf-8"), "Terms", "Sections"))
+    page("teams.html", "Game teams that want DecompQuest's help",
+         "The teams that said yes, in public, to checked work from DecompQuest users.", teams_page(partners()))
     page("add.html", "Add your decomp project to DecompQuest",
          "For teams that rebuild a game's code: say yes to checked, AI-assisted pull requests, on your own terms, with one file in your repository.",
          (SITE / "add.html").read_text(encoding="utf-8"))
@@ -342,7 +389,11 @@ def main() -> int:
     parser.add_argument("--mode", choices=MODES, default=json.loads(CONFIG.read_text(encoding="utf-8"))["mode"])
     parser.add_argument("--draft", action="store_true", help="build the launch page with its gaps showing; never deploy this")
     parser.add_argument("--set-mode", choices=MODES)
+    parser.add_argument("--readme", action="store_true", help="write the teams that said yes into both READMEs")
     args = parser.parse_args()
+    if args.readme:
+        update_readmes()
+        return 0
     try:
         if args.set_mode:
             set_mode(args.set_mode)

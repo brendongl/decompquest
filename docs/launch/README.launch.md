@@ -43,6 +43,17 @@ Then:
 3. **Pick a game** and add your copy of it.
 4. **Press Start.** Watch the pieces turn green, and press Pause whenever you like.
 
+## Teams that want your help
+
+These teams said yes, in public, to checked work from DecompQuest users. The app lists them first, with a star.
+The [website](https://decompquest.com/teams.html) always has the latest list.
+
+<!-- teams:start -->
+No team has said yes yet. [Be the first](https://decompquest.com/add.html).
+<!-- teams:end -->
+
+Your project belongs here? [Add one small file](https://decompquest.com/add.html). You set the limits and can stop any time.
+
 ## What "rebuilding" means
 
 People write new source code that builds into exactly the same program as the original game. This is called matching

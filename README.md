@@ -32,6 +32,17 @@ that are rebuilding classic games, so they can be preserved and run anywhere, fo
 6. **Watch it move.** A dashboard on your PC and phone shows what your AI is doing, in plain words, and how
    many % of each game you've helped rebuild. In this preview, verified work stays on your computer.
 
+## Teams that want your help
+
+These teams said yes, in public, to checked work from DecompQuest users. The app lists them first, with a star.
+The [website](https://decompquest.com/teams.html) always has the latest list.
+
+<!-- teams:start -->
+No team has said yes yet. [Be the first](https://decompquest.com/add.html).
+<!-- teams:end -->
+
+Your project belongs here? [Add one small file](https://decompquest.com/add.html). You set the limits and can stop any time.
+
 ## Watch the fight
 
 The dashboard shows the work as a fight. Each creature is one function, and bigger functions are bigger creatures. A

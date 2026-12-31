@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -125,5 +126,34 @@ func TestSubmittedProjectBeingCheckedIsNotAvailable(t *testing.T) {
 	p := Project{ID: "x", Repo: "a/b", Console: "GameCube", Template: "dtk", AIPolicy: "welcomes", Review: "Being checked. This project has build scripts of its own."}
 	if projectAvailable(p) || laterReason(p) != "Being checked before anybody's computer runs them" {
 		t.Fatal(laterReason(p))
+	}
+}
+
+func TestOnlyATeamThatSaidYesIsStarred(t *testing.T) {
+	f := setupHandIn(t)
+	star := func() (bool, string) {
+		for _, v := range buildState(httptest.NewRequest(http.MethodGet, "http://127.0.0.1/api/state", nil))["projects"].([]ProjectView) {
+			if v.ID == f.p.ID {
+				return v.Partner, v.PartnerURL
+			}
+		}
+		t.Fatal("project missing")
+		return false, ""
+	}
+	if on, link := star(); !on || link != "https://github.com/them/game/issues/1" {
+		t.Fatalf("agreed team: %v %q", on, link)
+	}
+	f.setRules(3, 3, `,"paused":true`)
+	if on, link := star(); on || link != "" {
+		t.Fatal("a paused team must not be promoted")
+	}
+	f.rules = `{"schema":1,"projects":[{"id":"game","repo":"them/game","consent":"none","maxOpen":3,"batch":3}]}`
+	polMu.Lock()
+	pol, polSeen, polTried = nil, time.Time{}, time.Time{}
+	polMu.Unlock()
+	_ = os.Remove(launchPolicyPath())
+	_ = refreshPolicy()
+	if on, _ := star(); on {
+		t.Fatal("a team that never said yes is starred")
 	}
 }
