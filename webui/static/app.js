@@ -12,6 +12,7 @@ const LOGO = (s = 22) => `<img src="${s <= 32 ? 'icon.svg' : 'logo.svg'}" width=
 const HERE = ['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname);
 const REOPEN = !HERE ? 'Make sure the computer is on and DecompQuest is open there.' : /Win/.test(navigator.platform) ? 'Open DecompQuest from the Start menu to carry on.' : 'Open DecompQuest again to carry on.';
 const LOST = `${HERE ? 'DecompQuest is not running.' : 'This device cannot reach DecompQuest.'} ${REOPEN}`;
+const keepLogo = new Image(); keepLogo.src = 'logo.svg'; // loaded now, because a closed app cannot send it any more
 const closedPage = () => `<div class="wiz closed" role="status"><div style="margin-bottom:6px">${LOGO(56)}</div><h1>${HERE ? 'DecompQuest is closed' : 'DecompQuest is offline'}</h1><p class="sub">${REOPEN} Your finished work is safe. This page comes back by itself.</p></div>`;
 async function api(path, body) {
   const opt = body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-SC': '1' }, body: JSON.stringify(body) };
