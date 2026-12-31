@@ -54,7 +54,7 @@
     {
       "repo": "doldecomp/sms",
       "repoId": 367915061,
-      "commit": "15ffa7ee5fa9a29f19189bc630e52a0c7d056ae4",
+      "commit": "7dc7899cdd77c3f31176f086cdb9ca52f01ff7f6",
       "scripts": "04dd2dcd911f0b2e4589407129ae59f93aa79a5c8ef33b486983a117b68a6999",
       "how": "starting point, not read by a person"
     },
@@ -86,7 +86,7 @@
       "scripts": "849db4c7a9695598eeae6dbe6b710e9a30f965a794533ae7d3faedf7bab84186",
       "how": "starting point, not read by a person",
       "held": "The build scripts changed.",
-      "waiting": "5052b244cb706aafeadf7fa1efa08b9ab47338c52ab760a0a954beadfb1c901d",
+      "waiting": "ed50214d6a6d464102d58d5dfd88f6fa02b6a71b3d55d98dfd07ddad61736cb8",
       "look": [
         "tools/ninja_syntax.py differs from the public template.",
         "tools/project.py differs from the public template.",
@@ -253,7 +253,7 @@
       "scripts": "58dca54bcabee312265c769472def67d9da2f0e70bd26871265718a75aa5a8fd",
       "how": "starting point, not read by a person",
       "held": "The build scripts changed.",
-      "waiting": "b8f38e06f9113c99e6f6cecd4e7e5ba430e51fe37cae6b6aeb8e6976f7d088ae",
+      "waiting": "8ab575edcaadccdc6b15520e0fced8a5ca070688563c8bd9194fcc4357a9d9ed",
       "look": [
         "tools/download_tool.py differs from the public template.",
         "tools/project.py differs from the public template.",
