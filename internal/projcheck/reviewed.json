@@ -1,4 +1,13 @@
 {
   "schema": 1,
-  "projects": []
+  "projects": [
+    {
+      "repo": "mitsevox/mvp2005",
+      "commit": "067991ff6a909e685942d00b557a0ad59b245f16",
+      "scripts": "f823d87d2bc1b33cd3fab71d2c83e0ac956df86795b3d3986bafc1911eb3e65d",
+      "by": "brendongl",
+      "at": "2026-12-31",
+      "note": "Approved by merging the review request."
+    }
+  ]
 }
