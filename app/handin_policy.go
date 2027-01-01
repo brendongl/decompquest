@@ -180,8 +180,8 @@ var (
 
 func launchPolicyPath() string { return filepath.Join(dataDir, "launch.json") }
 
-// currentPolicy returns the newest valid rules this computer has: read, saved or built in.
-func currentPolicy() launchPolicy {
+// Return the registry entry and its observation time from the same snapshot.
+func registryPolicyFor(p Project) (launchEntry, time.Time) {
 	polMu.Lock()
 	defer polMu.Unlock()
 	if pol == nil {
@@ -195,17 +195,28 @@ func currentPolicy() launchPolicy {
 			pol = launchPolicy{}
 		}
 	}
-	return pol
+	e, ok := pol[p.ID]
+	if !ok || !strings.EqualFold(e.Repo, p.Repo) {
+		e = launchEntry{ID: p.ID, Repo: p.Repo, Consent: "none", MaxOpen: defaultOpen, Batch: defaultBatch}
+	}
+	return e, polSeen
 }
 
 // policyFor gives the rules for p. A project without rules, or rules written for another repository,
 // has not agreed to anything.
 func policyFor(p Project) launchEntry {
-	e, ok := currentPolicy()[p.ID]
-	if !ok || !strings.EqualFold(e.Repo, p.Repo) {
-		return launchEntry{ID: p.ID, Repo: p.Repo, Consent: "none", MaxOpen: defaultOpen, Batch: defaultBatch}
+	e, seen := registryPolicyFor(p)
+	return withTeamFile(e, seen, false)
+}
+
+// Promotion follows the latest observation. Hand-in still applies the team's
+// own restrictions and checks the original file before sending.
+func partnerURL(p Project) string {
+	e, seen := registryPolicyFor(p)
+	if rules := withTeamFile(e, seen, true); rules.agreed() && !rules.Paused {
+		return rules.ConsentURL
 	}
-	return withTeamFile(e)
+	return ""
 }
 
 // refreshPolicy makes sure the rules were read within the last hour. Sending waits when it fails:

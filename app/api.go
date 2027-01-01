@@ -590,9 +590,8 @@ func buildState(r *http.Request) map[string]any {
 		available := projectAvailable(p)
 		v := ProjectView{Project: p, Selected: ok && available, Enabled: ch.Enabled && available, GameOK: ch.GameOK, GameFile: ch.GameFile, NowPct: p.ProgressPct, MyPct: my[p.ID],
 			Available: available, Later: laterReason(p)}
-		if rules := policyFor(p); rules.agreed() && !rules.Paused {
-			v.Partner, v.PartnerURL = true, rules.ConsentURL
-		}
+		v.PartnerURL = partnerURL(p)
+		v.Partner = v.PartnerURL != ""
 		if x, ok := pp[p.ID]; ok && x > 0 {
 			v.NowPct = x
 		}

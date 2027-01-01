@@ -41,15 +41,17 @@ func teamFileBranch(e launchEntry) string {
 	return branch
 }
 
-// withTeamFile lets the team's own file, as last read, replace the copy.
-func withTeamFile(e launchEntry) launchEntry {
+// A newer registry decision supersedes the file for promotion. For work and
+// hand-in, keep the file's restrictions but never undo a newer registry pause.
+func withTeamFile(e launchEntry, registryAt time.Time, promotion bool) launchEntry {
 	if !e.agreed() || teamFileBranch(e) == "" {
 		return e
 	}
 	teamMu.Lock()
 	seen, ok := teamSeen[e.ConsentURL]
 	teamMu.Unlock()
-	if !ok {
+	older := seen.at.Before(registryAt)
+	if !ok || promotion && older {
 		return e
 	}
 	f := seen.file
@@ -57,7 +59,10 @@ func withTeamFile(e launchEntry) launchEntry {
 		return launchEntry{ID: e.ID, Repo: e.Repo, Consent: "none", MaxOpen: 0, Batch: 1}
 	}
 	target := e.TargetBranch
-	e.MaxOpen, e.Batch, e.Paused, e.PauseReason, e.Rules = *f.MaxOpen, *f.Batch, f.Paused, f.PauseReason, f.Rules
+	e.MaxOpen, e.Batch, e.Rules = *f.MaxOpen, *f.Batch, f.Rules
+	if !older || !e.Paused {
+		e.Paused, e.PauseReason = f.Paused, f.PauseReason
+	}
 	e.ClaimIssue, e.ClaimTitle, e.PullTitle, e.BranchPrefix = f.Claim == "issue", f.ClaimTitle, f.PullTitle, f.BranchPrefix
 	e.DoNotTouch, e.ExtraCheck, e.AIConditions, e.Contact, e.TargetBranch = f.DoNotTouch, f.ExtraCheck, f.AIConditions, f.Contact, f.TargetBranch
 	if e.TargetBranch != target && !e.Paused { // the code here is still from the other branch
@@ -68,9 +73,9 @@ func withTeamFile(e launchEntry) launchEntry {
 
 // refreshTeamFile makes sure the team's own file was read within the last hour. Sending waits when it fails.
 func refreshTeamFile(p Project) error {
-	e, ok := currentPolicy()[p.ID]
+	e, _ := registryPolicyFor(p)
 	branch := teamFileBranch(e)
-	if !ok || !strings.EqualFold(e.Repo, p.Repo) || !e.agreed() || branch == "" {
+	if !e.agreed() || branch == "" {
 		return nil // agreed in another way: the copy is all there is
 	}
 	teamMu.Lock()

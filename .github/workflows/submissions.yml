@@ -134,6 +134,7 @@ jobs:
       statuses: write # reports the passed check to the merge rule, as above
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        id: trusted-main
         with:
           ref: main
           fetch-depth: 0 # how long something has been waiting is read from the history
@@ -166,3 +167,10 @@ jobs:
           add-paths: |
             README.md
             docs/launch/README.launch.md
+      - name: Run required checks for the README pull request and leave merging to a person
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          MAIN_SHA: ${{ steps.trusted-main.outputs.commit }}
+        run: |
+          git checkout --quiet --force "$MAIN_SHA"
+          python3 tools/ci/review_requests.py readme-checks --repo "$GITHUB_REPOSITORY"

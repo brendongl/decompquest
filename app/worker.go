@@ -241,8 +241,8 @@ func canWork() string {
 	if why := paceReason(c.PaceWeek && c.Provider != "api", wk, float64(100-c.ReservePct), reset, time.Now()); why != "" {
 		return why
 	}
-	if c.Provider != "api" && wk >= 0 && wk >= float64(100-c.ReservePct) && (reset.IsZero() || time.Now().Before(reset)) {
-		return fmt.Sprintf("Keeping your last %d%% for you until the weekly reset", c.ReservePct)
+	if why := reserveReason(c, wk, reset); why != "" {
+		return why
 	}
 	if c.Provider == "api" && c.MoneyCap > 0 && spend >= c.MoneyCap {
 		return fmt.Sprintf("Spent this week's $%.2f cap", c.MoneyCap)
@@ -252,6 +252,13 @@ func canWork() string {
 	}
 	if used := workDirSize() >> 30; c.DiskGB > 0 && int(used) >= c.DiskGB {
 		return fmt.Sprintf("Reached your %d GB disk limit", c.DiskGB)
+	}
+	return ""
+}
+
+func reserveReason(c Config, wk float64, reset time.Time) string {
+	if c.Provider != "api" && wk >= 0 && wk >= float64(100-c.ReservePct) && (reset.IsZero() || time.Now().Before(reset)) {
+		return fmt.Sprintf("Keeping your last %d%% for you until the weekly reset", c.ReservePct)
 	}
 	return ""
 }
@@ -268,10 +275,16 @@ func stopReason() string {
 	}
 	stMu.Lock()
 	end, spend := st.ShiftEnd, st.SpendWeek
+	wk, reset, provider := st.WeeklyPct, st.ResetAt, st.UsageProvider
 	stMu.Unlock()
 	if !end.IsZero() && time.Now().After(end) {
 		go stopShift("Shift timer finished")
 		return "Shift timer finished"
+	}
+	if provider == "" || provider == c.Provider {
+		if why := reserveReason(c, wk, reset); why != "" {
+			return why
+		}
 	}
 	if c.Provider == "api" && c.MoneyCap > 0 && spend >= c.MoneyCap {
 		return "Money cap reached"

@@ -230,11 +230,14 @@ def check_partners(browser, base, width, height):
     errors = []
     page.on("pageerror", lambda err: errors.append(str(err)))
     agreement = "https://github.com/yes/game/issues/1"
+    checking = "https://github.com/check/game/blob/main/decompquest.json"
+    picking = paused = False
     page.context.route("https://github.com/**", lambda route: route.fulfill(content_type="text/html", body="Agreement"))
 
     def state(route):
         data = route.fetch().json()
         common = {"available": True, "supported": True, "console": "Wii", "aiPolicy": "welcomes", "enabled": True}
+        later = {**common, "available": False, "later": "Being checked before anybody's computer runs them"}
         data["projects"] = [
             {**common, "id": "local", "game": "Alpha", "repo": "local/game", "selected": True},
             {**common, "id": "fork", "game": "Zoom", "repo": "fork/game", "sha1": "shared"},
@@ -244,19 +247,26 @@ def check_partners(browser, base, width, height):
              "partnerUrl": "https://github.com/away/game/blob/main/decompquest.json"},
             {**common, "id": "bad", "game": "Abacus", "repo": "bad/game", "partner": True,
              "partnerUrl": "https://github.com/bad/game/%2e%2e/other/issues/1"},
+            {**later, "id": "early", "game": "Aardvark", "repo": "early/game", "aiPolicy": "unconfirmed"},
+            {**later, "id": "check", "game": "Zebra", "repo": "check/game", "partner": True, "partnerUrl": checking},
         ]
+        if picking:
+            for project in data["projects"]:
+                project["selected"] = False
+                if paused and project["id"] == "yes":
+                    project.update(partner=False, partnerUrl="")
         route.fulfill(json=data)
 
-    def follow(selector):
+    def follow(selector, url=agreement):
         link = page.locator(selector)
-        assert link.get_attribute("href") == agreement and link.get_attribute("target") == "_blank"
+        assert link.get_attribute("href") == url and link.get_attribute("target") == "_blank"
         assert "noopener" in link.get_attribute("rel") and not link.evaluate("a => !!a.closest('button')")
         before = page.evaluate("JSON.stringify([[...(W.selected || [])], W.team])")
         with page.context.expect_page() as opened:
             link.click()
         popup = opened.value
         popup.wait_for_load_state()
-        assert popup.url == agreement and popup.evaluate("window.opener === null")
+        assert popup.url == url and popup.evaluate("window.opener === null")
         popup.close()
         assert page.evaluate("JSON.stringify([[...(W.selected || [])], W.team])") == before
 
@@ -291,6 +301,30 @@ def check_partners(browser, base, width, height):
     page.evaluate("W.team = {}; W.library = {}; step = 'none'; render()")
     assert page.locator(".works li b").all_inner_texts() == ["★ Beta", "★ Zoom", "Abacus", "Alpha"]
     follow(".works li:nth-child(2) a.starred")
+    page.evaluate("go('later')")
+    page.locator(".latergroup summary").click()
+    assert "Being checked" in page.locator(".latergroup summary").inner_text()
+    assert page.locator(".latergroup li b").all_inner_texts() == ["★ Zebra", "Aardvark"]
+    assert "AI permission unconfirmed" in page.locator(".latergroup li").last.inner_text()
+    follow(".latergroup a.starred", checking)
+
+    picking = True
+    page.evaluate("""() => {
+        step = 'find'; W.team = {};
+        W.library = {done:true, matches:['fork','yes'].map(id => ({id, exact:true}))};
+        return watchScan();
+    }""")
+    assert ids() == ["yes"]
+    paused = True
+    page.evaluate("refresh()")
+    assert page.evaluate("foundGroups()[0].best.id") == "fork"
+    assert ids() == ["yes"] and page.locator(".proj-main").get_attribute("aria-checked") == "true"
+    assert page.locator(".proj-more a.star").count() == 0
+    page.route("**/api/projects/select", lambda route: route.fulfill(json={}))
+    page.route("**/api/library/import", lambda route: route.fulfill(json={}))
+    with page.expect_request("**/api/projects/select") as selected, page.expect_request("**/api/library/import") as imported:
+        page.locator('[data-act="usematches"]').click()
+    assert selected.value.post_data_json["ids"] == imported.value.post_data_json["ids"] == ["yes"]
     assert not errors, errors
     page.close()
 

@@ -217,20 +217,23 @@ def install_like_a_user(exe, env, shots):
     if have_window:
         titles = powershell("$n=0; Add-Type 'using System;using System.Text;using System.Runtime.InteropServices;public class W{public delegate bool P(IntPtr h,IntPtr l);[DllImport(\"user32.dll\")]public static extern bool EnumWindows(P p,IntPtr l);[DllImport(\"user32.dll\",CharSet=CharSet.Unicode)]public static extern int GetWindowText(IntPtr h,StringBuilder s,int n);[DllImport(\"user32.dll\")]public static extern bool IsWindowVisible(IntPtr h);public static int C(){int c=0;EnumWindows((h,l)=>{var s=new StringBuilder(256);GetWindowText(h,s,256);if(IsWindowVisible(h)&&s.ToString()==\"DecompQuest\")c++;return true;},IntPtr.Zero);return c;}}'; [W]::C()")
         need(titles == "1", "opening it again brings back the same window instead of a second one", titles)
-        check_window_ownership(installed, env)
+        check_window_ownership(installed, link, env)
     return app, roaming / "SpareCycles", installed
 
 
-def check_window_ownership(installed, env):
+def check_window_ownership(installed, link, env):
     original = set(windows_named())
     need(len(original) == 1, "one original dashboard before the second instance")
-    for port, flags in ((16478, ["--no-window"]), (16479, [])):
+    for port, flags in ((16478, ["--no-window"]), (16479, []), (16480, ["--background"])):
         other = App(port)
         with tempfile.TemporaryDirectory() as data:
             proc = subprocess.Popen([str(installed), "--data", data, "--port", str(port), *flags], env=env)
             try:
                 wait("second dashboard", lambda: other.get("api/ping"), 30)
-                if not flags:
+                if "--background" in flags:
+                    need(set(windows_named()) == original, "background startup leaves the dashboard closed")
+                    os.startfile(str(link), arguments=f"--port {port}")
+                if "--no-window" not in flags:
                     wait("a separate second window", lambda: set(windows_named()) > original, 60)
                 other.post("api/quit", {})
                 need(proc.wait(30) == 0, "the second instance quits")

@@ -30,23 +30,50 @@ func checkCodexUsage(ctx context.Context) (accountQuota, int, error) {
 	if err != nil {
 		return q, 400, err
 	}
-	if getConfig().Provider != "codex" {
+	c := getConfig()
+	if c.Provider != "codex" {
 		return q, 409, errors.New("Your selected provider changed during the check. The old account reading was not applied.")
 	}
-	if q.WeeklyPercent >= 0 {
+	var reset, exhaustedUntil time.Time
+	shortKnown := false
+	for _, window := range q.Windows {
+		if window.Bucket != "codex" {
+			continue
+		}
+		if window.WindowDurationMins == 300 {
+			shortKnown = true
+		}
+		if window.WindowDurationMins == 10080 && window.UsedPercent == q.WeeklyPercent && window.ResetsAt > 0 {
+			reset = time.Unix(window.ResetsAt, 0)
+		}
+		if window.UsedPercent >= 100 {
+			until := time.Unix(window.ResetsAt, 0)
+			if !until.After(q.ObservedAt) {
+				until = q.ObservedAt.Add(time.Hour)
+			}
+			if until.After(exhaustedUntil) {
+				exhaustedUntil = until
+			}
+		}
+	}
+	if q.WeeklyPercent >= 0 || !exhaustedUntil.IsZero() {
 		withState(func() {
-			st.WeeklyPct, st.UsageProvider, st.UsageAt = q.WeeklyPercent, "codex", q.ObservedAt
-			st.ResetAt = time.Time{}
-			// Usage can come back early (a redeemed reset), so a fresh reading ends the wait.
-			if st.LimitProvider == "codex" && q.WeeklyPercent < 100 {
+			if q.WeeklyPercent >= 0 {
+				st.WeeklyPct, st.UsageProvider, st.UsageAt = q.WeeklyPercent, "codex", q.ObservedAt
+				st.ResetAt = reset
+			}
+			if !exhaustedUntil.IsZero() {
+				if st.LimitProvider != "codex" || exhaustedUntil.After(st.LimitUntil) {
+					st.LimitProvider, st.LimitUntil = "codex", exhaustedUntil
+				}
+			} else if st.LimitProvider == "codex" && shortKnown && q.WeeklyPercent >= 0 && q.WeeklyPercent < 100 {
+				// A redeemed reset can end a wait early only when both windows have room.
 				st.LimitUntil = time.Time{}
 			}
-			for _, window := range q.Windows {
-				if window.Bucket == "codex" && window.WindowDurationMins == 10080 && window.UsedPercent == q.WeeklyPercent && window.ResetsAt > 0 {
-					st.ResetAt = time.Unix(window.ResetsAt, 0)
-				}
-			}
 		})
+		if reserveReason(c, q.WeeklyPercent, reset) != "" || !exhaustedUntil.IsZero() {
+			stopRunner("")
+		}
 	}
 	return q, 200, nil
 }

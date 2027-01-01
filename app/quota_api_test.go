@@ -96,6 +96,67 @@ func staleCodex(t *testing.T, reader func(context.Context) (accountQuota, error)
 	t.Cleanup(func() { readCodexUsage, quotaLastAuto, quotaLastAttempt = old, auto, manual })
 }
 
+func TestRefreshStopsActiveWorkAtReserve(t *testing.T) {
+	staleCodex(t, func(context.Context) (accountQuota, error) {
+		return accountQuota{ObservedAt: time.Now(), WeeklyPercent: 75}, nil
+	})
+	startShift(1)
+	st.UsageAt = time.Now()
+	if why := canWork(); why != "" {
+		t.Fatal(why)
+	}
+	started := make(chan context.Context, 1)
+	launch("active", func(ctx context.Context) {
+		started <- ctx
+		<-ctx.Done()
+	})
+	defer stopRunner("active")
+	var ctx context.Context
+	select {
+	case ctx = <-started:
+	case <-time.After(time.Second):
+		t.Fatal("attempt did not start")
+	}
+	if ctx.Err() != nil || stopReason() != "" {
+		t.Fatal("attempt stopped before the new reading")
+	}
+	withState(func() { st.UsageAt = time.Now().Add(-2 * time.Hour) })
+	freshenUsage()
+	if ctx.Err() == nil || !strings.Contains(stopReason(), "Keeping your last 25%") {
+		t.Fatal("refresh did not stop work at the reserve")
+	}
+	for i := 0; i < 200 && running("active"); i++ {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if running("active") {
+		t.Fatal("cancelled attempt still running")
+	}
+}
+
+func TestRefreshRespectsShortCodexLimit(t *testing.T) {
+	reset := time.Now().Add(2 * time.Hour).Unix()
+	short := quotaWindow{Bucket: "codex", WindowDurationMins: 300, UsedPercent: 100, ResetsAt: reset}
+	staleCodex(t, func(context.Context) (accountQuota, error) {
+		return accountQuota{ObservedAt: time.Now(), WeeklyPercent: 40, Windows: []quotaWindow{
+			short, {Bucket: "codex", WindowDurationMins: 10080, UsedPercent: 40},
+		}}, nil
+	})
+	startShift(1)
+	st.LimitProvider, st.LimitUntil = "codex", time.Now().Add(time.Hour)
+	freshenUsage()
+	if st.LimitUntil.Unix() != reset || !strings.Contains(canWork(), "Out of AI usage") {
+		t.Fatal("weekly allowance overrode the exhausted five-hour window")
+	}
+	for _, bucket := range []string{"other", "codex"} {
+		short.Bucket, short.UsedPercent = bucket, 10
+		st.UsageAt, quotaLastAuto = time.Time{}, time.Time{}
+		freshenUsage()
+		if (canWork() == "") != (bucket == "codex") {
+			t.Fatalf("unexpected recovery for %s: %q", bucket, canWork())
+		}
+	}
+}
+
 func TestUnverifiedCodexUsageDefersWorkDuringCooldown(t *testing.T) {
 	for _, failure := range []error{errors.New("offline"), nil} {
 		t.Run(fmt.Sprint(failure), func(t *testing.T) {

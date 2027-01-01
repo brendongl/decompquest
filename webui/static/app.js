@@ -251,6 +251,8 @@ function gameGroups(ps) {
 const matchFor = id => ((W.library || {}).matches || []).find(m => m.id === id);
 const foundGroups = () => gameGroups(S.projects.filter(p => isAvailable(p) && matchFor(p.id))).sort((a, b) => partnerFirst(a.best, b.best));
 
+// A consent refresh can change the ranking while the player is choosing.
+const groupRow = g => projRow(g.teams.find(p => W.selected.has(p.id)) || g.best, g);
 function projRow(p, group) {
   const on = W.selected.has(p.id);
   const added = W.forceWizard && p.selected && p.gameOk;
@@ -286,7 +288,7 @@ function wMatches() {
   const unused = L.problems || [], had = W.forceWizard && gs.every(g => g.teams.some(p => p.selected && p.gameOk));
   return `${stepsBar()}
   ${DQ.scene('ready')}<h1>${had ? 'You already added ' + (gs.length === 1 ? 'this game' : 'these games') : `You can help ${gs.length === 1 ? 'this game' : `these ${gs.length} games`}`}</h1><p class="sub">${had ? 'No other game was found there that works today.' : `Found on this computer, and it is the right version.${S.handInDisabled && !W.forceWizard ? ' This early version keeps finished pieces on your computer.' : ''}`}${gs.length > 1 ? ' Untick any you want to leave out.' : ''}</p>
-  <div class="games">${gs.map(g => projRow(g.best, g)).join('')}</div>
+  <div class="games">${gs.map(groupRow).join('')}</div>
   <p class="hint links">${unused.length ? `<button class="linkbtn" data-act="unused" aria-expanded="${!!W.unused}">${unused.length === 1 ? '1 other file was left out. See why' : `${unused.length} other files were left out. See why`}</button>` : ''}<button class="linkbtn" data-act="showlist">All games that work today</button></p>
   ${W.unused ? leftOut(unused) : ''}
   ${howItKnows()}
@@ -322,14 +324,14 @@ function wList() {
   return `${stepsBar()}
   ${askRow('Games that work today', 'Tick the ones you own. You add your copy next.')}
   <div class="filters">${consoles.map(cn => `<button class="pill ${W.filter === cn ? 'ok' : ''}" data-act="filter" data-c="${esc(cn)}" aria-pressed="${W.filter === cn}">${esc(cn)}</button>`).join('')}<input id="search" class="field" type="search" placeholder="Search games" aria-label="Search games" value="${esc(W.search)}"></div>
-  <div class="games">${shown.map(g => projRow(g.teams.find(p => W.selected.has(p.id)) || g.best, g)).join('') || '<div class="card"><small>No game with that name works yet.</small></div>'}</div>
+  <div class="games">${shown.map(groupRow).join('') || '<div class="card"><small>No game with that name works yet.</small></div>'}</div>
   ${later ? `<p class="hint"><button class="linkbtn" data-act="showlater">Games that are not ready yet (${later})</button></p>` : ''}
   ${foot('savegames', n ? `Continue with ${plural(n, 'game')} →` : 'Tick at least one', true, !n)}`;
 }
 
 function laterRow(p, why = '') {
   const unsure = p.aiPolicy !== 'welcomes' && p.aiPolicy !== 'assisted';
-  return `<li><b>${esc(p.game)}</b><small>${esc(why.startsWith(consoleOf(p)) ? 'Team ' + teamOf(p) : consoleOf(p))}${unsure ? ' · AI permission unconfirmed' : ''}</small></li>`;
+  return `<li><b>${star(p, true)} ${esc(p.game)}</b><small>${esc(why.startsWith(consoleOf(p)) ? 'Team ' + teamOf(p) : consoleOf(p))}${unsure ? ' · AI permission unconfirmed' : ''}</small></li>`;
 }
 // A game one team already made ready is not "later", even when another team's version is.
 const FINISHED = 'Already fully rebuilt';
@@ -343,7 +345,7 @@ function wLater() {
   const order = [...groups].sort((a, b) => (a[0] === FINISHED) - (b[0] === FINISHED) || b[1].length - a[1].length);
   return `${stepsBar()}
   ${askRow('Coming later', 'These do not work here yet.')}
-  ${order.map(([why, ps]) => (why === FINISHED ? '<h2 class="gap">Already finished</h2>' : '') + `<details class="card latergroup"><summary>${esc(why === FINISHED ? 'Nothing left to do' : why.replace(/^(.*) games DecompQuest cannot build yet$/, (_, c) => `${S.projects.some(p => isAvailable(p) && consoleOf(p) === c) ? 'Other ' : ''}${c} games`))} <small>${plural(ps.length, 'game')}</small></summary><ul class="works">${ps.sort((a, b) => a.game.localeCompare(b.game)).map(p => laterRow(p, why)).join('')}</ul></details>`).join('')}
+  ${order.map(([why, ps]) => (why === FINISHED ? '<h2 class="gap">Already finished</h2>' : '') + `<details class="card latergroup"><summary>${esc(why === FINISHED ? 'Nothing left to do' : why.replace(/^(.*) games DecompQuest cannot build yet$/, (_, c) => `${S.projects.some(p => isAvailable(p) && consoleOf(p) === c) ? 'Other ' : ''}${c} games`))} <small>${plural(ps.length, 'game')}</small></summary><ul class="works">${ps.sort((a, b) => partnerFirst(a, b) || a.game.localeCompare(b.game)).map(p => laterRow(p, why)).join('')}</ul></details>`).join('')}
   <p class="hint">Rebuilding a game yourself? <a href="https://decompquest.com/add.html" target="_blank" rel="noopener">Add your project ↗</a></p>
   ${bar('<button class="btn ghost" data-act="back">Back</button>', '<span></span>')}`;
 }

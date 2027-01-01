@@ -13,6 +13,7 @@ import unittest
 from html import unescape
 from html.parser import HTMLParser
 from pathlib import Path
+from unittest.mock import patch
 from urllib.parse import urlparse
 
 SITE = Path(__file__).resolve().parent
@@ -34,10 +35,23 @@ class PageParser(HTMLParser):
         self.scripts = 0
         self.open: list[str] = []
         self.words: list[str] = []
+        self.copy: list[str] = []
+        self.markup: list[str] = []
+        self.team_list = 0
         self.title = ""
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         values = dict(attrs)
+        assert tag != "iframe", "embedded frame"
+        if tag == "ul" and values.get("class") == "teams-list":
+            self.team_list = len(self.open) + 1
+        for name, value in attrs:
+            # A GitHub project path is submitted data. Still check the actual
+            # destination below, and inspect every resource and other attribute.
+            if self.team_list and tag == "a" and name == "href" and value:
+                assert value.startswith("https://github.com/"), value
+            else:
+                self.markup.append(f"{name}={value}")
         if values.get("id"):
             self.ids.append(values["id"] or "")
         for attr in ("href", "src", "poster"):
@@ -52,10 +66,23 @@ class PageParser(HTMLParser):
 
     def handle_endtag(self, tag: str) -> None:
         assert self.open and self.open[-1] == tag, f"</{tag}> closes {self.open[-1:]}"
+        if len(self.open) == self.team_list:
+            self.team_list = 0
         self.open.pop()
 
     def handle_data(self, data: str) -> None:
         self.words.append(data)
+        # Preview claims and placeholders apply to authored copy. Only skip
+        # plain team labels, never script/style contents or nested markup.
+        if self.team_list:
+            path = self.open[self.team_list:]
+            if path == ["li", "h2"] and data.startswith("★ "):
+                return
+            if path == ["li", "p"] and data.endswith(", rebuilt by "):
+                return
+            if path == ["li", "p", "a"] and self.references[-1] == ("a", "https://github.com/" + data):
+                return
+        self.copy.append(data)
         if self.open and self.open[-1] == "title":
             self.title += data
 
@@ -204,12 +231,13 @@ def check_pages(out: Path) -> dict[str, PageParser]:
         raw = (out / name).read_text(encoding="utf-8")
         # Only the form for game projects may use a script, its own one, and it says how to do without.
         assert page.scripts == raw.count('<script src="add.js" defer></script>') == (name == "add.html"), f"{name}: the site must work without scripts"
-        assert "{{" not in raw, f"{name}: unfilled template value"
+        authored = " ".join(page.copy + page.markup) if name == "teams.html" else raw
+        assert "{{" not in authored, f"{name}: unfilled template value"
         assert len(page.ids) == len(set(page.ids)), f"{name}: duplicate id"
         assert HOME in raw and "https://github.com/brendongl/decompquest" in raw
-        assert "brendongl.github.io/spare-cycles" not in raw and "github.com/brendongl/spare-cycles" not in raw
-        assert not any(word in raw.lower() for word in (
-            "google-analytics", "googletagmanager", "segment.com", "plausible.io", "<iframe", "document.cookie"))
+        assert "brendongl.github.io/spare-cycles" not in authored and "github.com/brendongl/spare-cycles" not in authored
+        assert not any(word in authored.lower() for word in (
+            "google-analytics", "googletagmanager", "segment.com", "plausible.io", "document.cookie"))
         for tag, reference in page.references:
             parsed = urlparse(reference)
             if parsed.scheme or parsed.netloc:
@@ -236,7 +264,8 @@ def check_preview(out: Path) -> None:
     # Nothing that is not released yet may be advertised.
     for phrase in ("Download for Windows", "Try the demo", "one minute", "Demo recording"):
         for name, page in pages.items():
-            assert phrase not in page.text, f"{name} advertises the unreleased launch: {phrase}"
+            copy_text = " ".join(" ".join(page.copy).split()) if name == "teams.html" else page.text
+            assert phrase not in copy_text, f"{name} advertises the unreleased launch: {phrase}"
 
 
 def check_teams(root: Path) -> None:
@@ -402,6 +431,40 @@ class SiteTest(unittest.TestCase):
     def test_site(self):
         main()
 
+    def test_team_names_are_data_and_tracking_markup_is_rejected(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "registry").mkdir()
+            repo = "them/google-analytics"
+            url = f"https://github.com/{repo}/blob/main/decompquest.json"
+            row = {"id": "project", "repo": repo}
+            (root / "registry/launch.json").write_text(json.dumps({
+                "schema": 1, "projects": [{**row, "consent": "agreed", "consentUrl": url}]}))
+            title = "Try the demo {{document.cookie}} <iframe> segment.com"
+            (root / "registry/projects.json").write_text(json.dumps([{**row, "game": title, "console": "Wii"}]))
+            copy_readmes(root)
+            build_site.update_readmes(root)
+            for block in readme_blocks(root):
+                self.assertIn(url, block)
+                self.assertIn(title, unescape(block))
+            out = root / "preview"
+            with patch.object(build_site, "partners", return_value=build_site.partners(root)):
+                build_site.build(test_record(), out, "preview")
+            check_preview(out)
+            page = out / "teams.html"
+            raw = page.read_text()
+            self.assertIn(title, parse(page).text)
+            self.assertIn(f'href="{url}"', raw)
+            self.assertIn("&lt;iframe&gt;", raw)
+            for bad in ('<iframe></iframe>', '<script>document.cookie</script>',
+                        '<link rel="stylesheet" href="https://google-analytics.com/x">',
+                        '<style>body{background:url(https://plausible.io/x)}</style>',
+                        '<p onclick="track()">x</p>', '<p>Try the demo</p>', '<p>{{missing}}</p>'):
+                with self.subTest(bad=bad), self.assertRaises(AssertionError):
+                    page.write_text(raw.replace("</li>", bad + "</li>", 1))
+                    check_preview(out)
+
 
 if __name__ == "__main__":
-    main()
+    # check_team_publication reads --published from sys.argv.
+    unittest.main(argv=[sys.argv[0]])

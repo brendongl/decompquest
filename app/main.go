@@ -79,8 +79,8 @@ func main() {
 		_ = json.NewDecoder(resp.Body).Decode(&pi)
 		resp.Body.Close()
 		if pi.App == "sparecycles" {
-			if !*noWindow && !focusAppWindow(false) {
-				openAppWindow(url)
+			if !*noWindow && !*background {
+				reopenDashboard(*port, url)
 			}
 			return
 		}
@@ -133,8 +133,11 @@ func main() {
 			loadProjects()
 		}
 	}()
-	if !*noWindow && !*background {
-		go func() { time.Sleep(400 * time.Millisecond); openAppWindow(url) }()
+	if !*noWindow {
+		listenForReopen(*port, url)
+		if !*background {
+			go func() { time.Sleep(400 * time.Millisecond); openAppWindow(url) }()
+		}
 	}
 	go func() { _ = http.Serve(ln, h) }()
 	confirmUpdateStartup()

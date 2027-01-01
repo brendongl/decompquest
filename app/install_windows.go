@@ -268,8 +268,46 @@ func messageBox(text string, kind uintptr) uintptr {
 	return r
 }
 
-// A second launch can focus an existing window. Only the instance that started
-// the browser may close it, even when several windows have the same title.
+// A second launch signals the server in this Windows session. Only the server
+// chooses the URL and starts the browser, so it can find the same PID on Quit.
+func reopenEvent(port int) *uint16 {
+	name, _ := windows.UTF16PtrFromString(fmt.Sprintf(`Local\DecompQuest.Open.%d`, port))
+	return name
+}
+
+func listenForReopen(port int, url string) {
+	event, err := windows.CreateEvent(nil, 0, 0, reopenEvent(port))
+	if err != nil {
+		if event != 0 {
+			windows.CloseHandle(event)
+		}
+		logf("dashboard event: %v", err)
+		return
+	}
+	go func() {
+		defer windows.CloseHandle(event)
+		for {
+			if result, err := windows.WaitForSingleObject(event, windows.INFINITE); err != nil || result != windows.WAIT_OBJECT_0 {
+				return
+			}
+			openAppWindow(url)
+		}
+	}()
+}
+
+func reopenDashboard(port int, url string) {
+	event, err := windows.OpenEvent(windows.EVENT_MODIFY_STATE, false, reopenEvent(port))
+	if err == nil {
+		defer windows.CloseHandle(event)
+		if windows.SetEvent(event) == nil {
+			return
+		}
+	}
+	// Older or headless servers have no window manager.
+	openBrowser(url)
+}
+
+// Only the instance that started the browser may close it, even when several windows have the same title.
 func findAppWindow(ownedOnly bool) uintptr {
 	var found uintptr
 	text, class := u32.NewProc("GetWindowTextW"), u32.NewProc("GetClassNameW")

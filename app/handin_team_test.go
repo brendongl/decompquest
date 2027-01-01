@@ -160,6 +160,69 @@ func TestOnlyATeamThatSaidYesIsStarred(t *testing.T) {
 	}
 }
 
+func TestPartnerFollowsNewerRegistryAndTeamFile(t *testing.T) {
+	isolateShift(t)
+	oldPolicy, seen, tried := pol, polSeen, polTried
+	oldTransport, oldTeams := http.DefaultTransport, teamSeen
+	t.Cleanup(func() {
+		pol, polSeen, polTried = oldPolicy, seen, tried
+		http.DefaultTransport, teamSeen = oldTransport, oldTeams
+	})
+	p := Project{ID: "game", Repo: "them/game"}
+	withProjects(t, p.ID)
+	projects[0] = p
+	const link = "https://github.com/them/game/blob/main/decompquest.json"
+	teamSeen = map[string]teamAnswer{}
+	byFile := strings.Replace(testRules, "/issues/1", "/blob/main/decompquest.json", 1)
+	rules, file := fmt.Sprintf(byFile, 3, 1, ""), teamText+`,"doNotTouch":["src/sdk/"]}`
+	http.DefaultTransport = toolDownloadTransport(func(r *http.Request) (*http.Response, error) {
+		body := rules
+		switch r.URL.String() {
+		case launchURL():
+		case teamRawBase + "/them/game/main/decompquest.json":
+			body = file
+		default:
+			t.Fatalf("unexpected request: %s", r.URL)
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
+	})
+	check := func(want bool) {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, "http://localhost/api/state", nil)
+		v := buildState(req)["projects"].([]ProjectView)[0]
+		if v.Partner != want || want && v.PartnerURL != link || !want && v.PartnerURL != "" {
+			t.Fatalf("want partner=%v, got %v %q", want, v.Partner, v.PartnerURL)
+		}
+	}
+	refresh := func() {
+		polSeen, polTried = time.Time{}, time.Time{}
+		refreshProjectStatus(time.Now())
+	}
+	refresh()
+	check(true)
+	if err := refreshTeamFile(p); err != nil {
+		t.Fatal(err)
+	}
+	check(true)
+	rules = fmt.Sprintf(byFile, 3, 1, `,"paused":true`)
+	refresh()
+	check(false)
+	if !policyFor(p).Paused || !offLimits(p, "src/sdk/os.c") {
+		t.Fatal("work must respect both the newer pause and the team's file restrictions")
+	}
+	rules = fmt.Sprintf(byFile, 3, 1, "")
+	refresh()
+	check(true)
+	delete(teamSeen, link)
+	file = teamText + `,"paused":true}`
+	if err := refreshTeamFile(p); err != nil {
+		t.Fatal(err)
+	}
+	check(false)
+	refresh()
+	check(true)
+}
+
 func TestPreviewWatcherRefreshesPartnersWithoutHandIn(t *testing.T) {
 	isolateShift(t)
 	oldTransport, oldOff := http.DefaultTransport, disableHandIn
