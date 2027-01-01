@@ -134,7 +134,9 @@ func newMux() http.Handler {
 	get("/api/ping", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]any{"app": "sparecycles", "version": version})
 	})
-	get("/api/state", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, buildState(r)) })
+	get("/api/state", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, buildState(r))
+	})
 	get("/api/hardware", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]any{"hw": scanHardware(getConfig().WorkDir), "limitMethod": limitMethod()})
 	})
@@ -483,7 +485,7 @@ func newMux() http.Handler {
 	})
 	post("/api/quit", true, func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]bool{"ok": true})
-		go func() { time.Sleep(300 * time.Millisecond); stopShift("App closed"); os.Exit(0) }()
+		go func() { time.Sleep(300 * time.Millisecond); stopShift("App closed"); closeAppWindow(); os.Exit(0) }()
 	})
 	return mux
 }
@@ -534,6 +536,7 @@ type ProjectView struct {
 
 func buildState(r *http.Request) map[string]any {
 	c := getConfig()
+	configurable := canConfigure(r)
 	stMu.Lock()
 	pieces := make([]Piece, 0, len(st.Pieces))
 	for i := len(st.Pieces) - 1; i >= 0; i-- {
@@ -549,6 +552,7 @@ func buildState(r *http.Request) map[string]any {
 	wk, reset, spend, shiftEnd, shiftStart := st.WeeklyPct, st.ResetAt, st.SpendWeek, st.ShiftEnd, st.ShiftStart
 	pace := st.Pace
 	usageAt, usageProvider := st.UsageAt, st.UsageProvider
+	refreshDue := configurable && autoUsageDueLocked(c, time.Now())
 	if usageProvider != c.Provider {
 		wk = -1
 	}
@@ -613,7 +617,7 @@ func buildState(r *http.Request) map[string]any {
 		"projects": views,
 		"stats": map[string]any{"finished": finished, "accepted": accepted, "waiting": waiting, "thisWeek": thisWeek,
 			"myPct": my},
-		"usage": map[string]any{"weeklyPct": wk, "resetAt": reset, "resetIn": fmtDur(time.Until(reset)), "spendWeek": spend, "observedAt": usageAt, "provider": usageProvider},
+		"usage": map[string]any{"weeklyPct": wk, "resetAt": reset, "resetIn": fmtDur(time.Until(reset)), "spendWeek": spend, "observedAt": usageAt, "provider": usageProvider, "refreshDue": refreshDue},
 		"shift": map[string]any{"active": c.ShiftActive, "start": shiftStart, "end": shiftEnd, "timeLeft": timeLeft},
 		"machine": map[string]any{"cpuPct": cpu, "cpuLimit": lim.CPUPct, "ramBytes": rss, "ramLimit": lim.RAMBytes,
 			"diskUsedGB": float64(workDirSize()) / (1 << 30), "diskLimitGB": c.DiskGB, "diskFreeGB": freeGBAt(c.WorkDir),
@@ -624,7 +628,7 @@ func buildState(r *http.Request) map[string]any {
 		"handIn":         handInView(canControl(r)),
 		"preview":        previewBuild == "true",
 		"canControl":     canControl(r),
-		"canConfigure":   canConfigure(r),
+		"canConfigure":   configurable,
 		"isRemote":       isRemote(r),
 		"version":        version,
 	}

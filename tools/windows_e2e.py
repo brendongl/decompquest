@@ -161,8 +161,36 @@ def screenshot(path):
 
 def windows_named():
     out = powershell("Get-Process msedge,chrome -ErrorAction SilentlyContinue | "
-                     "Where-Object { $_.MainWindowTitle -eq 'DecompQuest' } | ForEach-Object { $_.Id }; exit 0")
-    return out.split()
+                     "Where-Object { $_.MainWindowTitle -eq 'DecompQuest' } | ForEach-Object { $_.MainWindowHandle.ToInt64() }; exit 0")
+    return {int(handle) for handle in out.split()}
+
+
+def check_quit_windows(exe, env, scratch):
+    """Quit a second instance without losing the installed dashboard."""
+    original = wait("the installed dashboard window", windows_named, 60)
+    need(len(original) == 1, "only the installed dashboard is open")
+    other = App(16478)
+    for headless in (True, False):
+        args = [str(exe), "--data", str(scratch / "other"), "--port", "16478"]
+        if headless:
+            args.append("--no-window")
+        proc = subprocess.Popen(args, env=env)
+        try:
+            wait("the second dashboard", lambda: other.get("api/ping")["app"] == "sparecycles", 30)
+            if not headless:
+                second = wait("a separate app window", lambda: windows_named() - original, 60)
+                need(len(second) == 1 and windows_named() == original | second, "both app windows are visible")
+            other.post("api/quit", {})
+            need(proc.wait(30) == 0, "the second instance exits on Quit")
+            if not headless:
+                handle = ctypes.c_void_p(second.pop())
+                wait("the second window to be destroyed", lambda: not ctypes.windll.user32.IsWindow(handle), 30)
+            need(windows_named() == original, "the installed dashboard window is still open")
+            passed("headless Quit leaves the installed window alone" if headless else "Quit closes only its own window")
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
 
 
 def clean_env():
@@ -443,6 +471,7 @@ def main():
     data, work = Path(os.environ["APPDATA"]) / "SpareCycles", Path.home() / "DQ work"
     try:
         app, data, installed = install_like_a_user(exe, env, opts.evidence)
+        check_quit_windows(exe, env, scratch)
         codex = install_ai_tools(app, data, env)
         build_and_verify(app, data, work, stub, opts.evidence)
         need(not watch.seen, "no terminal window ever appeared", str(watch.seen))

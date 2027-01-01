@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"log"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -50,6 +51,12 @@ func openAppWindow(u string) {
 		return
 	}
 	profile := filepath.Join(dataDir, "window")
+	// Chromium hands new windows to the process already using the same profile.
+	if runtime.GOOS == "windows" {
+		if dashboard, err := url.Parse(u); err == nil && dashboard.Port() != "6420" {
+			profile = filepath.Join(profile, "port-"+dashboard.Port())
+		}
+	}
 	args := []string{"--app=" + u, "--user-data-dir=" + profile, "--window-size=900,820", "--no-first-run", "--no-default-browser-check"}
 	var cands []string
 	switch runtime.GOOS {
@@ -77,6 +84,7 @@ func openAppWindow(u string) {
 		if fileExists(c) {
 			cmd := exec.Command(c, args...) // visible window: must not be hidden
 			if err := cmd.Start(); err == nil {
+				trackAppBrowser(cmd)
 				return
 			}
 		}

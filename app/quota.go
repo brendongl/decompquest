@@ -29,7 +29,7 @@ type accountQuota struct {
 	Windows       []quotaWindow `json:"windows"`
 }
 
-// Explicit refresh only. The official CLI owns its authentication; this app
+// The official CLI owns its authentication. This app
 // never opens its auth files, initiates sign-in or implements token refresh.
 func refreshCodexQuota(ctx context.Context) (accountQuota, error) {
 	bin := findTool("codex")

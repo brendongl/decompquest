@@ -8,18 +8,24 @@ const safeUrl = u => /^https:\/\/github\.com\//.test(String(u || '')) ? u : '';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const LOGO = (s = 22) => `<img src="${s <= 32 ? 'icon.svg' : 'logo.svg'}" width="${s}" height="${s}" alt="" style="object-fit:contain;flex-shrink:0">`;
 
+// The page is alive but the program behind it does not answer. On the same computer that nearly always means it was closed.
+const HERE = ['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname);
+const REOPEN = !HERE ? 'Make sure the computer is on and DecompQuest is open there.' : /Win/.test(navigator.platform) ? 'Open DecompQuest from the Start menu to carry on.' : 'Open DecompQuest again to carry on.';
+const LOST = `${HERE ? 'DecompQuest is not running.' : 'This device cannot reach DecompQuest.'} ${REOPEN}`;
+const keepLogo = new Image(); keepLogo.src = 'logo.svg'; // loaded now, because a closed app cannot send it any more
+const closedPage = () => `<div class="wiz closed" role="status"><div style="margin-bottom:6px">${LOGO(56)}</div><h1>${HERE ? 'DecompQuest is closed' : 'DecompQuest is offline'}</h1><p class="sub">${REOPEN} Your finished work is safe. This page comes back by itself.</p></div>`;
 async function api(path, body) {
   const opt = body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-SC': '1' }, body: JSON.stringify(body) };
   let r;
   try { r = await fetch(path, opt); }
-  catch (err) { throw new Error('DecompQuest could not reach the service running on this computer. Check that it is still running and that this device is connected to the same network, then try again.'); }
+  catch (err) { throw new Error(LOST); }
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || `DecompQuest could not finish that action. Reload the page and try again. The service returned error ${r.status}.`);
   return j;
 }
 
 let S = null;            // /api/state
-let offline = false;
+let offline = false, lostAt = 0; // lostAt: when it stopped answering
 let step = 'first';      // wizard screen, see wizard()
 let tab = 'shift';       // phone tab
 let W = { provider: null, hw: null, projects: null, filter: 'All', search: '', selected: null, games: {}, err: '', trail: [], team: {}, folders: null, library: null };
@@ -42,8 +48,9 @@ const ART = {
 const ICON = { pause: '<svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="2" width="4" height="12" rx="1"/><rect x="9" y="2" width="4" height="12" rx="1"/></svg>', play: '<svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.2v11.6a.8.8 0 0 0 1.2.7l9-5.8a.8.8 0 0 0 0-1.4l-9-5.8A.8.8 0 0 0 4 2.2z"/></svg>' };
 
 async function refresh() {
-  try { S = await api('api/state'); offline = false; } catch (e) { offline = true; render(); return; }
+  try { S = await api('api/state'); offline = false; lostAt = 0; if (W.err === LOST) W.err = ''; } catch (e) { offline = true; lostAt ||= Date.now(); render(); return; }
   window.SpareCyclesPWA?.observe(S);
+  if (S.canConfigure && S.usage.refreshDue) api('api/usage/auto', {}).catch(() => {}); // the next poll shows the result
   if (modal === settingsModal) { try { W.update = await api('api/update'); } catch (e) { W.update = {message: e.message}; } }
   if (['done', 'files'].includes(step) && S.canConfigure) { try { W.library = await api('api/library/status', {}); } catch (e) { W.err = e.message; } }
   render();
@@ -68,9 +75,12 @@ document.addEventListener('keydown', e => {
 });
 function html() {
   let page = '';
-  if (!S && offline) page = `<div class="wiz"><div style="margin-bottom:6px">${LOGO(56)}</div><h1>DecompQuest is offline</h1><p class="sub">This page is saved on your device, but it cannot reach DecompQuest on the computer. Make sure the computer is on and DecompQuest is running. This page will reconnect by itself.</p></div>`;
+  // An update restarts the program within a few seconds, so wait a little before saying it is closed.
+  // An open pop-up stays: it may hold a report or something half typed.
+  if (offline && (!S || !modal && Date.now() - lostAt > 8000)) return closedPage();
+  if (!S) page = '';
   else if (S && ((!S.config.setupDone && S.canConfigure) || W.showDone || W.forceWizard)) page = wizard();
-  else if (S) page = `${offline ? '<div class="offline">Connection lost · trying again automatically…</div>' : ''}${dashboard()}${modal ? modal() : ''}`;
+  else if (S) page = `${offline ? '<div class="offline">Reconnecting…</div>' : ''}${dashboard()}${modal ? modal() : ''}`;
   const problem = W.err ? `<div class="app-error" role="alert"><div><b>DecompQuest could not finish that action</b><p>${esc(W.err)}</p></div><div class="err-acts"><button class="btn ghost sm" data-act="report">Report this</button><button class="btn ghost sm" data-act="dismiss-error">Dismiss</button></div></div>` : '';
   return problem + page;
 }
@@ -648,7 +658,8 @@ function ago(t) {
   const s = (Date.now() - new Date(t)) / 1000;
   if (s < 3600) return Math.max(1, Math.round(s / 60)) + ' min ago';
   if (s < 86400) return Math.round(s / 3600) + ' h ago';
-  return Math.round(s / 86400) + ' days ago';
+  const d = Math.round(s / 86400);
+  return d === 1 ? '1 day ago' : d + ' days ago';
 }
 function taskCard(p) {
   const proj = S.projects.find(x => x.id === p.project) || { game: p.project };
@@ -692,12 +703,13 @@ function liveInfo() {
 
 // Three plain lines about the AI allowance. The rest waits behind "More numbers".
 function aiBox(title = '') {
-  const c = S.config, u = S.usage, M = S.machine, isApi = c.provider === 'api', stop = 100 - c.reservePct, known = isApi || u.weeklyPct >= 0;
+  const c = S.config, u = S.usage, M = S.machine, isApi = c.provider === 'api', stop = 100 - c.reservePct;
   const date = v => !v || v.startsWith('0001') ? '' : new Date(v);
-  const reset = date(u.resetAt), seen = date(u.observedAt), used = isApi ? (c.moneyCap ? Math.min(100, u.spendWeek / c.moneyCap * 100) : 0) : Math.max(0, Math.min(100, u.weeklyPct));
+  const reset = date(u.resetAt), known = isApi || u.weeklyPct >= 0 && !(reset && reset < Date.now()), seen = date(u.observedAt), used = isApi ? (c.moneyCap ? Math.min(100, u.spendWeek / c.moneyCap * 100) : 0) : Math.max(0, Math.min(100, u.weeklyPct));
   const who = c.provider === 'codex' ? 'ChatGPT' : 'Claude';
   const line = isApi ? `$${u.spendWeek.toFixed(2)} of your $${(+c.moneyCap).toFixed(2)} limit spent this week.`
     : !known ? `How much of your week is used shows here after the next piece.`
+    : seen && Date.now() - seen > 864e5 ? `${used.toFixed(0)}% of your week was used when last checked, ${ago(u.observedAt)}.`
     : used >= stop ? `${used.toFixed(0)}% of your week is used, so DecompQuest has stopped. The rest is yours.` : `${used.toFixed(0)}% of your week is used, by all your apps together.`;
   const rule = isApi ? 'DecompQuest stops when the limit is reached.' : `DecompQuest stops at ${stop}%, so ${c.reservePct}% stays yours.${reset && known ? ` A new week starts ${reset.toLocaleDateString(undefined, { weekday: 'long' })} at ${formatClock(u.resetAt)}.` : ''}`;
   const row = (k, v) => `<div class="kv"><span>${k}</span><b class="mono">${v}</b></div>`, gb = b => (b / 2 ** 30).toFixed(1);

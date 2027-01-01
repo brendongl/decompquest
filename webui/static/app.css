@@ -2,6 +2,7 @@
 @font-face{font-family:'JetBrains Mono';src:url(fonts/jetbrains-mono.woff2) format('woff2');font-weight:100 800;font-display:swap}
 :root{--bg:#0f1020;--panel:#171a30;--panel2:#1f2340;--line:#2c3157;--ink:#eef0ff;--mute:#9aa0c8;--acc:#ffb547;--acc2:#7cf2c4;--pink:#ff6fa8;--blue:#6fa8ff}
 *{box-sizing:border-box;margin:0;padding:0}
+html{color-scheme:dark;scrollbar-color:#4a5088 var(--bg)}
 html,body{background:var(--bg)}
 body{font-family:'Space Grotesk',system-ui,sans-serif;color:var(--ink);min-height:100vh;-webkit-font-smoothing:antialiased}
 .mono{font-family:'JetBrains Mono',ui-monospace,monospace}

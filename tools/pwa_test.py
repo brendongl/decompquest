@@ -191,8 +191,20 @@ async def browser_checks(base: str) -> None:
         # live data or a blank page.
         await context.set_offline(True)
         await page.reload(wait_until="domcontentloaded")
-        await page.wait_for_selector("text=DecompQuest is offline", timeout=10_000)
+        await page.wait_for_selector("text=DecompQuest is closed", timeout=10_000)
         check(True, "offline navigation renders the cached shell and offline state")
+
+        # The same page, still open, when the program is closed: it says so, says what to do, and recovers.
+        await context.set_offline(False)
+        await page.wait_for_selector("text=DecompQuest is closed", state="detached", timeout=15_000)
+        before = await page.inner_text("#app")
+        await context.set_offline(True)
+        await page.wait_for_selector("text=DecompQuest is closed", timeout=25_000)
+        said = await page.inner_text("#app")
+        check("Open DecompQuest" in said and "Start" not in said.replace("Start menu", ""), "a closed app replaces the dashboard and its buttons")
+        await context.set_offline(False)
+        await page.wait_for_selector("text=DecompQuest is closed", state="detached", timeout=15_000)
+        check(len(before) > 40 and len(await page.inner_text("#app")) > 40, "the open page comes back by itself")
 
         await context.close()
         await browser.close()
