@@ -217,6 +217,8 @@ func canWork() string {
 	}
 	stMu.Lock()
 	end, limit, wk, reset, spend := st.ShiftEnd, st.LimitUntil, st.WeeklyPct, st.ResetAt, st.SpendWeek
+	now := time.Now()
+	checking, current := quotaRefreshing, codexUsageCurrentLocked(now)
 	if st.UsageProvider != "" && st.UsageProvider != c.Provider {
 		wk = -1
 	}
@@ -224,17 +226,25 @@ func canWork() string {
 		limit = time.Time{}
 	}
 	stMu.Unlock()
-	if !end.IsZero() && time.Now().After(end) {
+	if !end.IsZero() && now.After(end) {
 		go stopShift("Shift timer finished")
 		return "Shift timer finished"
 	}
-	if time.Now().Before(limit) {
+	if now.Before(limit) {
 		return "Out of AI usage until " + limit.Format("Mon 15:04")
 	}
-	if why := paceReason(c.PaceWeek && c.Provider != "api", wk, float64(100-c.ReservePct), reset, time.Now()); why != "" {
+	if c.Provider == "codex" {
+		if checking {
+			return "Checking ChatGPT usage before starting more work"
+		}
+		if !current {
+			return "Waiting for current weekly ChatGPT usage to protect your reserve. DecompQuest will retry automatically, or you can check now in Settings."
+		}
+	}
+	if why := paceReason(c.PaceWeek && c.Provider != "api", wk, float64(100-c.ReservePct), reset, now); why != "" {
 		return why
 	}
-	if c.Provider != "api" && wk >= 0 && wk >= float64(100-c.ReservePct) && (reset.IsZero() || time.Now().Before(reset)) {
+	if c.Provider != "api" && wk >= 0 && wk >= float64(100-c.ReservePct) && (reset.IsZero() || now.Before(reset)) {
 		return fmt.Sprintf("Keeping your last %d%% for you until the weekly reset", c.ReservePct)
 	}
 	if c.Provider == "api" && c.MoneyCap > 0 && spend >= c.MoneyCap {

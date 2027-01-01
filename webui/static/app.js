@@ -50,6 +50,7 @@ const ICON = { pause: '<svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><r
 async function refresh() {
   try { S = await api('api/state'); offline = false; lostAt = 0; if (W.err === LOST) W.err = ''; } catch (e) { offline = true; lostAt ||= Date.now(); render(); return; }
   window.SpareCyclesPWA?.observe(S);
+  if (S.canConfigure && S.usage.refreshDue) api('api/usage/auto', {}).catch(() => {}); // the next poll shows the result
   if (modal === settingsModal) { try { W.update = await api('api/update'); } catch (e) { W.update = {message: e.message}; } }
   if (['done', 'files'].includes(step) && S.canConfigure) { try { W.library = await api('api/library/status', {}); } catch (e) { W.err = e.message; } }
   render();

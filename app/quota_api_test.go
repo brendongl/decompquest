@@ -84,3 +84,159 @@ func TestOldUsageIsReadAgainBeforeWorkIsAllowed(t *testing.T) {
 		t.Fatalf("a failed check must keep the reading and not repeat at once: %d calls, %.0f%%", calls, st.WeeklyPct)
 	}
 }
+
+func staleCodexUsage(t *testing.T) {
+	t.Helper()
+	isolateShift(t)
+	withConfig(func(c *Config) { c.Provider = "codex" })
+	st.WeeklyPct, st.UsageProvider, st.UsageAt = 31, "codex", time.Now().Add(-2*time.Hour)
+	old, auto, manual := readCodexUsage, quotaLastAuto, quotaLastAttempt
+	quotaLastAuto, quotaLastAttempt = time.Time{}, time.Time{}
+	t.Cleanup(func() { readCodexUsage, quotaLastAuto, quotaLastAttempt = old, auto, manual })
+}
+
+func TestStartDefersWorkDuringUsageRefresh(t *testing.T) {
+	for _, path := range []string{"/api/usage/auto", "/api/usage/refresh"} {
+		t.Run(path, func(t *testing.T) {
+			staleCodexUsage(t)
+			if path == "/api/usage/refresh" {
+				st.UsageAt = time.Now() // even a recent reading can be superseded by Check now
+			}
+			started, release, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+			readCodexUsage = func(context.Context) (accountQuota, error) {
+				close(started)
+				<-release
+				return accountQuota{Provider: "codex", ObservedAt: time.Now(), WeeklyPercent: 80}, nil
+			}
+			r := httptest.NewRequest(http.MethodPost, "http://localhost"+path, nil)
+			r.Header.Set("X-SC", "1")
+			w := httptest.NewRecorder()
+			go func() {
+				defer close(done)
+				newMux().ServeHTTP(w, r)
+			}()
+			select {
+			case <-started:
+			case <-done:
+				t.Fatalf("reader did not start: %d %s", w.Code, w.Body.String())
+			}
+			startShift(0)
+			tick()
+			if why := canWork(); why == "" || live.Mode != "waiting" || live.Reason != why || anyRunning() {
+				t.Errorf("admitted work during refresh: %q, live %s %q", why, live.Mode, live.Reason)
+			}
+			close(release)
+			<-done
+			if why := canWork(); !strings.Contains(why, "Keeping your last 25%") {
+				t.Fatalf("reserve not enforced after refresh: %q", why)
+			}
+		})
+	}
+}
+
+func TestUnusableUsageDefersWorkThroughCooldown(t *testing.T) {
+	for _, failure := range []string{"offline", "short window only"} {
+		t.Run(failure, func(t *testing.T) {
+			staleCodexUsage(t)
+			observed := st.UsageAt
+			calls := 0
+			readCodexUsage = func(context.Context) (accountQuota, error) {
+				calls++
+				if calls > 1 {
+					return accountQuota{Provider: "codex", ObservedAt: time.Now(), WeeklyPercent: 40}, nil
+				}
+				if failure == "offline" {
+					return accountQuota{}, errors.New("offline")
+				}
+				return parseCodexAccountQuota([]byte(`{"rateLimits":{"primary":{"usedPercent":10,"windowDurationMins":300}}}`), time.Now())
+			}
+			startShift(0)
+			for i := 0; i < 2; i++ {
+				tick()
+				if why := canWork(); why == "" || calls != 1 || st.WeeklyPct != 31 || st.UsageAt != observed {
+					t.Fatalf("decision %q with %d calls, cached %.0f%% at %s", why, calls, st.WeeklyPct, st.UsageAt)
+				}
+			}
+			quotaLastAuto = time.Now().Add(-16 * time.Minute)
+			tick()
+			if why := canWork(); why != "" || calls != 2 || st.WeeklyPct != 40 {
+				t.Fatalf("did not recover: %q, %d calls, %.0f%%", why, calls, st.WeeklyPct)
+			}
+		})
+	}
+}
+
+func TestAutomaticUsageRequiresConfigurationAndSameOrigin(t *testing.T) {
+	staleCodexUsage(t)
+	withConfig(func(c *Config) { c.LinkSecret = "test-control-key" })
+	calls := 0
+	readCodexUsage = func(context.Context) (accountQuota, error) {
+		calls++
+		return accountQuota{Provider: "codex", ObservedAt: time.Now(), WeeklyPercent: 40}, nil
+	}
+	mux := newMux()
+	const local, remote = "http://localhost", "http://dashboard.example"
+	for _, tc := range []struct {
+		method, host, path, origin string
+		want                       int
+	}{
+		{"GET", remote, "/api/state", "", 200},
+		{"GET", local, "/api/state", "https://other.example", 200},
+		{"POST", remote, "/api/usage/auto", remote, 403},
+		{"POST", remote, "/api/usage/auto?k=test-control-key", remote, 403},
+		{"POST", local, "/api/usage/auto", "https://other.example", 403},
+		{"POST", local, "/api/usage/auto", "", 403},
+		{"GET", local, "/api/state", "", 200},
+	} {
+		r := httptest.NewRequest(tc.method, tc.host+tc.path, nil)
+		if r.URL.Query().Has("k") {
+			r.Header.Set("X-SC-Remote", "1") // even a keyed internet controller cannot configure
+		}
+		if tc.origin != "" {
+			r.Header.Set("Origin", tc.origin)
+			r.Header.Set("X-SC", "1")
+		}
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, r)
+		if w.Code != tc.want || calls != 0 {
+			t.Fatalf("%+v: status %d, reader ran %d times", tc, w.Code, calls)
+		}
+		if tc.method == "GET" && strings.Contains(w.Body.String(), `"refreshDue":true`) != (tc.host == local) {
+			t.Fatalf("wrong dashboard refresh hint for %s", tc.host)
+		}
+	}
+	for i := 0; i < 2; i++ {
+		r := httptest.NewRequest(http.MethodPost, local+"/api/usage/auto", nil)
+		r.Header.Set("Origin", local)
+		r.Header.Set("X-SC", "1")
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, r)
+		if w.Code != http.StatusNoContent || calls != 1 || st.WeeklyPct != 40 {
+			t.Fatalf("authorized dashboard: status %d, %d calls, %.0f%%", w.Code, calls, st.WeeklyPct)
+		}
+	}
+}
+
+func TestAutomaticUsagePreservesExhaustedShortWindow(t *testing.T) {
+	staleCodexUsage(t)
+	startShift(0)
+	until := time.Now().Add(time.Hour)
+	st.LimitProvider, st.LimitUntil = "codex", until
+	short := 100.0
+	readCodexUsage = func(context.Context) (accountQuota, error) {
+		return accountQuota{Provider: "codex", WeeklyPercent: 31, ObservedAt: time.Now(), Windows: []quotaWindow{
+			{Bucket: "codex", WindowDurationMins: 300, UsedPercent: short},
+			{Bucket: "codex", WindowDurationMins: 10080, UsedPercent: 31},
+		}}, nil
+	}
+	freshenUsage()
+	if why := canWork(); !strings.Contains(why, "Out of AI usage") || st.LimitUntil != until {
+		t.Fatalf("ended wait with exhausted five-hour window: %q", why)
+	}
+	short = 10
+	st.ResetAt = time.Now().Add(-time.Second) // even a recent reading is stale once the week ends
+	freshenUsage()
+	if why := canWork(); why != "" || !st.LimitUntil.IsZero() {
+		t.Fatalf("still waiting after both windows recovered: %q", why)
+	}
+}

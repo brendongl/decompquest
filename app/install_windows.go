@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 	"unsafe"
@@ -268,13 +269,63 @@ func messageBox(text string, kind uintptr) uintptr {
 	return r
 }
 
-// focusAppWindow brings an open DecompQuest window to the front. A dashboard in an ordinary browser tab
-// has the browser's name after the title, so an exact title only matches our own app-style window.
+// A second double-click should ask the server to focus or launch its own browser.
+// The event is local to this Windows session and dashboard port.
+func windowEventName(port int) *uint16 {
+	return windows.StringToUTF16Ptr(fmt.Sprintf(`Local\DecompQuest-Open-%d`, port))
+}
+
+func requestAppWindow(port int) bool {
+	event, err := windows.OpenEvent(windows.EVENT_MODIFY_STATE, false, windowEventName(port))
+	if err != nil {
+		return false
+	}
+	defer windows.CloseHandle(event)
+	return windows.SetEvent(event) == nil
+}
+
+func watchAppWindowRequests(port int, url string) {
+	event, err := windows.CreateEvent(nil, 0, 0, windowEventName(port))
+	if err != nil {
+		if event != 0 {
+			windows.CloseHandle(event)
+		}
+		return
+	}
+	go func() {
+		defer windows.CloseHandle(event)
+		for {
+			if result, err := windows.WaitForSingleObject(event, windows.INFINITE); err != nil || result != windows.WAIT_OBJECT_0 {
+				return
+			}
+			openAppWindow(url)
+		}
+	}()
+}
+
+var appBrowsers sync.Map // PID to launched browser, removed on exit
+
+func trackAppBrowser(cmd *exec.Cmd) {
+	pid := uint32(cmd.Process.Pid)
+	appBrowsers.Store(pid, cmd)
+	go func() {
+		_ = cmd.Wait()
+		appBrowsers.CompareAndDelete(pid, cmd)
+	}()
+}
+
+// A title and class can match another instance. Only target our own live browser processes.
 func findAppWindow() uintptr {
 	var found uintptr
 	text, class := u32.NewProc("GetWindowTextW"), u32.NewProc("GetClassNameW")
 	visible := u32.NewProc("IsWindowVisible")
+	owner := u32.NewProc("GetWindowThreadProcessId")
 	cb := syscall.NewCallback(func(h, _ uintptr) uintptr {
+		var pid uint32
+		owner.Call(h, uintptr(unsafe.Pointer(&pid)))
+		if _, ok := appBrowsers.Load(pid); !ok {
+			return 1
+		}
 		if v, _, _ := visible.Call(h); v == 0 {
 			return 1
 		}

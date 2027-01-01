@@ -79,7 +79,7 @@ func main() {
 		_ = json.NewDecoder(resp.Body).Decode(&pi)
 		resp.Body.Close()
 		if pi.App == "sparecycles" {
-			if !*noWindow {
+			if !*noWindow && !requestAppWindow(*port) {
 				openAppWindow(url)
 			}
 			return
@@ -107,6 +107,9 @@ func main() {
 	}
 	listenAll = !isLoopbackHost(*listen)
 	_ = os.Chmod(dataDir, 0o700)
+	if !*noWindow {
+		watchAppWindowRequests(*port, url)
+	}
 	h := newMux()
 	logf("DecompQuest %s on %s (data %s)", version, url, dataDir)
 	fmt.Println("DecompQuest is running. Dashboard:", url)
