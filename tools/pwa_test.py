@@ -208,17 +208,16 @@ async def browser_checks(base: str) -> None:
 
         # The connection stays open but never delivers state. Each poll must
         # time out, and a later successful poll must restore the controls.
-        stalled = []
+        stalled = asyncio.Event()
 
-        async def hold_state(route):
-            stalled.append(route)
+        async def hold_state(_route):
+            # Leave the request unanswered. The page's timeout aborts it.
+            stalled.set()
 
         await page.route("**/api/state", hold_state)
         await page.wait_for_selector("text=DecompQuest is closed", timeout=20_000)
-        check(bool(stalled) and not await page.locator("#app button").count(), "unanswered polls replace dead controls")
+        check(stalled.is_set() and not await page.locator("#app button").count(), "unanswered polls replace dead controls")
         await page.unroute("**/api/state", hold_state)
-        for route in stalled:
-            await route.abort()
         await page.wait_for_selector("[data-act=settings]", timeout=15_000)
         check("DecompQuest is closed" not in await page.inner_text("#app"), "polling recovers after a stalled connection")
 
