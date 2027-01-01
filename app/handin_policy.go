@@ -180,8 +180,7 @@ var (
 
 func launchPolicyPath() string { return filepath.Join(dataDir, "launch.json") }
 
-// currentPolicy returns the newest valid rules this computer has: read, saved or built in.
-func currentPolicy() launchPolicy {
+func registryPolicyFor(p Project) launchEntry {
 	polMu.Lock()
 	defer polMu.Unlock()
 	if pol == nil {
@@ -195,17 +194,25 @@ func currentPolicy() launchPolicy {
 			pol = launchPolicy{}
 		}
 	}
-	return pol
+	e, ok := pol[p.ID]
+	if !ok || !strings.EqualFold(e.Repo, p.Repo) {
+		e = launchEntry{ID: p.ID, Repo: p.Repo, Consent: "none", MaxOpen: defaultOpen, Batch: defaultBatch}
+	}
+	return e
 }
 
 // policyFor gives the rules for p. A project without rules, or rules written for another repository,
 // has not agreed to anything.
 func policyFor(p Project) launchEntry {
-	e, ok := currentPolicy()[p.ID]
-	if !ok || !strings.EqualFold(e.Repo, p.Repo) {
-		return launchEntry{ID: p.ID, Repo: p.Repo, Consent: "none", MaxOpen: defaultOpen, Batch: defaultBatch}
+	return withTeamFile(registryPolicyFor(p))
+}
+
+// Promotion respects the same pauses and withdrawals as hand-in.
+func partnerURL(p Project) string {
+	if rules := policyFor(p); rules.agreed() && !rules.Paused {
+		return rules.ConsentURL
 	}
-	return withTeamFile(e)
+	return ""
 }
 
 // refreshPolicy makes sure the rules were read within the last hour. Sending waits when it fails:

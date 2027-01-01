@@ -205,7 +205,10 @@ func scheduler() {
 
 // canWork decides whether the AI may run right now. Returns "" when OK, else a plain reason.
 func canWork() string {
-	c := getConfig()
+	return canWorkWithConfig(getConfig())
+}
+
+func canWorkWithConfig(c Config) string {
 	if !c.SetupDone {
 		return "Finish setup first"
 	}
@@ -215,8 +218,12 @@ func canWork() string {
 	if c.Provider == "api" && !validSpendingCap(c.MoneyCap) {
 		return "Set a positive weekly spending cap in Settings before starting API work"
 	}
+	quotaMu.Lock()
+	checking := quotaRefreshing != nil
 	stMu.Lock()
 	end, limit, wk, reset, spend := st.ShiftEnd, st.LimitUntil, st.WeeklyPct, st.ResetAt, st.SpendWeek
+	fresh := codexUsageFresh()
+	quotaMu.Unlock()
 	if st.UsageProvider != "" && st.UsageProvider != c.Provider {
 		wk = -1
 	}
@@ -231,11 +238,14 @@ func canWork() string {
 	if time.Now().Before(limit) {
 		return "Out of AI usage until " + limit.Format("Mon 15:04")
 	}
+	if c.Provider == "codex" && (checking || !fresh) {
+		return "Waiting for current ChatGPT usage to protect your reserve. Check your connection and refresh usage in Settings, or wait for another check."
+	}
 	if why := paceReason(c.PaceWeek && c.Provider != "api", wk, float64(100-c.ReservePct), reset, time.Now()); why != "" {
 		return why
 	}
-	if c.Provider != "api" && wk >= 0 && wk >= float64(100-c.ReservePct) && (reset.IsZero() || time.Now().Before(reset)) {
-		return fmt.Sprintf("Keeping your last %d%% for you until the weekly reset", c.ReservePct)
+	if why := reserveReason(c, wk, reset); why != "" {
+		return why
 	}
 	if c.Provider == "api" && c.MoneyCap > 0 && spend >= c.MoneyCap {
 		return fmt.Sprintf("Spent this week's $%.2f cap", c.MoneyCap)
@@ -249,7 +259,14 @@ func canWork() string {
 	return ""
 }
 
-// stopReason re-checks, while an attempt is running, the limits that must interrupt it right away.
+func reserveReason(c Config, wk float64, reset time.Time) string {
+	if c.Provider != "api" && wk >= 0 && wk >= float64(100-c.ReservePct) && (reset.IsZero() || time.Now().Before(reset)) {
+		return fmt.Sprintf("Keeping your last %d%% for you until the weekly reset", c.ReservePct)
+	}
+	return ""
+}
+
+// stopReason enforces AI limits and returns only reasons to stop the entire runner.
 // Computer/AI activity is not a gate: the user controls Start and Pause.
 func stopReason() string {
 	c := getConfig()
@@ -261,6 +278,7 @@ func stopReason() string {
 	}
 	stMu.Lock()
 	end, spend := st.ShiftEnd, st.SpendWeek
+	enforceAILimitsLocked(c)
 	stMu.Unlock()
 	if !end.IsZero() && time.Now().After(end) {
 		go stopShift("Shift timer finished")
@@ -287,6 +305,9 @@ func tick() {
 			st.SpendWeek, st.SpendSince = 0, time.Now()
 		}
 	})
+	if getConfig().ShiftActive {
+		freshenUsage() // before deciding, so an old number cannot start work
+	}
 	if reason := canWork(); reason != "" {
 		if !getConfig().ShiftActive {
 			setLive("off", reason)

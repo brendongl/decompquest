@@ -8,18 +8,28 @@ const safeUrl = u => /^https:\/\/github\.com\//.test(String(u || '')) ? u : '';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const LOGO = (s = 22) => `<img src="${s <= 32 ? 'icon.svg' : 'logo.svg'}" width="${s}" height="${s}" alt="" style="object-fit:contain;flex-shrink:0">`;
 
+// The page is alive but the program behind it does not answer. On the same computer that nearly always means it was closed.
+const HERE = ['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname);
+const REOPEN = !HERE ? 'Make sure the computer is on and DecompQuest is open there.' : /Win/.test(navigator.platform) ? 'Open DecompQuest from the Start menu to carry on.' : 'Open DecompQuest again to carry on.';
+const LOST = `${HERE ? 'DecompQuest is not running.' : 'This device cannot reach DecompQuest.'} ${REOPEN}`;
+const keepLogo = new Image(); keepLogo.src = 'logo.svg'; // loaded now, because a closed app cannot send it any more
+const closedPage = () => `<div class="wiz closed" role="status"><div style="margin-bottom:6px">${LOGO(56)}</div><h1>${HERE ? 'DecompQuest is closed' : 'DecompQuest is offline'}</h1><p class="sub">${REOPEN} Your finished work is safe. This page comes back by itself.</p></div>`;
 async function api(path, body) {
   const opt = body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-SC': '1' }, body: JSON.stringify(body) };
+  if (path === 'api/state') opt.signal = AbortSignal.timeout(8000);
   let r;
   try { r = await fetch(path, opt); }
-  catch (err) { throw new Error('DecompQuest could not reach the service running on this computer. Check that it is still running and that this device is connected to the same network, then try again.'); }
-  const j = await r.json().catch(() => ({}));
+  catch (err) { throw new Error(LOST); }
+  const j = await r.json().catch(() => {
+    if (path === 'api/state') throw new Error(LOST);
+    return {};
+  });
   if (!r.ok) throw new Error(j.error || `DecompQuest could not finish that action. Reload the page and try again. The service returned error ${r.status}.`);
   return j;
 }
 
 let S = null;            // /api/state
-let offline = false;
+let offline = false, lostAt = 0; // lostAt: when it stopped answering
 let step = 'first';      // wizard screen, see wizard()
 let tab = 'shift';       // phone tab
 let W = { provider: null, hw: null, projects: null, filter: 'All', search: '', selected: null, games: {}, err: '', trail: [], team: {}, folders: null, library: null };
@@ -41,8 +51,22 @@ const ART = {
 // Drawn, because the pause sign is missing or tiny in many fonts.
 const ICON = { pause: '<svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="2" width="4" height="12" rx="1"/><rect x="9" y="2" width="4" height="12" rx="1"/></svg>', play: '<svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.2v11.6a.8.8 0 0 0 1.2.7l9-5.8a.8.8 0 0 0 0-1.4l-9-5.8A.8.8 0 0 0 4 2.2z"/></svg>' };
 
+let lastState = 0, nextUsageCheck = 0;
 async function refresh() {
-  try { S = await api('api/state'); offline = false; } catch (e) { offline = true; render(); return; }
+  const started = performance.now();
+  try {
+    const state = await api('api/state');
+    if (started < lastState) return;
+    S = state; lastState = started; offline = false; lostAt = 0;
+    if (W.err === LOST) W.err = '';
+  } catch (e) {
+    if (started < lastState) return;
+    offline = true; lostAt ||= started; render(); return;
+  }
+  if (S.canConfigure && S.config.setupDone && S.config.provider === 'codex' && started >= nextUsageCheck) {
+    nextUsageCheck = started + 60000;
+    api('api/usage/freshen', {}).catch(() => {}); // server checks freshness and limits retries
+  }
   window.SpareCyclesPWA?.observe(S);
   if (modal === settingsModal) { try { W.update = await api('api/update'); } catch (e) { W.update = {message: e.message}; } }
   if (['done', 'files'].includes(step) && S.canConfigure) { try { W.library = await api('api/library/status', {}); } catch (e) { W.err = e.message; } }
@@ -68,9 +92,12 @@ document.addEventListener('keydown', e => {
 });
 function html() {
   let page = '';
-  if (!S && offline) page = `<div class="wiz"><div style="margin-bottom:6px">${LOGO(56)}</div><h1>DecompQuest is offline</h1><p class="sub">This page is saved on your device, but it cannot reach DecompQuest on the computer. Make sure the computer is on and DecompQuest is running. This page will reconnect by itself.</p></div>`;
+  // An update restarts the program within a few seconds, so wait a little before saying it is closed.
+  // An open pop-up stays: it may hold a report or something half typed.
+  if (offline && (!S || !modal && performance.now() - lostAt >= 8000)) return closedPage();
+  if (!S) page = '';
   else if (S && ((!S.config.setupDone && S.canConfigure) || W.showDone || W.forceWizard)) page = wizard();
-  else if (S) page = `${offline ? '<div class="offline">Connection lost · trying again automatically…</div>' : ''}${dashboard()}${modal ? modal() : ''}`;
+  else if (S) page = `${offline ? '<div class="offline">Reconnecting…</div>' : ''}${dashboard()}${modal ? modal() : ''}`;
   const problem = W.err ? `<div class="app-error" role="alert"><div><b>DecompQuest could not finish that action</b><p>${esc(W.err)}</p></div><div class="err-acts"><button class="btn ghost sm" data-act="report">Report this</button><button class="btn ghost sm" data-act="dismiss-error">Dismiss</button></div></div>` : '';
   return problem + page;
 }
@@ -198,18 +225,34 @@ const versionWords = p => `${REGION[p.region] || p.region || 'Any'} version${p.r
 const newlyTicked = () => [...(W.selected || [])].filter(id => { const p = S.projects.find(x => x.id === id); return !(W.forceWizard && p && p.selected && p.gameOk); }).length;
 const isAvailable = p => p.available ?? !!(p.supported && !p.finished && num(p.progressPct) < 99.995);
 const teamOf = p => String(p.repo || '').split('/')[0];
+// Teams that said yes to DecompQuest work come first everywhere, with a star that leads to where they said it.
+function agreement(p) {
+  if (!p.partner || !safeUrl(p.partnerUrl) || !p.repo) return '';
+  try {
+    const url = new URL(p.partnerUrl), path = decodeURIComponent(url.pathname);
+    if (path.toLowerCase().startsWith('/' + p.repo.toLowerCase() + '/') && !path.includes('..') && !path.includes('\\')) return url.href;
+  } catch (e) { /* malformed agreement */ }
+  return '';
+}
+const partnerFirst = (a, b) => !!agreement(b) - !!agreement(a);
+function star(p, compact = false) {
+  const url = agreement(p);
+  return url ? `<a class="${compact ? 'starred' : 'pill star'}" href="${esc(url)}" target="_blank" rel="noopener noreferrer" title="See where the team said yes" aria-label="See where ${esc(teamOf(p))} said yes">★${compact ? '' : ' The team wants your help ↗'}</a>` : '';
+}
 // Several teams may rebuild the same game version. Best first: one the player already helps, then
-// teams that openly welcome AI, then the most recently active, then the furthest along.
+// teams that said yes to DecompQuest, then teams that openly welcome AI, then the most recently active, then the furthest along.
 function gameGroups(ps) {
   const groups = new Map();
   for (const p of ps) { const k = p.sha1 || p.id; groups.set(k, [...(groups.get(k) || []), p]); }
   const rank = p => (p.selected ? 2 : 0) + (p.gameOk ? 1 : 0);
-  for (const g of groups.values()) g.sort((a, b) => rank(b) - rank(a) || (b.aiPolicy === 'welcomes') - (a.aiPolicy === 'welcomes') || activityTime(b) - activityTime(a) || num(b.progressPct) - num(a.progressPct) || a.id.localeCompare(b.id));
+  for (const g of groups.values()) g.sort((a, b) => rank(b) - rank(a) || partnerFirst(a, b) || (b.aiPolicy === 'welcomes') - (a.aiPolicy === 'welcomes') || activityTime(b) - activityTime(a) || num(b.progressPct) - num(a.progressPct) || a.id.localeCompare(b.id));
   return [...groups].map(([key, teams]) => ({ key, teams, best: teams.find(p => W.team[key] === p.id) || teams[0] }));
 }
 const matchFor = id => ((W.library || {}).matches || []).find(m => m.id === id);
-const foundGroups = () => gameGroups(S.projects.filter(p => isAvailable(p) && matchFor(p.id)));
+const foundGroups = () => gameGroups(S.projects.filter(p => isAvailable(p) && matchFor(p.id))).sort((a, b) => partnerFirst(a.best, b.best));
 
+// A consent refresh can change the ranking while the player is choosing.
+const groupRow = g => projRow(g.teams.find(p => W.selected.has(p.id)) || g.best, g);
 function projRow(p, group) {
   const on = W.selected.has(p.id);
   const added = W.forceWizard && p.selected && p.gameOk;
@@ -218,7 +261,7 @@ function projRow(p, group) {
   const m = matchFor(p.id), done = num(p.nowPct ?? p.progressPct);
   const others = group ? group.teams.filter(t => t.id !== p.id) : [];
   const open = group && W.open === group.key;
-  const pills = (added ? '<span class="pill ok">✓ Already added</span>' : '') + (unsure ? '<span class="pill">AI permission unconfirmed</span>' : '') + (experimental ? '<span class="pill warn">Still being tested</span>' : '');
+  const pills = star(p) + (added ? '<span class="pill ok">✓ Already added</span>' : '') + (unsure ? '<span class="pill">AI permission unconfirmed</span>' : '') + (experimental ? '<span class="pill warn">Still being tested</span>' : '');
   return `<div class="card proj ${on ? 'sel' : ''}"><button class="proj-main" ${added ? 'disabled' : `data-act="toggleproj" data-id="${esc(p.id)}"`} role="checkbox" aria-checked="${on}">
       ${added ? '' : `<span class="chk ${on ? 'on' : ''}">${on ? '✓' : ''}</span>`}<span class="cover" style="background:${col(p.color)}">${esc(p.emoji || '🎮')}</span>
       <span class="proj-t"><b>${esc(p.game.replace(/ \(AI-assisted fork\)$/, ''))}</b><small>${esc(consoleOf(p))} · ${esc(versionWords(p))}</small></span>
@@ -226,7 +269,7 @@ function projRow(p, group) {
     <div class="proj-more ${added ? 'nochk' : ''}">${pills}${group && (step !== 'list' || on || open) ? `<button class="linkbtn" data-act="otherteams" data-k="${esc(group.key)}" aria-expanded="${!!open}">${open ? 'Hide' : others.length ? `Who rebuilds this? (${group.teams.length} teams)` : 'Who rebuilds this?'}</button>` : ''}</div>
     ${m && !m.exact ? '<small class="proj-note">The label is right. The exact version is checked when the game is copied in.</small>' : ''}
     ${experimental ? '<small class="proj-note">This one may not work on every computer.</small>' : ''}
-    ${open ? `<div class="teams"><small>${others.length ? 'These teams rebuild the same game separately. Your work goes to the one you pick.' : S.handInDisabled ? 'A team of fans. For now, your finished pieces stay on this computer.' : 'A team of fans. Your work goes to them.'}</small><div><span><b>${esc(teamOf(p))}</b><small>${m ? `Your file: ${esc(m.file)} · ` : ''}${esc(activityLabel(p))}${experimental && p.supportNote ? ' · ' + esc(p.supportNote) : ''}</small></span><a class="btn ghost sm" href="https://github.com/${esc(p.repo)}" target="_blank" rel="noopener">Their page ↗</a></div>${others.map(t => `<div><span><b>${esc(teamOf(t))}</b><small>${num(t.nowPct ?? t.progressPct).toFixed(0)}% rebuilt · ${esc(activityLabel(t))}</small></span><button class="btn ghost sm" data-act="useteam" data-k="${esc(group.key)}" data-id="${esc(t.id)}">Help this team</button></div>`).join('')}</div>` : ''}</div>`;
+    ${open ? `<div class="teams"><small>${others.length ? 'These teams rebuild the same game separately. Your work goes to the one you pick.' : S.handInDisabled ? 'A team of fans. For now, your finished pieces stay on this computer.' : 'A team of fans. Your work goes to them.'}</small><div><span><b>${esc(teamOf(p))}</b><small>${m ? `Your file: ${esc(m.file)} · ` : ''}${esc(activityLabel(p))}${experimental && p.supportNote ? ' · ' + esc(p.supportNote) : ''}</small></span><a class="btn ghost sm" href="https://github.com/${esc(p.repo)}" target="_blank" rel="noopener">Their page ↗</a></div>${others.map(t => `<div><span><b>${esc(teamOf(t))}</b> ${star(t, true)}<small>${num(t.nowPct ?? t.progressPct).toFixed(0)}% rebuilt · ${esc(activityLabel(t))}</small></span><button class="btn ghost sm" data-act="useteam" data-k="${esc(group.key)}" data-id="${esc(t.id)}">Help this team</button></div>`).join('')}</div>` : ''}</div>`;
 }
 
 function activityTime(p) { const t = Date.parse(p.lastActivity); return Number.isFinite(t) ? t : 0; }
@@ -245,7 +288,7 @@ function wMatches() {
   const unused = L.problems || [], had = W.forceWizard && gs.every(g => g.teams.some(p => p.selected && p.gameOk));
   return `${stepsBar()}
   ${DQ.scene('ready')}<h1>${had ? 'You already added ' + (gs.length === 1 ? 'this game' : 'these games') : `You can help ${gs.length === 1 ? 'this game' : `these ${gs.length} games`}`}</h1><p class="sub">${had ? 'No other game was found there that works today.' : `Found on this computer, and it is the right version.${S.handInDisabled && !W.forceWizard ? ' This early version keeps finished pieces on your computer.' : ''}`}${gs.length > 1 ? ' Untick any you want to leave out.' : ''}</p>
-  <div class="games">${gs.map(g => projRow(g.best, g)).join('')}</div>
+  <div class="games">${gs.map(groupRow).join('')}</div>
   <p class="hint links">${unused.length ? `<button class="linkbtn" data-act="unused" aria-expanded="${!!W.unused}">${unused.length === 1 ? '1 other file was left out. See why' : `${unused.length} other files were left out. See why`}</button>` : ''}<button class="linkbtn" data-act="showlist">All games that work today</button></p>
   ${W.unused ? leftOut(unused) : ''}
   ${howItKnows()}
@@ -256,8 +299,8 @@ const leftOut = ps => `<div class="card leftout">${ps.map(p => `<p><b class="mon
 /* ---------- none: nothing matched ---------- */
 const DISC_GUIDE = 'https://dolphin-emu.org/docs/guides/ripping-games/';
 function worksTable() {
-  const gs = gameGroups(S.projects.filter(isAvailable)).map(g => g.best).sort((a, b) => a.game.localeCompare(b.game));
-  return `<ul class="works">${gs.map(p => `<li><b>${esc(p.game.replace(/ \(AI-assisted fork\)$/, ''))}</b><small>${esc(consoleOf(p))} · ${esc(versionWords(p))}</small></li>`).join('')}</ul>`;
+  const gs = gameGroups(S.projects.filter(isAvailable)).map(g => g.best).sort((a, b) => partnerFirst(a, b) || a.game.localeCompare(b.game));
+  return `<ul class="works">${gs.map(p => `<li><b>${star(p, true)} ${esc(p.game.replace(/ \(AI-assisted fork\)$/, ''))}</b><small>${esc(consoleOf(p))} · ${esc(versionWords(p))}</small></li>`).join('')}</ul>`;
 }
 function wNone() {
   const L = W.library || {}, close = (L.problems || []).filter(p => p.game);
@@ -276,19 +319,19 @@ function wList() {
   const all = gameGroups(sortedProjects(S.projects.filter(isAvailable))), later = laterProjects().filter(p => p.later !== FINISHED).length;
   const consoles = ['All', ...new Set(all.map(g => consoleOf(g.best)))];
   const q = W.search.toLowerCase(), here = g => g.teams.some(p => matchFor(p.id) || p.gameOk);
-  const shown = all.filter(g => (W.filter === 'All' || consoleOf(g.best) === W.filter) && (!q || g.best.game.toLowerCase().includes(q))).sort((a, b) => here(b) - here(a));
+  const shown = all.filter(g => (W.filter === 'All' || consoleOf(g.best) === W.filter) && (!q || g.best.game.toLowerCase().includes(q))).sort((a, b) => here(b) - here(a) || partnerFirst(a.best, b.best));
   const n = newlyTicked();
   return `${stepsBar()}
   ${askRow('Games that work today', 'Tick the ones you own. You add your copy next.')}
   <div class="filters">${consoles.map(cn => `<button class="pill ${W.filter === cn ? 'ok' : ''}" data-act="filter" data-c="${esc(cn)}" aria-pressed="${W.filter === cn}">${esc(cn)}</button>`).join('')}<input id="search" class="field" type="search" placeholder="Search games" aria-label="Search games" value="${esc(W.search)}"></div>
-  <div class="games">${shown.map(g => projRow(g.teams.find(p => W.selected.has(p.id)) || g.best, g)).join('') || '<div class="card"><small>No game with that name works yet.</small></div>'}</div>
+  <div class="games">${shown.map(groupRow).join('') || '<div class="card"><small>No game with that name works yet.</small></div>'}</div>
   ${later ? `<p class="hint"><button class="linkbtn" data-act="showlater">Games that are not ready yet (${later})</button></p>` : ''}
   ${foot('savegames', n ? `Continue with ${plural(n, 'game')} →` : 'Tick at least one', true, !n)}`;
 }
 
 function laterRow(p, why = '') {
   const unsure = p.aiPolicy !== 'welcomes' && p.aiPolicy !== 'assisted';
-  return `<li><b>${esc(p.game)}</b><small>${esc(why.startsWith(consoleOf(p)) ? 'Team ' + teamOf(p) : consoleOf(p))}${unsure ? ' · AI permission unconfirmed' : ''}</small></li>`;
+  return `<li><b>${star(p, true)} ${esc(p.game)}</b><small>${esc(why.startsWith(consoleOf(p)) ? 'Team ' + teamOf(p) : consoleOf(p))}${unsure ? ' · AI permission unconfirmed' : ''}</small></li>`;
 }
 // A game one team already made ready is not "later", even when another team's version is.
 const FINISHED = 'Already fully rebuilt';
@@ -302,14 +345,16 @@ function wLater() {
   const order = [...groups].sort((a, b) => (a[0] === FINISHED) - (b[0] === FINISHED) || b[1].length - a[1].length);
   return `${stepsBar()}
   ${askRow('Coming later', 'These do not work here yet.')}
-  ${order.map(([why, ps]) => (why === FINISHED ? '<h2 class="gap">Already finished</h2>' : '') + `<details class="card latergroup"><summary>${esc(why === FINISHED ? 'Nothing left to do' : why.replace(/^(.*) games DecompQuest cannot build yet$/, (_, c) => `${S.projects.some(p => isAvailable(p) && consoleOf(p) === c) ? 'Other ' : ''}${c} games`))} <small>${plural(ps.length, 'game')}</small></summary><ul class="works">${ps.sort((a, b) => a.game.localeCompare(b.game)).map(p => laterRow(p, why)).join('')}</ul></details>`).join('')}
+  ${order.map(([why, ps]) => (why === FINISHED ? '<h2 class="gap">Already finished</h2>' : '') + `<details class="card latergroup"><summary>${esc(why === FINISHED ? 'Nothing left to do' : why.replace(/^(.*) games DecompQuest cannot build yet$/, (_, c) => `${S.projects.some(p => isAvailable(p) && consoleOf(p) === c) ? 'Other ' : ''}${c} games`))} <small>${plural(ps.length, 'game')}</small></summary><ul class="works">${ps.sort((a, b) => partnerFirst(a, b) || a.game.localeCompare(b.game)).map(p => laterRow(p, why)).join('')}</ul></details>`).join('')}
   <p class="hint">Rebuilding a game yourself? <a href="https://decompquest.com/add.html" target="_blank" rel="noopener">Add your project ↗</a></p>
   ${bar('<button class="btn ghost" data-act="back">Back</button>', '<span></span>')}`;
 }
 
+const fileProjects = () => S.projects.filter(p => p.selected).sort(partnerFirst);
+
 function wFiles() {
   const runs = c => S.projects.some(p => isAvailable(p) && p.console === c);
-  const sel = S.projects.filter(p => p.selected);
+  const sel = fileProjects();
   const allOK = sel.length && sel.every(p => p.gameOk);
   const row = p => {
     const g = W.games[p.id] || {};
@@ -321,7 +366,7 @@ function wFiles() {
     const checking = g.busy ? (g.phase === 'checking' ? '<small class="check-explanation">File copied. Now opening the disc and checking its exact version. Keep this page open. No result is known yet.</small>' : `<small class="check-explanation">${copyETA(g)} for the copy. The disc is checked after that.</small>`) : '';
     const problem = g.msg ? `<div class="game-error" role="alert"><b>${esc(g.title || 'This file cannot be used')}</b><span>${esc(g.msg)}</span></div>` : '';
     return `<div class="card filerow" data-drop="${esc(p.id)}"><div class="filerow-top"><span class="cover" style="background:${col(p.color)}">${esc(p.emoji)}</span>
-      <div class="proj-t"><b>${esc(p.game)}</b><small>${esc(consoleOf(p))} · ${esc(versionWords(p))}</small>${file ? `<small class="mono clip">${esc(file)}${g.size ? ' · ' + esc(g.size) : ''}</small>` : ''}</div>${pill}</div>${checking}${problem}</div>`;
+      <div class="proj-t"><b>${star(p, true)} ${esc(p.game)}</b><small>${esc(consoleOf(p))} · ${esc(versionWords(p))}</small>${file ? `<small class="mono clip">${esc(file)}${g.size ? ' · ' + esc(g.size) : ''}</small>` : ''}</div>${pill}</div>${checking}${problem}</div>`;
   };
   return `${stepsBar()}
   ${askRow('Add your copy of the games', 'Your AI compares its work with your copy. It stays on this computer.')}
@@ -648,7 +693,8 @@ function ago(t) {
   const s = (Date.now() - new Date(t)) / 1000;
   if (s < 3600) return Math.max(1, Math.round(s / 60)) + ' min ago';
   if (s < 86400) return Math.round(s / 3600) + ' h ago';
-  return Math.round(s / 86400) + ' days ago';
+  const d = Math.round(s / 86400);
+  return d === 1 ? '1 day ago' : d + ' days ago';
 }
 function taskCard(p) {
   const proj = S.projects.find(x => x.id === p.project) || { game: p.project };
@@ -692,12 +738,13 @@ function liveInfo() {
 
 // Three plain lines about the AI allowance. The rest waits behind "More numbers".
 function aiBox(title = '') {
-  const c = S.config, u = S.usage, M = S.machine, isApi = c.provider === 'api', stop = 100 - c.reservePct, known = isApi || u.weeklyPct >= 0;
+  const c = S.config, u = S.usage, M = S.machine, isApi = c.provider === 'api', stop = 100 - c.reservePct;
   const date = v => !v || v.startsWith('0001') ? '' : new Date(v);
-  const reset = date(u.resetAt), seen = date(u.observedAt), used = isApi ? (c.moneyCap ? Math.min(100, u.spendWeek / c.moneyCap * 100) : 0) : Math.max(0, Math.min(100, u.weeklyPct));
+  const reset = date(u.resetAt), known = isApi || u.weeklyPct >= 0 && !(reset && reset < Date.now()), seen = date(u.observedAt), used = isApi ? (c.moneyCap ? Math.min(100, u.spendWeek / c.moneyCap * 100) : 0) : Math.max(0, Math.min(100, u.weeklyPct));
   const who = c.provider === 'codex' ? 'ChatGPT' : 'Claude';
   const line = isApi ? `$${u.spendWeek.toFixed(2)} of your $${(+c.moneyCap).toFixed(2)} limit spent this week.`
     : !known ? `How much of your week is used shows here after the next piece.`
+    : seen && Date.now() - seen > 864e5 ? `${used.toFixed(0)}% of your week was used when last checked, ${ago(u.observedAt)}.`
     : used >= stop ? `${used.toFixed(0)}% of your week is used, so DecompQuest has stopped. The rest is yours.` : `${used.toFixed(0)}% of your week is used, by all your apps together.`;
   const rule = isApi ? 'DecompQuest stops when the limit is reached.' : `DecompQuest stops at ${stop}%, so ${c.reservePct}% stays yours.${reset && known ? ` A new week starts ${reset.toLocaleDateString(undefined, { weekday: 'long' })} at ${formatClock(u.resetAt)}.` : ''}`;
   const row = (k, v) => `<div class="kv"><span>${k}</span><b class="mono">${v}</b></div>`, gb = b => (b / 2 ** 30).toFixed(1);
@@ -716,13 +763,13 @@ function gameCard(p) {
     <div style="flex:1"><h2 style="font-size:17px">${esc(p.game)} <span class="pill">${esc(p.console)}</span></h2><small>Whole game rebuilt: <b class="mono" style="color:var(--ink)">${now.toFixed(1)}%</b></small></div>${status}</div>
     <div class="bar" style="margin-top:14px;height:10px"><u style="width:${now}%"></u><b style="left:${Math.max(0, now - Math.max(my, .4))}%;width:${Math.max(my, .4)}%;background:var(--acc)"></b></div>
     <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--mute);margin-top:6px"><span>rebuilt by everyone</span><span style="color:var(--acc)">▮ by you ${pct(my)}</span></div>
-    ${doing}<div class="row" style="margin-top:14px">${p.enabled && !S.shift.active && S.projects.filter(x => x.selected && x.enabled).length < 2 ? '' : p.enabled ? `<button class="btn ghost sm" data-act="gametoggle" data-id="${esc(p.id)}" data-on="0">${S.shift.active ? ICON.pause + 'Pause this game' : 'Skip this game'}</button>` : `<button class="btn sm" data-act="gametoggle" data-id="${esc(p.id)}" data-on="1">${ICON.play}Start this game</button>`}
+    ${agreement(p) ? `<p class="partner">${star(p)}</p>` : ''}${doing}<div class="row" style="margin-top:14px">${p.enabled && !S.shift.active && S.projects.filter(x => x.selected && x.enabled).length < 2 ? '' : p.enabled ? `<button class="btn ghost sm" data-act="gametoggle" data-id="${esc(p.id)}" data-on="0">${S.shift.active ? ICON.pause + 'Pause this game' : 'Skip this game'}</button>` : `<button class="btn sm" data-act="gametoggle" data-id="${esc(p.id)}" data-on="1">${ICON.play}Start this game</button>`}
     <a class="btn ghost sm" href="https://github.com/${esc(p.repo)}" target="_blank" rel="noopener">Team page ↗</a></div>${DQ.slot('gameCard', p)}</div>`;
 }
 
 function dashboard() {
   const c = S.config, I = liveInfo(), st = S.stats;
-  const mine = S.projects.filter(p => p.selected).sort((a, b) => b.enabled - a.enabled); // the game being worked on first
+  const mine = S.projects.filter(p => p.selected).sort((a, b) => partnerFirst(a, b) || b.enabled - a.enabled); // starred teams, then the game being worked on
   const top = mine.slice().sort((a, b) => (st.myPct[b.id] || 0) - (st.myPct[a.id] || 0))[0];
   const myTop = top ? st.myPct[top.id] || 0 : 0;
   const pieces = workFirst().slice(0, 12);
@@ -754,10 +801,10 @@ function dashboard() {
       ${S.canConfigure ? `<button class="card" style="border-style:dashed;text-align:center;color:var(--mute);font-size:16px" data-act="addgame">＋ Add another game</button>` : ''}</div></div>
     <div><h2 style="margin-bottom:14px">What my AI worked on</h2><div class="list">${pieces.map(taskCard).join('') || `<div class="card"><small>Nothing yet. Your AI's work shows up here, piece by piece.</small></div>`}</div></div>
   </div></div>`;
-  return d + phone(I, myTop, top, pieces, shiftBtn);
+  return d + phone(I, myTop, top, pieces, shiftBtn, mine);
 }
 
-function phone(I, myTop, top, pieces, shiftBtn) {
+function phone(I, myTop, top, pieces, shiftBtn, mine) {
   const st = S.stats, c = S.config, cm = S.community || {};
   const cur = I.cur;
   const head = `<div class="head">${LOGO(26)}<b>DecompQuest</b><span style="flex:1"></span><span class="pill ${I.dot === 'off' ? '' : I.dot === 'wait' ? 'warn' : 'ok'}">● ${I.dot === 'off' ? 'Paused' : I.dot === 'wait' ? 'Waiting' : I.label === 'On' ? 'Starting' : 'Working'}</span>${S.canConfigure ? '<button class="pill gear" data-act="settings" aria-label="Settings">⚙</button>' : ''}</div>`;
@@ -771,13 +818,13 @@ function phone(I, myTop, top, pieces, shiftBtn) {
       <div class="card"><small>Accepted by teams</small><div class="mono" style="font-size:26px;font-weight:700;color:var(--acc2)">${st.accepted}</div></div></div>` : ''}
     ${aiBox('<b>Your AI this week</b>')}
     ${`<h2 style="font-size:16px;margin-top:4px">What my AI worked on</h2>${pieces.slice(0, 4).map(taskCard).join('') || '<div class="card"><small>Nothing yet.</small></div>'}`}`;
-  else if (tab === 'games') body = `<h2 style="font-size:16px">My games</h2>${S.projects.filter(p => p.selected).map(gameCard).join('')}${S.canConfigure ? '<button class="card addgame" data-act="addgame">＋ Add another game</button>' : ''}${DQ.slot('dashboard')}`;
+  else if (tab === 'games') body = `<h2 style="font-size:16px">My games</h2>${mine.map(gameCard).join('')}${S.canConfigure ? '<button class="card addgame" data-act="addgame">＋ Add another game</button>' : ''}${DQ.slot('dashboard')}`;
   else if (tab === 'work') body = `<h2 style="font-size:16px">Everything my AI worked on</h2>${workFirst().map(taskCard).join('') || '<div class="card"><small>Nothing yet.</small></div>'}
     ${S.live.log && S.live.log.length ? `<div class="card"><small>Live activity</small><div class="loglines">${esc(S.live.log.slice(-15).join('\n'))}</div></div>` : ''}`;
   else body = `${DQ.slot('communityPanel')}
-    <h2 style="font-size:16px;margin-top:4px">How far each game is</h2>${(S.projects.some(p => p.selected) ? S.projects.filter(p => p.selected) : S.projects.filter(p => p.supported)).sort((a, b) => (b.selected ? 1 : 0) - (a.selected ? 1 : 0)).slice(0, 6).map(p => {
+    <h2 style="font-size:16px;margin-top:4px">How far each game is</h2>${(mine.length ? mine : S.projects.filter(p => p.supported).sort(partnerFirst)).slice(0, 6).map(p => {
       const now = num(p.nowPct ?? p.progressPct), g = cm.byGame && Number.isFinite(+cm.byGame[p.id]) ? pct(+cm.byGame[p.id], 1) : now.toFixed(1) + '%';
-      return `<div class="card"><div style="display:flex;gap:12px;align-items:center"><div class="cover" style="background:${col(p.color)};width:44px;height:44px;font-size:20px">${esc(p.emoji)}</div><div style="flex:1;min-width:0"><b style="font-size:15px;display:block">${esc(p.game)}</b><div class="bar" style="margin-top:8px"><u style="width:${Math.min(100, now)}%"></u></div></div><b class="mono" style="font-size:13px">${g}</b></div></div>`;
+      return `<div class="card"><div style="display:flex;gap:12px;align-items:center"><div class="cover" style="background:${col(p.color)};width:44px;height:44px;font-size:20px">${esc(p.emoji)}</div><div style="flex:1;min-width:0"><b style="font-size:15px;display:block">${star(p, true)} ${esc(p.game)}</b><div class="bar" style="margin-top:8px"><u style="width:${Math.min(100, now)}%"></u></div></div><b class="mono" style="font-size:13px">${g}</b></div></div>`;
     }).join('')}`;
   const tabs = [['shift', '⌂', 'Home'], ['games', '🎮', 'Games'], ['work', '☰', 'Work'], ...(DQ.together && DQ.together() ? [['community', '🌍', 'Everyone']] : [])];
   return `<div class="m">${head}<div class="body">${body}</div><nav class="tabbar">${tabs.map(([k, i, n]) => `<button class="${tab === k ? 'on' : ''}" data-act="tab" data-t="${k}">${i}<br>${n}</button>`).join('')}</nav></div>`;
@@ -900,7 +947,7 @@ function uploadGame(id, file) {
 }
 
 let pendingFileFor = null;
-function pendingGame() { const p = S.projects.find(p => p.selected && !p.gameOk); return p && p.id; }
+function pendingGame() { const p = fileProjects().find(p => !p.gameOk); return p && p.id; }
 
 function bind() {
   DQ.slot('bind');

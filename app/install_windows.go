@@ -268,29 +268,118 @@ func messageBox(text string, kind uintptr) uintptr {
 	return r
 }
 
-// focusAppWindow brings an open DecompQuest window to the front. A dashboard in an ordinary browser tab
-// has the browser's name after the title, so an exact title only matches our own app-style window.
-func focusAppWindow() bool {
-	var found uintptr
-	text, class := u32.NewProc("GetWindowTextW"), u32.NewProc("GetClassNameW")
-	visible := u32.NewProc("IsWindowVisible")
-	cb := syscall.NewCallback(func(h, _ uintptr) uintptr {
-		if v, _, _ := visible.Call(h); v == 0 {
+// A second launch signals the server in this Windows session. Only the server
+// chooses the URL and starts the browser, so it can find the same PID on Quit.
+func reopenEvent(port int) *uint16 {
+	name, _ := windows.UTF16PtrFromString(fmt.Sprintf(`Local\DecompQuest.Open.%d`, port))
+	return name
+}
+
+func listenForReopen(port int, url string) {
+	event, err := windows.CreateEvent(nil, 0, 0, reopenEvent(port))
+	if err != nil {
+		if event != 0 {
+			windows.CloseHandle(event)
+		}
+		logf("dashboard event: %v", err)
+		return
+	}
+	go func() {
+		defer windows.CloseHandle(event)
+		for {
+			if result, err := windows.WaitForSingleObject(event, windows.INFINITE); err != nil || result != windows.WAIT_OBJECT_0 {
+				return
+			}
+			openAppWindow(url)
+		}
+	}()
+}
+
+func reopenDashboard(port int, url string) {
+	event, err := windows.OpenEvent(windows.EVENT_MODIFY_STATE, false, reopenEvent(port))
+	if err == nil {
+		defer windows.CloseHandle(event)
+		if windows.SetEvent(event) == nil {
+			return
+		}
+	}
+	// Older or headless servers have no window manager.
+	openBrowser(url)
+}
+
+type appWindowSearch struct {
+	ownedOnly bool
+	found     uintptr
+}
+
+// Go callbacks on Windows are permanent. EnumWindows runs synchronously and
+// passes the current search to the same callback on every reopen.
+var (
+	enumAppWindow = syscall.NewCallback(matchAppWindow)
+	windowVisible = u32.NewProc("IsWindowVisible")
+	windowText    = u32.NewProc("GetWindowTextW")
+	windowClass   = u32.NewProc("GetClassNameW")
+	windowPID     = u32.NewProc("GetWindowThreadProcessId")
+)
+
+func matchAppWindow(h uintptr, search *appWindowSearch) uintptr {
+	if v, _, _ := windowVisible.Call(h); v == 0 {
+		return 1
+	}
+	var b [256]uint16
+	windowText.Call(h, uintptr(unsafe.Pointer(&b[0])), 256)
+	if syscall.UTF16ToString(b[:]) != "DecompQuest" {
+		return 1
+	}
+	windowClass.Call(h, uintptr(unsafe.Pointer(&b[0])), 256)
+	if !strings.HasPrefix(syscall.UTF16ToString(b[:]), "Chrome_WidgetWin") {
+		return 1
+	}
+	if search.ownedOnly {
+		var pid uint32
+		windowPID.Call(h, uintptr(unsafe.Pointer(&pid)))
+		if _, ok := appBrowsers.Load(int(pid)); !ok {
 			return 1
 		}
-		var b [256]uint16
-		text.Call(h, uintptr(unsafe.Pointer(&b[0])), 256)
-		if syscall.UTF16ToString(b[:]) != "DecompQuest" {
-			return 1
+	}
+	search.found = h
+	return 0
+}
+
+func findAppWindow(ownedOnly bool) uintptr {
+	search := appWindowSearch{ownedOnly: ownedOnly}
+	u32.NewProc("EnumWindows").Call(enumAppWindow, uintptr(unsafe.Pointer(&search)))
+	return search.found
+}
+
+func updateDashboardOpen() *bool {
+	open := findAppWindow(true) != 0
+	return &open
+}
+
+// On Quit or update, block reopens and let Chromium release the profile before
+// another server launches it. Never close a window owned by another instance.
+func closeAppWindow() {
+	appWindowMu.Lock()
+	defer appWindowMu.Unlock()
+	appWindowClosing = true
+	var closing uintptr
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); {
+		running := false
+		appBrowsers.Range(func(_, _ any) bool { running = true; return false })
+		if !running {
+			return
 		}
-		class.Call(h, uintptr(unsafe.Pointer(&b[0])), 256)
-		if !strings.HasPrefix(syscall.UTF16ToString(b[:]), "Chrome_WidgetWin") {
-			return 1
+		if h := findAppWindow(true); h != 0 && h != closing {
+			u32.NewProc("PostMessageW").Call(h, 0x0010, 0, 0) // WM_CLOSE
+			closing = h
 		}
-		found = h
-		return 0
-	})
-	u32.NewProc("EnumWindows").Call(cb, 0)
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+func focusAppWindow(ownedOnly bool) bool {
+	found := findAppWindow(ownedOnly)
 	if found == 0 {
 		return false
 	}

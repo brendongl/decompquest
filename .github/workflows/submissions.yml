@@ -134,6 +134,7 @@ jobs:
       statuses: write # reports the passed check to the merge rule, as above
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        id: trusted-main
         with:
           ref: main
           fetch-depth: 0 # how long something has been waiting is read from the history
@@ -146,3 +147,30 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: python3 tools/ci/review_requests.py refresh --repo "$GITHUB_REPOSITORY"
+      # This checkout is main after listing. Documentation follows separately and
+      # never enters the five-file automatic merge or its second-run comparison.
+      - name: Refresh and verify the team sections from main
+        run: |
+          python3 tools/build_site.py --readme
+          python3 site/test_site.py --published
+      - name: Propose the README updates for review
+        uses: peter-evans/create-pull-request@22a9089034f40e5a961c8808d113e2c98fb63676 # v7
+        with:
+          token: ${{ github.token }}
+          branch: automation/team-readmes
+          base: main
+          delete-branch: true
+          commit-message: Refresh teams in both READMEs
+          title: "Refresh teams in both READMEs"
+          body: "Generated from the public listing on main. Review the teams and their agreement links before merging."
+          labels: automation,human-review-required,no-auto-merge
+          add-paths: |
+            README.md
+            docs/launch/README.launch.md
+      - name: Run required checks for the README pull request and leave merging to a person
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          MAIN_SHA: ${{ steps.trusted-main.outputs.commit }}
+        run: |
+          git checkout --quiet --force "$MAIN_SHA"
+          python3 tools/ci/review_requests.py readme-checks --repo "$GITHUB_REPOSITORY"

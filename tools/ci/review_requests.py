@@ -37,6 +37,7 @@ from registry_merge import COMMIT, REPO, REVIEWED, START  # noqa: E402
 
 MOST_OPEN = 5
 PREFIX = "review/"
+README_BRANCH = "automation/team-readmes"
 CHANGED = "The build scripts changed."  # scanner/pins.go: the only reason an approval of scripts can lift
 AI_START, AI_END = "<!-- decompquest-ai:start -->", "<!-- decompquest-ai:end -->"
 AI_WAITING = "_No AI has read them yet. If this still stands here in an hour, none was available. The facts above do not need it._"
@@ -330,6 +331,20 @@ def unlock(hub: Hub, heads: dict[int, str], minutes: float, pause: float) -> lis
     return said
 
 
+def readme_checks(hub: Hub, minutes: float = 15) -> list[str]:
+    """Report CI for the workflow's README proposal. A person still has to merge it."""
+    pull = hub.pull_for(README_BRANCH)
+    if not pull or pull["state"] != "open":
+        return []
+    head = pull["head"]
+    if (pull["user"]["login"] != BOT or pull["base"]["ref"] != "main" or head["ref"] != README_BRANCH
+            or (head.get("repo") or {}).get("full_name") != hub.repo or not COMMIT.fullmatch(head["sha"])
+            or not {PERSON, STOP} <= {label["name"] for label in pull["labels"]}):
+        raise HubError("Expected the workflow's README pull request with both human review labels")
+    hub.start_checks(README_BRANCH, head["sha"])
+    return unlock(hub, {pull["number"]: head["sha"]}, minutes, 20)
+
+
 def refresh(hub: Hub, root: Path, collect: Collector, today: str = "", minutes: float = 15, pause: float = 20) -> list[str]:
     said: list[str] = []
     heads: dict[int, str] = {}
@@ -426,12 +441,17 @@ def scanner(root: Path) -> Collector:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("do", choices=["check-approvals", "refresh"])
+    parser.add_argument("do", choices=["check-approvals", "refresh", "readme-checks"])
     parser.add_argument("--repo", required=True)
     args = parser.parse_args()
     hub, root = Hub(args.repo, os.environ["GITHUB_TOKEN"]), Path(__file__).resolve().parents[2]
     try:
-        said = check_approvals(hub) if args.do == "check-approvals" else refresh(hub, root, scanner(root))
+        if args.do == "readme-checks":
+            said = readme_checks(hub)
+        elif args.do == "check-approvals":
+            said = check_approvals(hub)
+        else:
+            said = refresh(hub, root, scanner(root))
     except HubError as error:
         print(f"stopped: {error}")
         return 1

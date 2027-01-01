@@ -2,8 +2,8 @@
 """Browser acceptance test for the embedded DecompQuest PWA.
 
 The test starts the real Go app with an isolated data directory and port, then
-uses a fresh Chromium context.  It intentionally mocks only the browser's
-notification permission prompt/display surface; the manifest, service worker,
+uses a fresh Chromium context.  It mocks the notification prompt and display
+and simulates a stalled state request; the manifest, service worker,
 cache, API, UI click and offline navigation are real.
 
 Run from anywhere:
@@ -191,8 +191,34 @@ async def browser_checks(base: str) -> None:
         # live data or a blank page.
         await context.set_offline(True)
         await page.reload(wait_until="domcontentloaded")
-        await page.wait_for_selector("text=DecompQuest is offline", timeout=10_000)
+        await page.wait_for_selector("text=DecompQuest is closed", timeout=10_000)
         check(True, "offline navigation renders the cached shell and offline state")
+
+        # The same page, still open, when the program is closed: it says so, says what to do, and recovers.
+        await context.set_offline(False)
+        await page.wait_for_selector("text=DecompQuest is closed", state="detached", timeout=15_000)
+        before = await page.inner_text("#app")
+        await context.set_offline(True)
+        await page.wait_for_selector("text=DecompQuest is closed", timeout=25_000)
+        said = await page.inner_text("#app")
+        check("Open DecompQuest" in said and "Start" not in said.replace("Start menu", ""), "a closed app replaces the dashboard and its buttons")
+        await context.set_offline(False)
+        await page.wait_for_selector("text=DecompQuest is closed", state="detached", timeout=15_000)
+        check(len(before) > 40 and len(await page.inner_text("#app")) > 40, "the open page comes back by itself")
+
+        # The connection succeeds, but the service never returns the state body.
+        await page.evaluate("""() => {
+          const original = window.fetch;
+          window.fetch = (url, options) => url === 'api/state' ? new Promise((resolve, reject) => {
+            options.signal?.addEventListener('abort', () => reject(options.signal.reason));
+          }) : original(url, options);
+          window.resumeState = () => { window.fetch = original };
+        }""")
+        await page.wait_for_selector("text=DecompQuest is closed", timeout=15_000)
+        check(await page.locator("#app button").count() == 0, "pending state requests cannot leave live controls")
+        await page.evaluate("resumeState()")
+        await page.wait_for_selector(".dash", state="attached", timeout=15_000)
+        check(len(await page.inner_text("#app")) > 40, "the dashboard recovers after a stalled request")
 
         await context.close()
         await browser.close()

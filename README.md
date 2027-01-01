@@ -9,7 +9,7 @@
 [How AI builds this app](https://decompquest.com/how-its-built.html) · [Discord](https://discord.gg/2g5baCEQGQ)
 
 > **Preview beta:** Docker and Linux only. It verifies work and saves it locally. Finished pieces can only go to a
-> project whose team has agreed, and no team has yet. Windows test downloads are experimental, not supported releases. The hosted phone
+> project whose team has agreed. Windows test downloads are experimental, not supported releases. The hosted phone
 > link and macOS releases are not part of this preview.
 
 **Put your leftover AI time to work.**
@@ -31,6 +31,17 @@ that are rebuilding classic games, so they can be preserved and run anywhere, fo
    Your file never leaves your computer.
 6. **Watch it move.** A dashboard on your PC and phone shows what your AI is doing, in plain words, and how
    many % of each game you've helped rebuild. In this preview, verified work stays on your computer.
+
+## Teams that want your help
+
+These teams said yes, in public, to checked work from DecompQuest users. The app lists them first, with a star.
+The [website](https://decompquest.com/teams.html) always has the latest list.
+
+<!-- teams:start -->
+No team has said yes yet. [Be the first](https://decompquest.com/add.html).
+<!-- teams:end -->
+
+Your project belongs here? [Add one small file](https://decompquest.com/add.html). You set the limits and can stop any time.
 
 ## Watch the fight
 

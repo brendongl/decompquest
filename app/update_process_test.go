@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -71,6 +72,20 @@ func TestUpdateEnvironmentDoesNotReuseHandshake(t *testing.T) {
 	got := cleanUpdateEnvironment([]string{"PATH=test", "DECOMPQUEST_UPDATE_READY=bad", "DECOMPQUEST_UPDATE_NONCE=old"})
 	if len(got) != 1 || got[0] != "PATH=test" {
 		t.Fatalf("unexpected environment: %v", got)
+	}
+}
+
+func TestUpdateCarriesDashboardStateAcrossBackgroundRestart(t *testing.T) {
+	const key = "DECOMPQUEST_UPDATE_DASHBOARD"
+	t.Setenv(key, "stale")
+	open := false
+	job := updateJob{Executable: "app", Args: []string{"--background", "--port", "16480"}, DashboardOpen: &open}
+	for _, want := range []string{"false", "true", "false"} {
+		open = want == "true"
+		cmd := job.restartCommand()
+		if !slices.Equal(cmd.Args[1:], job.Args) || !slices.Contains(cmd.Env, key+"="+want) || slices.Contains(cmd.Env, key+"=stale") {
+			t.Fatalf("restart did not preserve the launch options and dashboard open=%s", want)
+		}
 	}
 }
 

@@ -24,6 +24,7 @@ type teamAnswer struct {
 
 var (
 	teamMu      sync.Mutex
+	teamFetch   sync.Mutex                // serialize watcher and hand-in reads without blocking policyFor
 	teamSeen    = map[string]teamAnswer{} // by consentUrl
 	teamRawBase = "https://raw.githubusercontent.com"
 )
@@ -41,7 +42,7 @@ func teamFileBranch(e launchEntry) string {
 	return branch
 }
 
-// withTeamFile lets the team's own file, as last read, replace the copy.
+// A pause in either source holds until that source clears it.
 func withTeamFile(e launchEntry) launchEntry {
 	if !e.agreed() || teamFileBranch(e) == "" {
 		return e
@@ -57,7 +58,10 @@ func withTeamFile(e launchEntry) launchEntry {
 		return launchEntry{ID: e.ID, Repo: e.Repo, Consent: "none", MaxOpen: 0, Batch: 1}
 	}
 	target := e.TargetBranch
-	e.MaxOpen, e.Batch, e.Paused, e.PauseReason, e.Rules = *f.MaxOpen, *f.Batch, f.Paused, f.PauseReason, f.Rules
+	e.MaxOpen, e.Batch, e.Rules = *f.MaxOpen, *f.Batch, f.Rules
+	if !e.Paused {
+		e.Paused, e.PauseReason = f.Paused, f.PauseReason
+	}
 	e.ClaimIssue, e.ClaimTitle, e.PullTitle, e.BranchPrefix = f.Claim == "issue", f.ClaimTitle, f.PullTitle, f.BranchPrefix
 	e.DoNotTouch, e.ExtraCheck, e.AIConditions, e.Contact, e.TargetBranch = f.DoNotTouch, f.ExtraCheck, f.AIConditions, f.Contact, f.TargetBranch
 	if e.TargetBranch != target && !e.Paused { // the code here is still from the other branch
@@ -68,15 +72,20 @@ func withTeamFile(e launchEntry) launchEntry {
 
 // refreshTeamFile makes sure the team's own file was read within the last hour. Sending waits when it fails.
 func refreshTeamFile(p Project) error {
-	e, ok := currentPolicy()[p.ID]
+	return readTeamFile(registryPolicyFor(p), false)
+}
+
+func readTeamFile(e launchEntry, cachedOnly bool) error {
 	branch := teamFileBranch(e)
-	if !ok || !strings.EqualFold(e.Repo, p.Repo) || !e.agreed() || branch == "" {
+	if !e.agreed() || branch == "" {
 		return nil // agreed in another way: the copy is all there is
 	}
+	teamFetch.Lock()
+	defer teamFetch.Unlock()
 	teamMu.Lock()
-	seen := teamSeen[e.ConsentURL]
+	seen, ok := teamSeen[e.ConsentURL]
 	teamMu.Unlock()
-	if time.Since(seen.at) < policyEvery {
+	if cachedOnly && !ok || time.Since(seen.at) < policyEvery {
 		return nil
 	}
 	parts := strings.Split(branch, "/")
@@ -105,7 +114,7 @@ func refreshTeamFile(p Project) error {
 		if f, err := teamfile.Parse(b, e.Repo); err == nil {
 			next.file = &f
 		} else {
-			logf("%s: %s cannot be used: %v", p.ID, teamfile.Name, err)
+			logf("%s: %s cannot be used: %v", e.ID, teamfile.Name, err)
 		}
 	default:
 		return errors.New("GitHub answered " + resp.Status)

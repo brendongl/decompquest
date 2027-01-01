@@ -134,7 +134,9 @@ func newMux() http.Handler {
 	get("/api/ping", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]any{"app": "sparecycles", "version": version})
 	})
-	get("/api/state", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, buildState(r)) })
+	get("/api/state", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, buildState(r))
+	})
 	get("/api/hardware", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]any{"hw": scanHardware(getConfig().WorkDir), "limitMethod": limitMethod()})
 	})
@@ -483,7 +485,7 @@ func newMux() http.Handler {
 	})
 	post("/api/quit", true, func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]bool{"ok": true})
-		go func() { time.Sleep(300 * time.Millisecond); stopShift("App closed"); os.Exit(0) }()
+		go func() { time.Sleep(300 * time.Millisecond); stopShift("App closed"); closeAppWindow(); os.Exit(0) }()
 	})
 	return mux
 }
@@ -530,6 +532,9 @@ type ProjectView struct {
 	// Available projects run on this computer; the others say why not in plain words.
 	Available bool   `json:"available"`
 	Later     string `json:"later,omitempty"`
+	// Partner: the team said yes to DecompQuest work, in public, and has not paused it. Shown first, with a star.
+	Partner    bool   `json:"partner,omitempty"`
+	PartnerURL string `json:"partnerUrl,omitempty"`
 }
 
 func buildState(r *http.Request) map[string]any {
@@ -585,6 +590,8 @@ func buildState(r *http.Request) map[string]any {
 		available := projectAvailable(p)
 		v := ProjectView{Project: p, Selected: ok && available, Enabled: ch.Enabled && available, GameOK: ch.GameOK, GameFile: ch.GameFile, NowPct: p.ProgressPct, MyPct: my[p.ID],
 			Available: available, Later: laterReason(p)}
+		v.PartnerURL = partnerURL(p)
+		v.Partner = v.PartnerURL != ""
 		if x, ok := pp[p.ID]; ok && x > 0 {
 			v.NowPct = x
 		}

@@ -6,10 +6,14 @@ from __future__ import annotations
 import copy
 import json
 import re
+import shutil
 import sys
 import tempfile
+import unittest
+from html import unescape
 from html.parser import HTMLParser
 from pathlib import Path
+from unittest.mock import patch
 from urllib.parse import urlparse
 
 SITE = Path(__file__).resolve().parent
@@ -31,10 +35,23 @@ class PageParser(HTMLParser):
         self.scripts = 0
         self.open: list[str] = []
         self.words: list[str] = []
+        self.copy: list[str] = []
+        self.markup: list[str] = []
+        self.team_list = 0
         self.title = ""
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         values = dict(attrs)
+        assert tag != "iframe", "embedded frame"
+        if tag == "ul" and values.get("class") == "teams-list":
+            self.team_list = len(self.open) + 1
+        for name, value in attrs:
+            # A GitHub project path is submitted data. Still check the actual
+            # destination below, and inspect every resource and other attribute.
+            if self.team_list and tag == "a" and name == "href" and value:
+                assert value.startswith("https://github.com/"), value
+            else:
+                self.markup.append(f"{name}={value}")
         if values.get("id"):
             self.ids.append(values["id"] or "")
         for attr in ("href", "src", "poster"):
@@ -49,10 +66,23 @@ class PageParser(HTMLParser):
 
     def handle_endtag(self, tag: str) -> None:
         assert self.open and self.open[-1] == tag, f"</{tag}> closes {self.open[-1:]}"
+        if len(self.open) == self.team_list:
+            self.team_list = 0
         self.open.pop()
 
     def handle_data(self, data: str) -> None:
         self.words.append(data)
+        # Preview claims and placeholders apply to authored copy. Only skip
+        # plain team labels, never script/style contents or nested markup.
+        if self.team_list:
+            path = self.open[self.team_list:]
+            if path == ["li", "h2"] and data.startswith("★ "):
+                return
+            if path == ["li", "p"] and data.endswith(", rebuilt by "):
+                return
+            if path == ["li", "p", "a"] and self.references[-1] == ("a", "https://github.com/" + data):
+                return
+        self.copy.append(data)
         if self.open and self.open[-1] == "title":
             self.title += data
 
@@ -196,17 +226,18 @@ def test_record() -> dict:
 
 def check_pages(out: Path) -> dict[str, PageParser]:
     pages = {path.name: parse(path) for path in out.glob("*.html")}
-    assert set(pages) == {"index.html", "faq.html", "how-its-built.html", "terms.html", "add.html", "team-file.html"}
+    assert set(pages) == {"index.html", "faq.html", "how-its-built.html", "terms.html", "add.html", "team-file.html", "teams.html"}
     for name, page in pages.items():
         raw = (out / name).read_text(encoding="utf-8")
         # Only the form for game projects may use a script, its own one, and it says how to do without.
         assert page.scripts == raw.count('<script src="add.js" defer></script>') == (name == "add.html"), f"{name}: the site must work without scripts"
-        assert "{{" not in raw, f"{name}: unfilled template value"
+        authored = " ".join(page.copy + page.markup) if name == "teams.html" else raw
+        assert "{{" not in authored, f"{name}: unfilled template value"
         assert len(page.ids) == len(set(page.ids)), f"{name}: duplicate id"
         assert HOME in raw and "https://github.com/brendongl/decompquest" in raw
-        assert "brendongl.github.io/spare-cycles" not in raw and "github.com/brendongl/spare-cycles" not in raw
-        assert not any(word in raw.lower() for word in (
-            "google-analytics", "googletagmanager", "segment.com", "plausible.io", "<iframe", "document.cookie"))
+        assert "brendongl.github.io/spare-cycles" not in authored and "github.com/brendongl/spare-cycles" not in authored
+        assert not any(word in authored.lower() for word in (
+            "google-analytics", "googletagmanager", "segment.com", "plausible.io", "document.cookie"))
         for tag, reference in page.references:
             parsed = urlparse(reference)
             if parsed.scheme or parsed.netloc:
@@ -233,7 +264,84 @@ def check_preview(out: Path) -> None:
     # Nothing that is not released yet may be advertised.
     for phrase in ("Download for Windows", "Try the demo", "one minute", "Demo recording"):
         for name, page in pages.items():
-            assert phrase not in page.text, f"{name} advertises the unreleased launch: {phrase}"
+            copy_text = " ".join(" ".join(page.copy).split()) if name == "teams.html" else page.text
+            assert phrase not in copy_text, f"{name} advertises the unreleased launch: {phrase}"
+
+
+def check_teams(root: Path) -> None:
+    """Only a public yes on the team's own repository, not paused, gets the star. The READMEs say the same."""
+    yes = {"id": "a", "repo": "them/a", "consent": "agreed", "consentUrl": "https://github.com/them/a/issues/1"}
+    rules = [yes, {**yes, "id": "b", "repo": "them/b", "consentUrl": "https://github.com/them/b/issues/2", "paused": True},
+             {"id": "c", "repo": "them/c", "consent": "none"}, {**yes, "id": "d", "repo": "them/d"}]
+    (root / "registry").mkdir(parents=True)
+    (root / "registry/launch.json").write_text(json.dumps({"schema": 1, "projects": rules}), encoding="utf-8")
+    (root / "registry/projects.json").write_text(json.dumps(
+        [{"id": key, "repo": f"them/{key}", "game": f"<Game {key}>", "console": "Wii"} for key in "abcd"]), encoding="utf-8")
+    teams = build_site.partners(root)
+    assert [team["repo"] for team in teams] == ["them/a"], teams
+    page = build_site.teams_page(teams)
+    assert "★ &lt;Game a&gt;" in page and 'href="https://github.com/them/a/issues/1"' in page
+    assert "No team has said yes yet" in build_site.teams_page([]) and "them/a" in build_site.readme_teams(teams)
+    invalid = [
+        {"consentUrl": "https://github.com/them/a/../../other/game/issues/1"},
+        {"consentUrl": "https://github.com/them/a/%2e%2e/other/issues/1"},
+        {"consentUrl": "https://user@github.com/them/a/issues/1"},
+        {"paused": 0}, {"maxOpen": 11}, {"batch": 0}, {"rules": [""]}, {"claimTitle": "Missing file"},
+        {"targetBranch": "../main"}, {"doNotTouch": ["../a"]}, {"unknown": True},
+    ]
+    for bad in [[yes, yes], [yes, {**yes, "consent": "none"}]] + [[{**yes, **change}] for change in invalid]:
+        (root / "registry/launch.json").write_text(json.dumps({"schema": 1, "projects": bad}), encoding="utf-8")
+        assert not build_site.partners(root), bad
+
+    name = '![image](https://example.org/x) [link](file) **bold** <img src="x"> &amp;'
+    (root / "registry/projects.json").write_text(json.dumps(
+        [{"id": "a", "repo": "them/a", "game": name, "console": "<Wii>"}]), encoding="utf-8")
+    (root / "registry/launch.json").write_text(json.dumps({"schema": 1, "projects": [yes]}), encoding="utf-8")
+    copy_readmes(root)
+    build_site.update_readmes(root)
+    for block in readme_blocks(root):
+        assert name in unescape(block) and "(<Wii>)" in unescape(block)
+        assert block.count("](") == 2 and "![" not in block and "<" not in block and "**bold**" not in block
+    try:
+        build_site.readme_teams([{**teams[0], "url": "javascript:alert(1)"}])
+    except build_site.SiteError:
+        pass
+    else:
+        raise AssertionError("unsafe Markdown destination")
+
+
+READMES = ("README.md", "docs/launch/README.launch.md")
+
+
+def copy_readmes(root: Path) -> None:
+    for path in READMES:
+        (root / path).parent.mkdir(exist_ok=True, parents=True)
+        shutil.copyfile(ROOT / path, root / path)
+
+
+def readme_blocks(root: Path) -> list[str]:
+    blocks = []
+    for path in READMES:
+        text = (root / path).read_text(encoding="utf-8")
+        assert text.count("<!-- teams:start -->") == text.count("<!-- teams:end -->") == 1, path
+        blocks.append(text.split("<!-- teams:start -->\n")[1].split("\n<!-- teams:end -->")[0])
+    return blocks
+
+
+def check_team_publication(root: Path) -> None:
+    # A listing PR must leave both checked-in snapshots intact. Verify publication
+    # on copies, then check the actual files in the separate README job.
+    first, second = readme_blocks(ROOT)
+    assert first and first == second, "the two README team sections disagree"
+    copy_readmes(root)
+    (root / "registry").mkdir()
+    for path in ("registry/projects.json", "registry/launch.json"):
+        shutil.copyfile(ROOT / path, root / path)
+    build_site.update_readmes(root)
+    expected = build_site.readme_teams(build_site.partners())
+    assert readme_blocks(root) == [expected, expected]
+    if "--published" in sys.argv:
+        assert readme_blocks(ROOT) == [expected, expected], "run python3 tools/build_site.py --readme"
 
 
 def check_launch(out: Path) -> None:
@@ -295,6 +403,8 @@ def main() -> None:
     with tempfile.TemporaryDirectory() as temporary:
         root = Path(temporary)
         build_site.build(record, root / "preview", "preview")
+        check_teams(root / "teams")
+        check_team_publication(root / "publication")
         check_preview(root / "preview")
         check_record_page(root / "preview")
         check_add_page(root / "preview")
@@ -317,5 +427,44 @@ def main() -> None:
           f"{len(missing)} launch placeholder(s) left)")
 
 
+class SiteTest(unittest.TestCase):
+    def test_site(self):
+        main()
+
+    def test_team_names_are_data_and_tracking_markup_is_rejected(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "registry").mkdir()
+            repo = "them/google-analytics"
+            url = f"https://github.com/{repo}/blob/main/decompquest.json"
+            row = {"id": "project", "repo": repo}
+            (root / "registry/launch.json").write_text(json.dumps({
+                "schema": 1, "projects": [{**row, "consent": "agreed", "consentUrl": url}]}))
+            title = "Try the demo {{document.cookie}} <iframe> segment.com"
+            (root / "registry/projects.json").write_text(json.dumps([{**row, "game": title, "console": "Wii"}]))
+            copy_readmes(root)
+            build_site.update_readmes(root)
+            for block in readme_blocks(root):
+                self.assertIn(url, block)
+                self.assertIn(title, unescape(block))
+            out = root / "preview"
+            with patch.object(build_site, "partners", return_value=build_site.partners(root)):
+                build_site.build(test_record(), out, "preview")
+            check_preview(out)
+            page = out / "teams.html"
+            raw = page.read_text()
+            self.assertIn(title, parse(page).text)
+            self.assertIn(f'href="{url}"', raw)
+            self.assertIn("&lt;iframe&gt;", raw)
+            for bad in ('<iframe></iframe>', '<script>document.cookie</script>',
+                        '<link rel="stylesheet" href="https://google-analytics.com/x">',
+                        '<style>body{background:url(https://plausible.io/x)}</style>',
+                        '<p onclick="track()">x</p>', '<p>Try the demo</p>', '<p>{{missing}}</p>'):
+                with self.subTest(bad=bad), self.assertRaises(AssertionError):
+                    page.write_text(raw.replace("</li>", bad + "</li>", 1))
+                    check_preview(out)
+
+
 if __name__ == "__main__":
-    main()
+    # check_team_publication reads --published from sys.argv.
+    unittest.main(argv=[sys.argv[0]])

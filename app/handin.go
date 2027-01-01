@@ -542,17 +542,26 @@ func settle(p Project) error {
 func prWatcher() {
 	last := time.Now()
 	for {
-		if !disableHandIn {
-			_ = refreshPolicy()
-		}
+		last = refreshProjectStatus(last)
 		time.Sleep(policyRetry)
-		if time.Since(last) >= 30*time.Minute {
-			last = time.Now()
-			if refreshPRs() {
-				sendStats()
-			}
+	}
+}
+
+func refreshProjectStatus(lastPRCheck time.Time) time.Time {
+	if refreshPolicy() == nil {
+		// A cached withdrawal blocks hand-in before it can reread the file.
+		// Recheck only files already consulted, keeping the last answer on error.
+		for _, p := range allProjects() {
+			_ = readTeamFile(registryPolicyFor(p), true)
 		}
 	}
+	if time.Since(lastPRCheck) < 30*time.Minute {
+		return lastPRCheck
+	}
+	if refreshPRs() {
+		sendStats()
+	}
+	return time.Now()
 }
 
 // refreshPRs reports whether any piece was accepted or closed.

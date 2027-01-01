@@ -12,6 +12,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import Mock, call
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import fake_hub  # noqa: E402
@@ -29,6 +30,39 @@ def sha(text: str) -> str:
 
 def rows(files: dict[str, str]) -> list[dict]:
     return [{"path": path, "mode": "100644", "sha": hashlib.sha1(text.encode()).hexdigest(), "size": len(text), "saved": True} for path, text in files.items()]
+
+
+class ReadmeChecksTest(unittest.TestCase):
+    def test_workflow_checks_created_and_updated_readmes_without_merging(self) -> None:
+        workflow = (Path(__file__).resolve().parents[2] / ".github/workflows/submissions.yml").read_text()
+        proposal = workflow.split("  ask:\n", 1)[1].split("branch: " + job.README_BRANCH, 1)[1]
+        self.assertIn("labels: automation,human-review-required,no-auto-merge", proposal)
+        self.assertIn('python3 tools/ci/review_requests.py readme-checks --repo "$GITHUB_REPOSITORY"', proposal)
+
+        hub = Mock(spec=Hub, repo=fake_hub.REPO)
+        hub.pull_for.return_value = None
+        self.assertEqual(job.readme_checks(hub), [])
+        hub.start_checks.assert_not_called()
+        first, updated = "a" * 40, "b" * 40
+        head = {"ref": job.README_BRANCH, "repo": {"full_name": hub.repo}, "sha": first}
+        hub.pull_for.return_value = {"number": 12, "state": "open", "user": {"login": job.BOT}, "base": {"ref": "main"},
+                                     "head": head, "labels": [{"name": job.PERSON}, {"name": job.STOP}]}
+        hub.counted.return_value = False
+        hub.wait_for_checks.side_effect = ["passed", "failed", "passed"]
+        job.readme_checks(hub)
+        head["sha"] = updated
+        job.readme_checks(hub)
+        hub.count_checks.assert_called_once_with(first, REQUEST_SUCCESS)
+        job.readme_checks(hub)
+        for index, sha in enumerate((first, updated, updated)):
+            self.assertEqual(hub.start_checks.call_args_list[index], call(job.README_BRANCH, sha))
+            self.assertEqual(hub.wait_for_checks.call_args_list[index].args[0], sha)
+        self.assertEqual(hub.count_checks.call_args_list, [call(first, REQUEST_SUCCESS), call(updated, REQUEST_SUCCESS)])
+        head["repo"] = {"full_name": "stranger/fork"}
+        with self.assertRaises(job.HubError):
+            job.readme_checks(hub)
+        self.assertEqual(hub.start_checks.call_count, 3)
+        hub.call.assert_not_called()
 
 
 class Test(unittest.TestCase):

@@ -4,12 +4,14 @@
 Runs the app in demo mode with fresh storage: no AI, game files or credentials.
 """
 import argparse
+from datetime import datetime, timezone
 import hashlib
 import json
 import os
 from pathlib import Path
 import subprocess
 import tempfile
+from urllib.parse import parse_qs, urlsplit
 
 from playwright.sync_api import sync_playwright
 from pwa_test import free_port, wait_for_app
@@ -225,6 +227,179 @@ def check_first_run(browser, app_bin, width, height):
                 proc.wait()
 
 
+def check_auto_usage(browser, base):
+    """The paused dashboard requests a refresh, then displays the next state reading."""
+    for provider, configure in [("codex", True), ("codex", False), ("claude", True), ("api", True)]:
+        page = browser.new_page(service_workers="block")
+        requests = []
+
+        def state(route):
+            data = route.fetch().json()
+            data["config"].update(provider=provider, setupDone=True)
+            data["canConfigure"] = data["canControl"] = configure
+            data["shift"]["active"] = False
+            data["usage"].update(weeklyPct=42 if requests else 11, resetAt=None,
+                                 observedAt=datetime.now(timezone.utc).isoformat() if requests else "2020-01-01T00:00:00Z")
+            route.fulfill(json=data)
+
+        def freshen(route):
+            requests.append((route.request.method, route.request.headers.get("x-sc")))
+            route.fulfill(json={})
+
+        page.route("**/api/state", state)
+        page.route("**/api/usage/freshen", freshen)
+        page.goto(base, wait_until="networkidle")
+        page.locator(".aibox:visible").first.wait_for()
+        if provider == "codex" and configure:
+            page.locator(".aibox:visible").filter(has_text="42% of your week is used").first.wait_for(timeout=10000)
+            assert requests == [("POST", "1")], requests
+        else:
+            page.evaluate("refresh()")
+            assert not requests, (provider, configure, requests)
+        page.close()
+
+
+def check_partners(browser, base, width, height):
+    page = browser.new_page(viewport={"width": width, "height": height}, service_workers="block")
+    errors = []
+    page.on("pageerror", lambda err: errors.append(str(err)))
+    agreement = "https://github.com/yes/game/issues/1"
+    checking = "https://github.com/check/game/blob/main/decompquest.json"
+    picking = paused = False
+    page.context.route("https://github.com/**", lambda route: route.fulfill(content_type="text/html", body="Agreement"))
+
+    def state(route):
+        data = route.fetch().json()
+        common = {"available": True, "supported": True, "console": "Wii", "aiPolicy": "welcomes", "enabled": True}
+        later = {**common, "available": False, "later": "Being checked before anybody's computer runs them"}
+        data["projects"] = [
+            {**common, "id": "local", "game": "Alpha", "repo": "local/game", "selected": True},
+            {**common, "id": "fork", "game": "Zoom", "repo": "fork/game", "sha1": "shared"},
+            {**common, "id": "yes", "game": "Zoom", "repo": "yes/game", "sha1": "shared", "selected": True,
+             "partner": True, "partnerUrl": agreement, "aiPolicy": "assisted"},
+            {**common, "id": "away", "game": "Beta", "repo": "away/game", "partner": True,
+             "partnerUrl": "https://github.com/away/game/blob/main/decompquest.json"},
+            {**common, "id": "bad", "game": "Abacus", "repo": "bad/game", "partner": True,
+             "partnerUrl": "https://github.com/bad/game/%2e%2e/other/issues/1"},
+            {**later, "id": "early", "game": "Aardvark", "repo": "early/game", "aiPolicy": "unconfirmed"},
+            {**later, "id": "check", "game": "Zebra", "repo": "check/game", "partner": True, "partnerUrl": checking},
+        ]
+        if picking:
+            for project in data["projects"]:
+                project["selected"] = False
+                if paused and project["id"] == "yes":
+                    project.update(partner=False, partnerUrl="")
+        route.fulfill(json=data)
+
+    def follow(selector, url=agreement):
+        link = page.locator(selector)
+        assert link.get_attribute("href") == url and link.get_attribute("target") == "_blank"
+        assert "noopener" in link.get_attribute("rel") and not link.evaluate("a => !!a.closest('button')")
+        before = page.evaluate("JSON.stringify([[...(W.selected || [])], W.team])")
+        with page.context.expect_page() as opened:
+            link.click()
+        popup = opened.value
+        popup.wait_for_load_state()
+        assert popup.url == url and popup.evaluate("window.opener === null")
+        popup.close()
+        assert page.evaluate("JSON.stringify([[...(W.selected || [])], W.team])") == before
+
+    page.route("**/api/state", state)
+    page.goto(base, wait_until="networkidle")
+    page.evaluate("clearInterval(timer)")
+    if width < 600:
+        page.locator('[data-act="tab"][data-t="games"]').click()
+    assert page.locator('.card:visible h2:has(.pill)').all_inner_texts() == ["Zoom Wii", "Alpha Wii"]
+    follow(".partner a:visible")
+    if width < 600:
+        page.evaluate("""() => {
+            S.community = {known:true};
+            for (let i = 0; i < 5; i++) S.projects.unshift({...S.projects[0], id:'extra'+i, game:'Extra '+i});
+            render();
+        }""")
+        page.locator('[data-act="tab"][data-t="community"]').click()
+        games = page.locator(".m .body h2 ~ .card b:not(.mono)").all_inner_texts()
+        assert len(games) == 6 and games[0] == "★ Zoom", games
+        follow(".m .body a.starred")
+        page.evaluate("refresh()")
+    page.evaluate("""() => {
+        S.projects.forEach(p => p.selected = false);
+        W.forceWizard = true; step = 'matches';
+        W.library = {matches:['local','fork','yes'].map(id => ({id, exact:true}))};
+        W.selected = new Set(foundGroups().map(g => g.best.id)); render();
+    }""")
+
+    def ids():
+        return page.locator('.proj-main').evaluate_all("rows => rows.map(row => row.dataset.id)")
+
+    assert ids() == ["yes", "local"] and page.evaluate("[...W.selected]") == ["yes", "local"]
+    follow(".proj-more a.star")
+    page.locator('[data-act="showlist"]').click()
+    assert ids() == ["yes", "local", "away", "bad"], "locally found games first, partners first within each group"
+    assert page.locator(".proj-more a.star").count() == 2
+    follow(".proj:first-child a.star")
+    page.locator('[data-act="otherteams"][data-k="shared"]').click()
+    page.locator('[data-act="useteam"][data-id="fork"]').click()
+    page.locator('[data-act="otherteams"][data-k="shared"]').click()
+    follow(".teams a.starred")
+    assert page.evaluate("W.team.shared") == "fork"
+    page.evaluate("W.team = {}; W.library = {}; step = 'none'; render()")
+    assert page.locator(".works li b").all_inner_texts() == ["★ Beta", "★ Zoom", "Abacus", "Alpha"]
+    follow(".works li:nth-child(2) a.starred")
+    page.evaluate("go('later')")
+    page.locator(".latergroup summary").click()
+    assert "Being checked" in page.locator(".latergroup summary").inner_text()
+    assert page.locator(".latergroup li b").all_inner_texts() == ["★ Zebra", "Aardvark"]
+    assert "AI permission unconfirmed" in page.locator(".latergroup li").last.inner_text()
+    follow(".latergroup a.starred", checking)
+
+    page.route("**/api/projects/select", lambda route: route.fulfill(json={}))
+    page.locator('[data-act="back"]').click()
+    page.locator('[data-act="showlist"]').click()
+    for game in ["local", "yes"]:
+        page.locator(f'.proj-main[data-id="{game}"]').click()
+    with page.expect_request("**/api/projects/select") as selected:
+        page.locator('[data-act="savegames"]').click()
+    assert selected.value.post_data_json["ids"] == ["local", "yes"]
+    page.locator(".filerow").first.wait_for()
+    assert page.locator(".filerow .proj-t b").all_inner_texts() == ["★ Zoom", "Alpha"]
+    follow(".filerow:first-child a.starred")
+    page.route("**/api/game/upload?*", lambda route: route.fulfill(json={"ok": True}))
+    for method in ("picker", "drop"):
+        with page.expect_request("**/api/game/upload?*") as upload, page.expect_response("**/api/state"):
+            if method == "picker":
+                with page.expect_file_chooser() as chooser:
+                    page.locator("#drop").click()
+                chooser.value.set_files({"name": "zoom.iso", "mimeType": "application/octet-stream", "buffer": b"test"})
+            else:
+                page.locator("#drop").evaluate("""el => {
+                    const dataTransfer = new DataTransfer();
+                    dataTransfer.items.add(new File(['test'], 'zoom.iso'));
+                    el.dispatchEvent(new DragEvent('drop', {dataTransfer}));
+                }""")
+        assert parse_qs(urlsplit(upload.value.url).query)["project"] == ["yes"], method
+        page.locator('.filerow:first-child [data-act="choosefile"]').wait_for()
+
+    picking = True
+    page.evaluate("""() => {
+        step = 'find'; W.team = {};
+        W.library = {done:true, matches:['fork','yes'].map(id => ({id, exact:true}))};
+        return watchScan();
+    }""")
+    assert ids() == ["yes"]
+    paused = True
+    page.evaluate("refresh()")
+    assert page.evaluate("foundGroups()[0].best.id") == "fork"
+    assert ids() == ["yes"] and page.locator(".proj-main").get_attribute("aria-checked") == "true"
+    assert page.locator(".proj-more a.star").count() == 0
+    page.route("**/api/library/import", lambda route: route.fulfill(json={}))
+    with page.expect_request("**/api/projects/select") as selected, page.expect_request("**/api/library/import") as imported:
+        page.locator('[data-act="usematches"]').click()
+    assert selected.value.post_data_json["ids"] == imported.value.post_data_json["ids"] == ["yes"]
+    assert not errors, errors
+    page.close()
+
+
 def main():
     args = argparse.ArgumentParser()
     args.add_argument("--app-bin", required=True)
@@ -247,8 +422,11 @@ def main():
             with sync_playwright() as p:
                 browser = p.chromium.launch()
                 try:
+                    if opts.part != "first-run":
+                        check_auto_usage(browser, base)
                     for width, height in [(1440, 900), (390, 844)] if opts.part != "settings" else []:
                         check_first_run(browser, opts.app_bin, width, height)
+                        check_partners(browser, base, width, height)
                     for width, height in [(900, 820), (390, 844)] if opts.part != "first-run" else []:
                         page = browser.new_page(viewport={"width": width, "height": height})
                         errors = []
@@ -482,6 +660,12 @@ def main():
                         assert 'Interrupted' in page.evaluate("statusPill({status:'tricky', note:'Paused before it finished'})")
                         page.evaluate("S.usage.weeklyPct = 16; S.usage.observedAt = new Date().toISOString(); render()")
                         assert '16% of your week is used' in page.locator('#app').inner_text()
+                        assert 'Leftover used for games' not in page.locator('#app').inner_text()
+                        page.evaluate("S.usage.observedAt = new Date(Date.now() - 3 * 864e5).toISOString(); render()")
+                        assert 'was used when last checked, 3 days ago' in page.locator('#app').inner_text()
+                        page.evaluate("S.usage.resetAt = new Date(Date.now() - 864e5).toISOString(); render()")
+                        assert 'shows here after the next piece' in page.locator('#app').inner_text()
+                        assert page.evaluate("getComputedStyle(document.documentElement).colorScheme") == 'dark'
                         assert 'Leftover used for games' not in page.locator('#app').inner_text()
                         # What the pages say has to agree with what is going on.
                         said = page.evaluate("""() => {

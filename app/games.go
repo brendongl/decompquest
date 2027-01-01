@@ -11,8 +11,9 @@ import (
 )
 
 var (
-	lives   = map[string]*Live{}              // project -> what is happening there; guarded by stMu
-	runners = map[string]context.CancelFunc{} // projects being worked on now; guarded by stMu
+	lives    = map[string]*Live{}                       // project -> what is happening there; guarded by stMu
+	runners  = map[string]context.CancelFunc{}          // projects being worked on now; guarded by stMu
+	sessions = map[context.Context]context.CancelFunc{} // AI calls only, guarded by stMu
 
 	checkMu sync.Mutex // rechecks of waiting pieces share folders and maps, so they run one at a time
 	toolsMu sync.Mutex // two games must not install the same tool at once
@@ -123,6 +124,42 @@ func launch(id string, work func(ctx context.Context)) {
 		go watchLimits(ctx, cancel, id)
 		work(ctx)
 	}()
+}
+
+// AI calls share the runner's cancellation, but a quota stop must leave the
+// runner free to verify completed work, including other pieces in the same game.
+func runAISession(ctx context.Context, c Config, piece *Piece, run func(context.Context) RunResult) (RunResult, bool) {
+	ai, cancel := context.WithCancel(ctx)
+	defer cancel()
+	stMu.Lock()
+	sessions[ai] = cancel
+	stMu.Unlock()
+	defer func() {
+		stMu.Lock()
+		delete(sessions, ai)
+		stMu.Unlock()
+	}()
+	// Register before the final check so a concurrent refresh cannot miss us.
+	current := getConfig()
+	if ai.Err() != nil || current.Provider != c.Provider || canWorkWithConfig(current) != "" {
+		return RunResult{WeeklyPct: -1}, true
+	}
+	res := run(ai)
+	interrupted := ai.Err() != nil
+	noteUsage(c, piece, res)
+	return res, interrupted
+}
+
+// Caller holds stMu. A new reading or a change to the user's reserve can
+// stop every active session without cancelling local builds.
+func enforceAILimitsLocked(c Config) {
+	reserved := (st.UsageProvider == "" || st.UsageProvider == c.Provider) && reserveReason(c, st.WeeklyPct, st.ResetAt) != ""
+	exhausted := (st.LimitProvider == "" || st.LimitProvider == c.Provider) && time.Now().Before(st.LimitUntil)
+	if reserved || exhausted {
+		for _, cancel := range sessions {
+			cancel()
+		}
+	}
 }
 
 // watchLimits stops an attempt halfway when a limit is hit.

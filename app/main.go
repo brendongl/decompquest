@@ -1,7 +1,9 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"net"
@@ -44,6 +46,10 @@ func main() {
 	portable := flag.Bool("portable", false, "run from this folder without installing (Windows)")
 	disableHandInFlag := flag.Bool("disable-hand-in", false, "verify work but never submit it (safe testing)")
 	flag.Parse()
+	if open, err := strconv.ParseBool(os.Getenv("DECOMPQUEST_UPDATE_DASHBOARD")); err == nil {
+		*background = !open
+		os.Unsetenv("DECOMPQUEST_UPDATE_DASHBOARD")
+	}
 	disableHandIn = handInBuild != "true" || *disableHandInFlag || os.Getenv("SPARECYCLES_DISABLE_HANDIN") == "1"
 	if v := os.Getenv("SPARECYCLES_DATA"); v != "" && *data == "" {
 		*data = v
@@ -77,8 +83,8 @@ func main() {
 		_ = json.NewDecoder(resp.Body).Decode(&pi)
 		resp.Body.Close()
 		if pi.App == "sparecycles" {
-			if !*noWindow {
-				openAppWindow(url)
+			if !*noWindow && !*background {
+				reopenDashboard(*port, url)
 			}
 			return
 		}
@@ -113,6 +119,7 @@ func main() {
 		fmt.Printf("Open from another computer: http://<this-machine>:%d/?k=%s\n", *port, getConfig().LinkSecret)
 	}
 	if *demo {
+		readCodexUsage = func(context.Context) (accountQuota, error) { return accountQuota{}, errors.New("not in demo mode") }
 		startDemo()
 	} else {
 		go scheduler()
@@ -130,8 +137,11 @@ func main() {
 			loadProjects()
 		}
 	}()
-	if !*noWindow && !*background {
-		go func() { time.Sleep(400 * time.Millisecond); openAppWindow(url) }()
+	if !*noWindow {
+		listenForReopen(*port, url)
+		if !*background {
+			go func() { time.Sleep(400 * time.Millisecond); openAppWindow(url) }()
+		}
 	}
 	go func() { _ = http.Serve(ln, h) }()
 	confirmUpdateStartup()

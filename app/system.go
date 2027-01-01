@@ -3,11 +3,13 @@ package main
 import (
 	"fmt"
 	"log"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -44,16 +46,27 @@ func openBrowser(u string) {
 	_ = c.Start()
 }
 
+var appBrowsers sync.Map // live browser processes started by this instance, keyed by PID
+var appWindowMu sync.Mutex
+var appWindowClosing bool
+
 // openAppWindow shows the UI in an app-style window (Edge/Chrome --app), else a browser tab.
 func openAppWindow(u string) {
-	if focusAppWindow() {
+	appWindowMu.Lock()
+	defer appWindowMu.Unlock()
+	if appWindowClosing || focusAppWindow(true) {
 		return
 	}
 	profile := filepath.Join(dataDir, "window")
+	// Chromium shares a process between windows using the same profile.
+	if addr, err := url.Parse(u); runtime.GOOS == "windows" && err == nil && addr.Port() != "6420" {
+		profile = filepath.Join(profile, addr.Port())
+	}
 	args := []string{"--app=" + u, "--user-data-dir=" + profile, "--window-size=900,820", "--no-first-run", "--no-default-browser-check"}
 	var cands []string
 	switch runtime.GOOS {
 	case "windows":
+		args = append(args, "--disable-background-mode") // release the dedicated profile after WM_CLOSE
 		for _, base := range []string{os.Getenv("ProgramFiles(x86)"), os.Getenv("ProgramFiles"), os.Getenv("LocalAppData")} {
 			if base == "" {
 				continue
@@ -77,6 +90,12 @@ func openAppWindow(u string) {
 		if fileExists(c) {
 			cmd := exec.Command(c, args...) // visible window: must not be hidden
 			if err := cmd.Start(); err == nil {
+				pid := cmd.Process.Pid
+				appBrowsers.Store(pid, cmd)
+				go func() {
+					_ = cmd.Wait()
+					appBrowsers.CompareAndDelete(pid, cmd)
+				}()
 				return
 			}
 		}
