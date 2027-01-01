@@ -16,10 +16,14 @@ const keepLogo = new Image(); keepLogo.src = 'logo.svg'; // loaded now, because 
 const closedPage = () => `<div class="wiz closed" role="status"><div style="margin-bottom:6px">${LOGO(56)}</div><h1>${HERE ? 'DecompQuest is closed' : 'DecompQuest is offline'}</h1><p class="sub">${REOPEN} Your finished work is safe. This page comes back by itself.</p></div>`;
 async function api(path, body) {
   const opt = body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-SC': '1' }, body: JSON.stringify(body) };
+  if (path === 'api/state') opt.signal = AbortSignal.timeout(8000);
   let r;
   try { r = await fetch(path, opt); }
   catch (err) { throw new Error(LOST); }
-  const j = await r.json().catch(() => ({}));
+  const j = await r.json().catch(() => {
+    if (path === 'api/state') throw new Error(LOST);
+    return {};
+  });
   if (!r.ok) throw new Error(j.error || `DecompQuest could not finish that action. Reload the page and try again. The service returned error ${r.status}.`);
   return j;
 }
@@ -47,8 +51,22 @@ const ART = {
 // Drawn, because the pause sign is missing or tiny in many fonts.
 const ICON = { pause: '<svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="2" width="4" height="12" rx="1"/><rect x="9" y="2" width="4" height="12" rx="1"/></svg>', play: '<svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.2v11.6a.8.8 0 0 0 1.2.7l9-5.8a.8.8 0 0 0 0-1.4l-9-5.8A.8.8 0 0 0 4 2.2z"/></svg>' };
 
+let lastState = 0, nextUsageCheck = 0;
 async function refresh() {
-  try { S = await api('api/state'); offline = false; lostAt = 0; if (W.err === LOST) W.err = ''; } catch (e) { offline = true; lostAt ||= Date.now(); render(); return; }
+  const started = performance.now();
+  try {
+    const state = await api('api/state');
+    if (started < lastState) return;
+    S = state; lastState = started; offline = false; lostAt = 0;
+    if (W.err === LOST) W.err = '';
+  } catch (e) {
+    if (started < lastState) return;
+    offline = true; lostAt ||= started; render(); return;
+  }
+  if (S.canConfigure && S.config.setupDone && S.config.provider === 'codex' && started >= nextUsageCheck) {
+    nextUsageCheck = started + 60000;
+    api('api/usage/freshen', {}).catch(() => {}); // server checks freshness and limits retries
+  }
   window.SpareCyclesPWA?.observe(S);
   if (modal === settingsModal) { try { W.update = await api('api/update'); } catch (e) { W.update = {message: e.message}; } }
   if (['done', 'files'].includes(step) && S.canConfigure) { try { W.library = await api('api/library/status', {}); } catch (e) { W.err = e.message; } }
@@ -76,7 +94,7 @@ function html() {
   let page = '';
   // An update restarts the program within a few seconds, so wait a little before saying it is closed.
   // An open pop-up stays: it may hold a report or something half typed.
-  if (offline && (!S || !modal && Date.now() - lostAt > 8000)) return closedPage();
+  if (offline && (!S || !modal && performance.now() - lostAt >= 8000)) return closedPage();
   if (!S) page = '';
   else if (S && ((!S.config.setupDone && S.canConfigure) || W.showDone || W.forceWizard)) page = wizard();
   else if (S) page = `${offline ? '<div class="offline">Reconnecting…</div>' : ''}${dashboard()}${modal ? modal() : ''}`;
@@ -208,8 +226,19 @@ const newlyTicked = () => [...(W.selected || [])].filter(id => { const p = S.pro
 const isAvailable = p => p.available ?? !!(p.supported && !p.finished && num(p.progressPct) < 99.995);
 const teamOf = p => String(p.repo || '').split('/')[0];
 // Teams that said yes to DecompQuest work come first everywhere, with a star that leads to where they said it.
-const partnerFirst = (a, b) => !!b.partner - !!a.partner;
-const star = p => p.partner ? '<span class="pill star">★ The team wants your help</span>' : '';
+function agreement(p) {
+  if (!p.partner || !safeUrl(p.partnerUrl) || !p.repo) return '';
+  try {
+    const url = new URL(p.partnerUrl), path = decodeURIComponent(url.pathname);
+    if (path.toLowerCase().startsWith('/' + p.repo.toLowerCase() + '/') && !path.includes('..') && !path.includes('\\')) return url.href;
+  } catch (e) { /* malformed agreement */ }
+  return '';
+}
+const partnerFirst = (a, b) => !!agreement(b) - !!agreement(a);
+function star(p, compact = false) {
+  const url = agreement(p);
+  return url ? `<a class="${compact ? 'starred' : 'pill star'}" href="${esc(url)}" target="_blank" rel="noopener noreferrer" title="See where the team said yes" aria-label="See where ${esc(teamOf(p))} said yes">★${compact ? '' : ' The team wants your help ↗'}</a>` : '';
+}
 // Several teams may rebuild the same game version. Best first: one the player already helps, then
 // teams that said yes to DecompQuest, then teams that openly welcome AI, then the most recently active, then the furthest along.
 function gameGroups(ps) {
@@ -238,7 +267,7 @@ function projRow(p, group) {
     <div class="proj-more ${added ? 'nochk' : ''}">${pills}${group && (step !== 'list' || on || open) ? `<button class="linkbtn" data-act="otherteams" data-k="${esc(group.key)}" aria-expanded="${!!open}">${open ? 'Hide' : others.length ? `Who rebuilds this? (${group.teams.length} teams)` : 'Who rebuilds this?'}</button>` : ''}</div>
     ${m && !m.exact ? '<small class="proj-note">The label is right. The exact version is checked when the game is copied in.</small>' : ''}
     ${experimental ? '<small class="proj-note">This one may not work on every computer.</small>' : ''}
-    ${open ? `<div class="teams"><small>${others.length ? 'These teams rebuild the same game separately. Your work goes to the one you pick.' : S.handInDisabled ? 'A team of fans. For now, your finished pieces stay on this computer.' : 'A team of fans. Your work goes to them.'}</small><div><span><b>${esc(teamOf(p))}</b><small>${m ? `Your file: ${esc(m.file)} · ` : ''}${esc(activityLabel(p))}${experimental && p.supportNote ? ' · ' + esc(p.supportNote) : ''}</small></span><a class="btn ghost sm" href="https://github.com/${esc(p.repo)}" target="_blank" rel="noopener">Their page ↗</a></div>${others.map(t => `<div><span><b>${esc(teamOf(t))}</b><small>${num(t.nowPct ?? t.progressPct).toFixed(0)}% rebuilt · ${esc(activityLabel(t))}</small></span><button class="btn ghost sm" data-act="useteam" data-k="${esc(group.key)}" data-id="${esc(t.id)}">Help this team</button></div>`).join('')}</div>` : ''}</div>`;
+    ${open ? `<div class="teams"><small>${others.length ? 'These teams rebuild the same game separately. Your work goes to the one you pick.' : S.handInDisabled ? 'A team of fans. For now, your finished pieces stay on this computer.' : 'A team of fans. Your work goes to them.'}</small><div><span><b>${esc(teamOf(p))}</b><small>${m ? `Your file: ${esc(m.file)} · ` : ''}${esc(activityLabel(p))}${experimental && p.supportNote ? ' · ' + esc(p.supportNote) : ''}</small></span><a class="btn ghost sm" href="https://github.com/${esc(p.repo)}" target="_blank" rel="noopener">Their page ↗</a></div>${others.map(t => `<div><span><b>${esc(teamOf(t))}</b> ${star(t, true)}<small>${num(t.nowPct ?? t.progressPct).toFixed(0)}% rebuilt · ${esc(activityLabel(t))}</small></span><button class="btn ghost sm" data-act="useteam" data-k="${esc(group.key)}" data-id="${esc(t.id)}">Help this team</button></div>`).join('')}</div>` : ''}</div>`;
 }
 
 function activityTime(p) { const t = Date.parse(p.lastActivity); return Number.isFinite(t) ? t : 0; }
@@ -269,7 +298,7 @@ const leftOut = ps => `<div class="card leftout">${ps.map(p => `<p><b class="mon
 const DISC_GUIDE = 'https://dolphin-emu.org/docs/guides/ripping-games/';
 function worksTable() {
   const gs = gameGroups(S.projects.filter(isAvailable)).map(g => g.best).sort((a, b) => partnerFirst(a, b) || a.game.localeCompare(b.game));
-  return `<ul class="works">${gs.map(p => `<li><b>${p.partner ? '<span class="starred" title="The team wants your help">★</span> ' : ''}${esc(p.game.replace(/ \(AI-assisted fork\)$/, ''))}</b><small>${esc(consoleOf(p))} · ${esc(versionWords(p))}</small></li>`).join('')}</ul>`;
+  return `<ul class="works">${gs.map(p => `<li><b>${star(p, true)} ${esc(p.game.replace(/ \(AI-assisted fork\)$/, ''))}</b><small>${esc(consoleOf(p))} · ${esc(versionWords(p))}</small></li>`).join('')}</ul>`;
 }
 function wNone() {
   const L = W.library || {}, close = (L.problems || []).filter(p => p.game);
@@ -730,7 +759,7 @@ function gameCard(p) {
     <div style="flex:1"><h2 style="font-size:17px">${esc(p.game)} <span class="pill">${esc(p.console)}</span></h2><small>Whole game rebuilt: <b class="mono" style="color:var(--ink)">${now.toFixed(1)}%</b></small></div>${status}</div>
     <div class="bar" style="margin-top:14px;height:10px"><u style="width:${now}%"></u><b style="left:${Math.max(0, now - Math.max(my, .4))}%;width:${Math.max(my, .4)}%;background:var(--acc)"></b></div>
     <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--mute);margin-top:6px"><span>rebuilt by everyone</span><span style="color:var(--acc)">▮ by you ${pct(my)}</span></div>
-    ${p.partner ? `<p class="partner">${star(p)}${safeUrl(p.partnerUrl) ? `<a href="${esc(safeUrl(p.partnerUrl))}" target="_blank" rel="noopener">They said yes here ↗</a>` : ''}</p>` : ''}${doing}<div class="row" style="margin-top:14px">${p.enabled && !S.shift.active && S.projects.filter(x => x.selected && x.enabled).length < 2 ? '' : p.enabled ? `<button class="btn ghost sm" data-act="gametoggle" data-id="${esc(p.id)}" data-on="0">${S.shift.active ? ICON.pause + 'Pause this game' : 'Skip this game'}</button>` : `<button class="btn sm" data-act="gametoggle" data-id="${esc(p.id)}" data-on="1">${ICON.play}Start this game</button>`}
+    ${agreement(p) ? `<p class="partner">${star(p)}</p>` : ''}${doing}<div class="row" style="margin-top:14px">${p.enabled && !S.shift.active && S.projects.filter(x => x.selected && x.enabled).length < 2 ? '' : p.enabled ? `<button class="btn ghost sm" data-act="gametoggle" data-id="${esc(p.id)}" data-on="0">${S.shift.active ? ICON.pause + 'Pause this game' : 'Skip this game'}</button>` : `<button class="btn sm" data-act="gametoggle" data-id="${esc(p.id)}" data-on="1">${ICON.play}Start this game</button>`}
     <a class="btn ghost sm" href="https://github.com/${esc(p.repo)}" target="_blank" rel="noopener">Team page ↗</a></div>${DQ.slot('gameCard', p)}</div>`;
 }
 
@@ -768,10 +797,10 @@ function dashboard() {
       ${S.canConfigure ? `<button class="card" style="border-style:dashed;text-align:center;color:var(--mute);font-size:16px" data-act="addgame">＋ Add another game</button>` : ''}</div></div>
     <div><h2 style="margin-bottom:14px">What my AI worked on</h2><div class="list">${pieces.map(taskCard).join('') || `<div class="card"><small>Nothing yet. Your AI's work shows up here, piece by piece.</small></div>`}</div></div>
   </div></div>`;
-  return d + phone(I, myTop, top, pieces, shiftBtn);
+  return d + phone(I, myTop, top, pieces, shiftBtn, mine);
 }
 
-function phone(I, myTop, top, pieces, shiftBtn) {
+function phone(I, myTop, top, pieces, shiftBtn, mine) {
   const st = S.stats, c = S.config, cm = S.community || {};
   const cur = I.cur;
   const head = `<div class="head">${LOGO(26)}<b>DecompQuest</b><span style="flex:1"></span><span class="pill ${I.dot === 'off' ? '' : I.dot === 'wait' ? 'warn' : 'ok'}">● ${I.dot === 'off' ? 'Paused' : I.dot === 'wait' ? 'Waiting' : I.label === 'On' ? 'Starting' : 'Working'}</span>${S.canConfigure ? '<button class="pill gear" data-act="settings" aria-label="Settings">⚙</button>' : ''}</div>`;
@@ -785,7 +814,7 @@ function phone(I, myTop, top, pieces, shiftBtn) {
       <div class="card"><small>Accepted by teams</small><div class="mono" style="font-size:26px;font-weight:700;color:var(--acc2)">${st.accepted}</div></div></div>` : ''}
     ${aiBox('<b>Your AI this week</b>')}
     ${`<h2 style="font-size:16px;margin-top:4px">What my AI worked on</h2>${pieces.slice(0, 4).map(taskCard).join('') || '<div class="card"><small>Nothing yet.</small></div>'}`}`;
-  else if (tab === 'games') body = `<h2 style="font-size:16px">My games</h2>${S.projects.filter(p => p.selected).map(gameCard).join('')}${S.canConfigure ? '<button class="card addgame" data-act="addgame">＋ Add another game</button>' : ''}${DQ.slot('dashboard')}`;
+  else if (tab === 'games') body = `<h2 style="font-size:16px">My games</h2>${mine.map(gameCard).join('')}${S.canConfigure ? '<button class="card addgame" data-act="addgame">＋ Add another game</button>' : ''}${DQ.slot('dashboard')}`;
   else if (tab === 'work') body = `<h2 style="font-size:16px">Everything my AI worked on</h2>${workFirst().map(taskCard).join('') || '<div class="card"><small>Nothing yet.</small></div>'}
     ${S.live.log && S.live.log.length ? `<div class="card"><small>Live activity</small><div class="loglines">${esc(S.live.log.slice(-15).join('\n'))}</div></div>` : ''}`;
   else body = `${DQ.slot('communityPanel')}

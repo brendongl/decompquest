@@ -225,6 +225,76 @@ def check_first_run(browser, app_bin, width, height):
                 proc.wait()
 
 
+def check_partners(browser, base, width, height):
+    page = browser.new_page(viewport={"width": width, "height": height}, service_workers="block")
+    errors = []
+    page.on("pageerror", lambda err: errors.append(str(err)))
+    agreement = "https://github.com/yes/game/issues/1"
+    page.context.route("https://github.com/**", lambda route: route.fulfill(content_type="text/html", body="Agreement"))
+
+    def state(route):
+        data = route.fetch().json()
+        common = {"available": True, "supported": True, "console": "Wii", "aiPolicy": "welcomes", "enabled": True}
+        data["projects"] = [
+            {**common, "id": "local", "game": "Alpha", "repo": "local/game", "selected": True},
+            {**common, "id": "fork", "game": "Zoom", "repo": "fork/game", "sha1": "shared"},
+            {**common, "id": "yes", "game": "Zoom", "repo": "yes/game", "sha1": "shared", "selected": True,
+             "partner": True, "partnerUrl": agreement, "aiPolicy": "assisted"},
+            {**common, "id": "away", "game": "Beta", "repo": "away/game", "partner": True,
+             "partnerUrl": "https://github.com/away/game/blob/main/decompquest.json"},
+            {**common, "id": "bad", "game": "Abacus", "repo": "bad/game", "partner": True,
+             "partnerUrl": "https://github.com/bad/game/%2e%2e/other/issues/1"},
+        ]
+        route.fulfill(json=data)
+
+    def follow(selector):
+        link = page.locator(selector)
+        assert link.get_attribute("href") == agreement and link.get_attribute("target") == "_blank"
+        assert "noopener" in link.get_attribute("rel") and not link.evaluate("a => !!a.closest('button')")
+        before = page.evaluate("JSON.stringify([[...(W.selected || [])], W.team])")
+        with page.context.expect_page() as opened:
+            link.click()
+        popup = opened.value
+        popup.wait_for_load_state()
+        assert popup.url == agreement and popup.evaluate("window.opener === null")
+        popup.close()
+        assert page.evaluate("JSON.stringify([[...(W.selected || [])], W.team])") == before
+
+    page.route("**/api/state", state)
+    page.goto(base, wait_until="networkidle")
+    page.evaluate("clearInterval(timer)")
+    if width < 600:
+        page.locator('[data-act="tab"][data-t="games"]').click()
+    assert page.locator('.card:visible h2:has(.pill)').all_inner_texts() == ["Zoom Wii", "Alpha Wii"]
+    follow(".partner a:visible")
+    page.evaluate("""() => {
+        S.projects.forEach(p => p.selected = false);
+        W.forceWizard = true; step = 'matches';
+        W.library = {matches:['local','fork','yes'].map(id => ({id, exact:true}))};
+        W.selected = new Set(foundGroups().map(g => g.best.id)); render();
+    }""")
+
+    def ids():
+        return page.locator('.proj-main').evaluate_all("rows => rows.map(row => row.dataset.id)")
+
+    assert ids() == ["yes", "local"] and page.evaluate("[...W.selected]") == ["yes", "local"]
+    follow(".proj-more a.star")
+    page.locator('[data-act="showlist"]').click()
+    assert ids() == ["yes", "local", "away", "bad"], "locally found games first, partners first within each group"
+    assert page.locator(".proj-more a.star").count() == 2
+    follow(".proj:first-child a.star")
+    page.locator('[data-act="otherteams"][data-k="shared"]').click()
+    page.locator('[data-act="useteam"][data-id="fork"]').click()
+    page.locator('[data-act="otherteams"][data-k="shared"]').click()
+    follow(".teams a.starred")
+    assert page.evaluate("W.team.shared") == "fork"
+    page.evaluate("W.team = {}; W.library = {}; step = 'none'; render()")
+    assert page.locator(".works li b").all_inner_texts() == ["★ Beta", "★ Zoom", "Abacus", "Alpha"]
+    follow(".works li:nth-child(2) a.starred")
+    assert not errors, errors
+    page.close()
+
+
 def main():
     args = argparse.ArgumentParser()
     args.add_argument("--app-bin", required=True)
@@ -249,6 +319,7 @@ def main():
                 try:
                     for width, height in [(1440, 900), (390, 844)] if opts.part != "settings" else []:
                         check_first_run(browser, opts.app_bin, width, height)
+                        check_partners(browser, base, width, height)
                     for width, height in [(900, 820), (390, 844)] if opts.part != "first-run" else []:
                         page = browser.new_page(viewport={"width": width, "height": height})
                         errors = []
@@ -482,6 +553,7 @@ def main():
                         assert 'Interrupted' in page.evaluate("statusPill({status:'tricky', note:'Paused before it finished'})")
                         page.evaluate("S.usage.weeklyPct = 16; S.usage.observedAt = new Date().toISOString(); render()")
                         assert '16% of your week is used' in page.locator('#app').inner_text()
+                        assert 'Leftover used for games' not in page.locator('#app').inner_text()
                         page.evaluate("S.usage.observedAt = new Date(Date.now() - 3 * 864e5).toISOString(); render()")
                         assert 'was used when last checked, 3 days ago' in page.locator('#app').inner_text()
                         page.evaluate("S.usage.resetAt = new Date(Date.now() - 864e5).toISOString(); render()")

@@ -215,8 +215,12 @@ func canWork() string {
 	if c.Provider == "api" && !validSpendingCap(c.MoneyCap) {
 		return "Set a positive weekly spending cap in Settings before starting API work"
 	}
+	quotaMu.Lock()
+	checking := quotaRefreshing != nil
 	stMu.Lock()
 	end, limit, wk, reset, spend := st.ShiftEnd, st.LimitUntil, st.WeeklyPct, st.ResetAt, st.SpendWeek
+	fresh := codexUsageFresh()
+	quotaMu.Unlock()
 	if st.UsageProvider != "" && st.UsageProvider != c.Provider {
 		wk = -1
 	}
@@ -230,6 +234,9 @@ func canWork() string {
 	}
 	if time.Now().Before(limit) {
 		return "Out of AI usage until " + limit.Format("Mon 15:04")
+	}
+	if c.Provider == "codex" && (checking || !fresh) {
+		return "Waiting for current ChatGPT usage to protect your reserve. Check your connection and refresh usage in Settings, or wait for another check."
 	}
 	if why := paceReason(c.PaceWeek && c.Provider != "api", wk, float64(100-c.ReservePct), reset, time.Now()); why != "" {
 		return why

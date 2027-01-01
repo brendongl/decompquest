@@ -9,7 +9,7 @@
 [How AI builds this app](https://decompquest.com/how-its-built.html) · [Discord](https://discord.gg/2g5baCEQGQ)
 
 > **Preview beta:** Docker and Linux only. It verifies work and saves it locally. Finished pieces can only go to a
-> project whose team has agreed, and no team has yet. Windows test downloads are experimental, not supported releases. The hosted phone
+> project whose team has agreed. Windows test downloads are experimental, not supported releases. The hosted phone
 > link and macOS releases are not part of this preview.
 
 **Put your leftover AI time to work.**

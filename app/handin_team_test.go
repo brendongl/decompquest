@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -155,5 +157,41 @@ func TestOnlyATeamThatSaidYesIsStarred(t *testing.T) {
 	_ = refreshPolicy()
 	if on, _ := star(); on {
 		t.Fatal("a team that never said yes is starred")
+	}
+}
+
+func TestPreviewWatcherRefreshesPartnersWithoutHandIn(t *testing.T) {
+	isolateShift(t)
+	oldTransport, oldOff := http.DefaultTransport, disableHandIn
+	oldPolicy, seen, tried := pol, polSeen, polTried
+	t.Cleanup(func() {
+		http.DefaultTransport, disableHandIn = oldTransport, oldOff
+		pol, polSeen, polTried = oldPolicy, seen, tried
+	})
+	disableHandIn = true
+	var rules string
+	http.DefaultTransport = toolDownloadTransport(func(r *http.Request) (*http.Response, error) {
+		if r.Method != http.MethodGet || r.URL.String() != launchURL() {
+			t.Fatalf("unexpected request: %s %s", r.Method, r.URL)
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(rules))}, nil
+	})
+	p := Project{ID: "game", Repo: "them/game"}
+	withProjects(t, p.ID)
+	projMu.Lock()
+	projects[0] = p
+	projMu.Unlock()
+	req := httptest.NewRequest(http.MethodGet, "http://localhost/api/state", nil)
+	for _, paused := range []bool{false, true, false} {
+		rules = fmt.Sprintf(testRules, 3, 1, fmt.Sprintf(`,"paused":%t`, paused))
+		polSeen, polTried = time.Time{}, time.Time{}
+		refreshProjectStatus(time.Now())
+		v := buildState(req)["projects"].([]ProjectView)[0]
+		if v.Partner == paused || (v.PartnerURL != "") == paused {
+			t.Fatalf("paused=%v, partner=%v link=%q", paused, v.Partner, v.PartnerURL)
+		}
+		if e := policyFor(p); !e.agreed() || e.Paused != paused || handInGate(p).Code != "disabled" {
+			t.Fatalf("paused=%v, got %+v", paused, e)
+		}
 	}
 }

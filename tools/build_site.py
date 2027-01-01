@@ -20,6 +20,7 @@ import shutil
 import statistics
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote, unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 SITE = ROOT / "site"
@@ -116,15 +117,75 @@ def faq(markdown: str, name: str = "Questions and answers", contents: str = "Que
 
 # ---------- teams that said yes ----------
 
+# Match launchEntry.check in app/handin_policy.go. A malformed row must never
+# promote a team, even if another row for the same id would have passed.
+TEXT_LIMITS = {"pauseReason": 200, "extraCheck": 200, "aiConditions": 200, "contact": 40,
+               "progressUrl": 200, "claimTitle": 120, "pullTitle": 120}
+RULE_FIELDS = {"id", "repo", "consent", "consentUrl", "maxOpen", "batch", "paused", "rules",
+               "claimIssue", "branchPrefix", "targetBranch", "doNotTouch", *TEXT_LIMITS}
+
+
+def consent_link(repo: str, url: str) -> bool:
+    if not (isinstance(repo, str) and re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo)
+            and ".." not in repo and "." not in repo.split("/")):
+        return False
+    if not isinstance(url, str) or not url.startswith("https://github.com/") or not url.isprintable():
+        return False
+    path = urlsplit(url).path
+    decoded = unquote(path)
+    return (decoded.lower().startswith(f"/{repo.lower()}/") and ".." not in decoded and "\\" not in decoded
+            and not re.search(r"%(?![0-9a-fA-F]{2})", path))
+
+
+def promotable(row: dict) -> bool:
+    def plain(value, limit):
+        return isinstance(value, str) and value.isprintable() and len(value.encode()) <= limit
+
+    if (row.keys() - RULE_FIELDS or row.get("consent") != "agreed" or row.get("paused", False) is not False
+            or type(row.get("claimIssue", False)) is not bool
+            or not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,40}", row["id"])
+            or not consent_link(row.get("repo"), row.get("consentUrl"))):
+        return False
+    for name, low, high in (("maxOpen", 0, 10), ("batch", 1, 50)):
+        value = row.get(name, 3)
+        if type(value) is not int or not low <= value <= high:
+            return False
+    if any(not plain(row.get(key, ""), n) for key, n in TEXT_LIMITS.items()):
+        return False
+    for key in ("claimTitle", "pullTitle"):
+        title = row.get(key, "")
+        if re.search(r"[{}]", re.sub(r"\{(?:file|count)\}", "", title)) or (key == "claimTitle" and title and "{file}" not in title):
+            return False
+    prefix, branch = row.get("branchPrefix", ""), row.get("targetBranch", "")
+    if not isinstance(prefix, str) or prefix and not re.fullmatch(r"[a-z][a-z0-9-]{0,19}/", prefix):
+        return False
+    if not isinstance(branch, str) or branch and (not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_./-]{0,99}", branch)
+                                                  or ".." in branch or "//" in branch or branch.endswith(("/", ".", ".lock"))):
+        return False
+    rules, paths = row.get("rules", []), row.get("doNotTouch", [])
+    return (isinstance(rules, list) and len(rules) <= 10 and all(r and plain(r, 200) for r in rules)
+            and isinstance(paths, list) and len(paths) <= 30
+            and all(isinstance(p, str) and re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.*+/ -]{0,119}", p)
+                    and ".." not in p and "//" not in p for p in paths))
+
+
 def partners(root: Path = ROOT) -> list[dict[str, str]]:
     """Teams whose public yes is on record and not paused: the same rule the app uses for its star."""
     games = {(item["id"], item["repo"].lower()): item for item in json.loads((root / "registry/projects.json").read_text(encoding="utf-8"))}
+    policy = json.loads((root / "registry/launch.json").read_text(encoding="utf-8"))
+    if (not isinstance(policy, dict) or policy.keys() != {"schema", "projects"} or type(policy["schema"]) is not int
+            or policy["schema"] != 1 or not isinstance(policy["projects"], list) or not 1 <= len(policy["projects"]) <= 2000):
+        return []
+    unique = {}
+    for row in policy["projects"]:
+        if isinstance(row, dict) and isinstance(row.get("id"), str):
+            unique[row["id"]] = None if row["id"] in unique else row
     found = []
-    for rule in json.loads((root / "registry/launch.json").read_text(encoding="utf-8"))["projects"]:
-        game = games.get((rule["id"], rule["repo"].lower()))
-        url = rule.get("consentUrl", "")
-        if rule["consent"] == "agreed" and not rule.get("paused") and game and url.lower().startswith(f"https://github.com/{rule['repo'].lower()}/"):
-            found.append({"game": game["game"], "console": game["console"], "repo": rule["repo"], "url": url})
+    for rule in unique.values():
+        if rule and promotable(rule):
+            game = games.get((rule["id"], rule["repo"].lower()))
+            if game:
+                found.append({"game": game["game"], "console": game["console"], "repo": rule["repo"], "url": rule["consentUrl"]})
     return sorted(found, key=lambda item: item["game"].lower())
 
 
@@ -142,19 +203,30 @@ def teams_page(teams: list[dict[str, str]]) -> str:
             'page. You set the limits, and deleting the file stops everything. <a href="add.html">Add your project</a></p></section></div></div>')
 
 
+def markdown_text(text: str) -> str:
+    # Character references render literally without creating markup, mentions or autolinks.
+    return "".join(c if c.isalnum() or c == " " else f"&#{ord(c)};" for c in text)
+
+
 def readme_teams(teams: list[dict[str, str]]) -> str:
-    if not teams:
-        return "No team has said yes yet. [Be the first](https://decompquest.com/add.html)."
-    return "\n".join(f"- ★ **{team['game']}** ({team['console']}): [{team['repo']}](https://github.com/{team['repo']}) "
-                     f"([they said yes here]({team['url']}))" for team in teams)
+    rows = []
+    for team in teams:
+        repo, url = team["repo"], team["url"]
+        if not consent_link(repo, url):
+            raise SiteError("Invalid team agreement link")
+        url = quote(url, safe="/:#?=%+-_&").replace("&", "&amp;")
+        rows.append(f"- ★ **{markdown_text(team['game'])}** ({markdown_text(team['console'])}): "
+                    f"[{repo}](https://github.com/{repo}) ([they said yes here]({url}))")
+    return "\n".join(rows) or "No team has said yes yet. [Be the first](https://decompquest.com/add.html)."
 
 
-def update_readmes() -> None:
-    for path in (ROOT / "README.md", LAUNCH_README):
+def update_readmes(root: Path = ROOT) -> None:
+    block = readme_teams(partners(root))
+    for path in (root / "README.md", root / LAUNCH_README.relative_to(ROOT)):
         text = path.read_text(encoding="utf-8")
         new, changed = re.subn(r"(<!-- teams:start -->\n).*?(\n<!-- teams:end -->)",
-                               lambda found: found[1] + readme_teams(partners()) + found[2], text, flags=re.S)
-        if changed != 1:
+                               lambda found: found[1] + block + found[2], text, flags=re.S)
+        if changed != 1 or text.count("<!-- teams:start -->") != 1 or text.count("<!-- teams:end -->") != 1:
             raise SiteError(f"{path} needs exactly one teams block")
         path.write_text(new, encoding="utf-8")
 

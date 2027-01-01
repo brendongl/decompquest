@@ -146,3 +146,23 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: python3 tools/ci/review_requests.py refresh --repo "$GITHUB_REPOSITORY"
+      # This checkout is main after listing. Documentation follows separately and
+      # never enters the five-file automatic merge or its second-run comparison.
+      - name: Refresh and verify the team sections from main
+        run: |
+          python3 tools/build_site.py --readme
+          python3 site/test_site.py --published
+      - name: Propose the README updates for review
+        uses: peter-evans/create-pull-request@22a9089034f40e5a961c8808d113e2c98fb63676 # v7
+        with:
+          token: ${{ github.token }}
+          branch: automation/team-readmes
+          base: main
+          delete-branch: true
+          commit-message: Refresh teams in both READMEs
+          title: "Refresh teams in both READMEs"
+          body: "Generated from the public listing on main. Review the teams and their agreement links before merging."
+          labels: automation,human-review-required,no-auto-merge
+          add-paths: |
+            README.md
+            docs/launch/README.launch.md

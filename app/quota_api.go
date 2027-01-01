@@ -9,14 +9,19 @@ import (
 )
 
 var quotaMu sync.Mutex
-var quotaRefreshing bool
+var quotaRefreshing chan struct{} // closed after the reading has been applied
 var quotaLastAttempt time.Time
 var quotaLastAuto time.Time
 var readCodexUsage = refreshCodexQuota // tests replace it
 
 // checkCodexUsage reads the account's usage and keeps it. The caller has already set quotaRefreshing.
 func checkCodexUsage(ctx context.Context) (accountQuota, int, error) {
-	defer func() { quotaMu.Lock(); quotaRefreshing = false; quotaMu.Unlock() }()
+	defer func() {
+		quotaMu.Lock()
+		close(quotaRefreshing)
+		quotaRefreshing = nil
+		quotaMu.Unlock()
+	}()
 	if !beginUpdateActivity() {
 		return accountQuota{}, 409, errors.New("Wait for the app update to finish before checking usage.")
 	}
@@ -46,6 +51,13 @@ func checkCodexUsage(ctx context.Context) (accountQuota, int, error) {
 	return q, 200, nil
 }
 
+// Caller holds stMu. Keep old readings for display only.
+func codexUsageFresh() bool {
+	age := time.Since(st.UsageAt)
+	return st.UsageProvider == "codex" && st.WeeklyPct >= 0 && st.WeeklyPct <= 100 &&
+		age >= 0 && age < time.Hour && (st.ResetAt.IsZero() || time.Now().Before(st.ResetAt))
+}
+
 // freshenUsage replaces a reading older than an hour. Other apps use the same week, so an old
 // number is wrong on the home screen and could let work start past the user's own limit.
 // The check itself uses none of the plan. After a failed check it waits 15 minutes.
@@ -54,18 +66,20 @@ func freshenUsage() {
 	if !c.SetupDone || c.Provider != "codex" {
 		return
 	}
-	stMu.Lock()
-	fresh := st.UsageProvider == "codex" && time.Since(st.UsageAt) < time.Hour
-	stMu.Unlock()
-	if fresh {
+	quotaMu.Lock()
+	if done := quotaRefreshing; done != nil {
+		quotaMu.Unlock()
+		<-done
 		return
 	}
-	quotaMu.Lock()
-	if quotaRefreshing || time.Since(quotaLastAuto) < 15*time.Minute {
+	stMu.Lock()
+	fresh := codexUsageFresh()
+	stMu.Unlock()
+	if fresh || time.Since(quotaLastAuto) < 15*time.Minute {
 		quotaMu.Unlock()
 		return
 	}
-	quotaRefreshing, quotaLastAuto = true, time.Now()
+	quotaRefreshing, quotaLastAuto = make(chan struct{}), time.Now()
 	quotaMu.Unlock()
 	if _, _, err := checkCodexUsage(context.Background()); err != nil {
 		logf("usage check: %v", err)
@@ -73,18 +87,22 @@ func freshenUsage() {
 }
 
 func registerQuotaRoutes(post func(string, bool, func(http.ResponseWriter, *http.Request))) {
+	post("/api/usage/freshen", true, func(w http.ResponseWriter, r *http.Request) {
+		freshenUsage()
+		writeJSON(w, struct{}{})
+	})
 	post("/api/usage/refresh", true, func(w http.ResponseWriter, r *http.Request) {
 		if getConfig().Provider != "codex" {
 			httpErr(w, 400, "Live refresh is available for connected Codex accounts. Claude usage is shown when its CLI reports it; API spending is tracked locally. Unknown usage is not zero.")
 			return
 		}
 		quotaMu.Lock()
-		if quotaRefreshing || time.Since(quotaLastAttempt) < time.Minute {
+		if quotaRefreshing != nil || time.Since(quotaLastAttempt) < time.Minute {
 			quotaMu.Unlock()
 			httpErr(w, 429, "Wait a minute before checking account usage again. This avoids repeatedly contacting your provider.")
 			return
 		}
-		quotaRefreshing, quotaLastAttempt = true, time.Now()
+		quotaRefreshing, quotaLastAttempt = make(chan struct{}), time.Now()
 		quotaMu.Unlock()
 		q, code, err := checkCodexUsage(r.Context())
 		if err != nil {

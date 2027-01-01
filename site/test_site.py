@@ -6,8 +6,11 @@ from __future__ import annotations
 import copy
 import json
 import re
+import shutil
 import sys
 import tempfile
+import unittest
+from html import unescape
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urlparse
@@ -250,9 +253,66 @@ def check_teams(root: Path) -> None:
     page = build_site.teams_page(teams)
     assert "★ &lt;Game a&gt;" in page and 'href="https://github.com/them/a/issues/1"' in page
     assert "No team has said yes yet" in build_site.teams_page([]) and "them/a" in build_site.readme_teams(teams)
-    for path in ("README.md", "docs/launch/README.launch.md"):
-        assert build_site.readme_teams(build_site.partners()) in (ROOT / path).read_text(encoding="utf-8"), \
-            f"{path}: run python3 tools/build_site.py --readme"
+    invalid = [
+        {"consentUrl": "https://github.com/them/a/../../other/game/issues/1"},
+        {"consentUrl": "https://github.com/them/a/%2e%2e/other/issues/1"},
+        {"consentUrl": "https://user@github.com/them/a/issues/1"},
+        {"paused": 0}, {"maxOpen": 11}, {"batch": 0}, {"rules": [""]}, {"claimTitle": "Missing file"},
+        {"targetBranch": "../main"}, {"doNotTouch": ["../a"]}, {"unknown": True},
+    ]
+    for bad in [[yes, yes], [yes, {**yes, "consent": "none"}]] + [[{**yes, **change}] for change in invalid]:
+        (root / "registry/launch.json").write_text(json.dumps({"schema": 1, "projects": bad}), encoding="utf-8")
+        assert not build_site.partners(root), bad
+
+    name = '![image](https://example.org/x) [link](file) **bold** <img src="x"> &amp;'
+    (root / "registry/projects.json").write_text(json.dumps(
+        [{"id": "a", "repo": "them/a", "game": name, "console": "<Wii>"}]), encoding="utf-8")
+    (root / "registry/launch.json").write_text(json.dumps({"schema": 1, "projects": [yes]}), encoding="utf-8")
+    copy_readmes(root)
+    build_site.update_readmes(root)
+    for block in readme_blocks(root):
+        assert name in unescape(block) and "(<Wii>)" in unescape(block)
+        assert block.count("](") == 2 and "![" not in block and "<" not in block and "**bold**" not in block
+    try:
+        build_site.readme_teams([{**teams[0], "url": "javascript:alert(1)"}])
+    except build_site.SiteError:
+        pass
+    else:
+        raise AssertionError("unsafe Markdown destination")
+
+
+READMES = ("README.md", "docs/launch/README.launch.md")
+
+
+def copy_readmes(root: Path) -> None:
+    for path in READMES:
+        (root / path).parent.mkdir(exist_ok=True, parents=True)
+        shutil.copyfile(ROOT / path, root / path)
+
+
+def readme_blocks(root: Path) -> list[str]:
+    blocks = []
+    for path in READMES:
+        text = (root / path).read_text(encoding="utf-8")
+        assert text.count("<!-- teams:start -->") == text.count("<!-- teams:end -->") == 1, path
+        blocks.append(text.split("<!-- teams:start -->\n")[1].split("\n<!-- teams:end -->")[0])
+    return blocks
+
+
+def check_team_publication(root: Path) -> None:
+    # A listing PR must leave both checked-in snapshots intact. Verify publication
+    # on copies, then check the actual files in the separate README job.
+    first, second = readme_blocks(ROOT)
+    assert first and first == second, "the two README team sections disagree"
+    copy_readmes(root)
+    (root / "registry").mkdir()
+    for path in ("registry/projects.json", "registry/launch.json"):
+        shutil.copyfile(ROOT / path, root / path)
+    build_site.update_readmes(root)
+    expected = build_site.readme_teams(build_site.partners())
+    assert readme_blocks(root) == [expected, expected]
+    if "--published" in sys.argv:
+        assert readme_blocks(ROOT) == [expected, expected], "run python3 tools/build_site.py --readme"
 
 
 def check_launch(out: Path) -> None:
@@ -315,6 +375,7 @@ def main() -> None:
         root = Path(temporary)
         build_site.build(record, root / "preview", "preview")
         check_teams(root / "teams")
+        check_team_publication(root / "publication")
         check_preview(root / "preview")
         check_record_page(root / "preview")
         check_add_page(root / "preview")
@@ -335,6 +396,11 @@ def main() -> None:
     check_readmes(config["mode"])
     print(f"Static site contract passed (live mode: {config['mode']}; "
           f"{len(missing)} launch placeholder(s) left)")
+
+
+class SiteTest(unittest.TestCase):
+    def test_site(self):
+        main()
 
 
 if __name__ == "__main__":

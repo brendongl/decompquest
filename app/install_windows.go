@@ -268,9 +268,9 @@ func messageBox(text string, kind uintptr) uintptr {
 	return r
 }
 
-// focusAppWindow brings an open DecompQuest window to the front. A dashboard in an ordinary browser tab
-// has the browser's name after the title, so an exact title only matches our own app-style window.
-func findAppWindow() uintptr {
+// A second launch can focus an existing window. Only the instance that started
+// the browser may close it, even when several windows have the same title.
+func findAppWindow(ownedOnly bool) uintptr {
 	var found uintptr
 	text, class := u32.NewProc("GetWindowTextW"), u32.NewProc("GetClassNameW")
 	visible := u32.NewProc("IsWindowVisible")
@@ -287,6 +287,13 @@ func findAppWindow() uintptr {
 		if !strings.HasPrefix(syscall.UTF16ToString(b[:]), "Chrome_WidgetWin") {
 			return 1
 		}
+		if ownedOnly {
+			var pid uint32
+			u32.NewProc("GetWindowThreadProcessId").Call(h, uintptr(unsafe.Pointer(&pid)))
+			if _, ok := appBrowsers.Load(int(pid)); !ok {
+				return 1
+			}
+		}
 		found = h
 		return 0
 	})
@@ -296,13 +303,13 @@ func findAppWindow() uintptr {
 
 // closeAppWindow: after Quit the window would stay open with nothing behind it.
 func closeAppWindow() {
-	if h := findAppWindow(); h != 0 {
+	if h := findAppWindow(true); h != 0 {
 		u32.NewProc("PostMessageW").Call(h, 0x0010, 0, 0) // WM_CLOSE
 	}
 }
 
-func focusAppWindow() bool {
-	found := findAppWindow()
+func focusAppWindow(ownedOnly bool) bool {
+	found := findAppWindow(ownedOnly)
 	if found == 0 {
 		return false
 	}

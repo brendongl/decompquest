@@ -12,6 +12,8 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import build_site  # noqa: E402
 import registry_merge as merge  # noqa: E402
 
 PIN, NEXT, SCRIPTS = "a" * 40, "b" * 40, "c" * 64
@@ -61,6 +63,35 @@ class Test(unittest.TestCase):
         moved = self.edit(lambda d: d["projects"][1].update(progressPct=50, lastActivity="later"))
         self.assertTrue(self.judge(state(False), state(), moved)["safe"], "progress may differ between two runs")
         self.assertFalse(self.judge(state(False), state(), self.edit(lambda d: d["projects"][1].update(pin=NEXT)))["safe"])
+
+    def test_team_publication_follows_registry_only_merges(self) -> None:
+        previous = self.write("empty", state(False))
+        readmes = ("README.md", "docs/launch/README.launch.md")
+        for name in readmes:
+            (previous / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(build_site.ROOT / name, previous / name)
+        build_site.update_readmes(previous)
+        paused = self.edit(lambda d: d["rules"][1].update(paused=True))
+        withdrawn = state()
+        withdrawn["rules"][1] = {**OTHER_RULES, "id": "quest", "repo": "team/quest"}
+        withdrawn["subs"][0]["agreed"] = False
+        for step, data, promote in (("first", state(), True), ("pause", paused, False),
+                                    ("resume", state(), True), ("withdraw", withdrawn, False)):
+            head = self.write(step, data)
+            for name in readmes:
+                (head / name).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(previous / name, head / name)
+            again = self.write(step + "-again", data) if promote else None
+            changed = merge.changed_files(previous, head)
+            result = merge.check(previous, head, again, changed)
+            self.assertTrue(result["safe"], result)
+            self.assertEqual(result["stops_only"], not promote)
+            self.assertEqual(RULES["consentUrl"] in build_site.teams_page(build_site.partners(head)), promote)
+            build_site.update_readmes(head)
+            for name in readmes:
+                self.assertEqual(RULES["consentUrl"] in (head / name).read_text(encoding="utf-8"), promote)
+            self.assertFalse(merge.check(previous, head, again, merge.changed_files(previous, head))["safe"])
+            previous = head
 
     def test_a_checked_commit_moves_only_with_the_same_scripts(self) -> None:
         def move(d, **pin):

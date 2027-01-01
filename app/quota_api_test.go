@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -82,5 +83,117 @@ func TestOldUsageIsReadAgainBeforeWorkIsAllowed(t *testing.T) {
 	freshenUsage()
 	if calls != 2 || st.WeeklyPct != 31 {
 		t.Fatalf("a failed check must keep the reading and not repeat at once: %d calls, %.0f%%", calls, st.WeeklyPct)
+	}
+}
+
+func staleCodex(t *testing.T, reader func(context.Context) (accountQuota, error)) {
+	t.Helper()
+	isolateShift(t)
+	cfg.Provider = "codex"
+	st.WeeklyPct, st.UsageProvider, st.UsageAt = 31, "codex", time.Now().Add(-2*time.Hour)
+	old, auto, manual := readCodexUsage, quotaLastAuto, quotaLastAttempt
+	readCodexUsage, quotaLastAuto, quotaLastAttempt = reader, time.Time{}, time.Time{}
+	t.Cleanup(func() { readCodexUsage, quotaLastAuto, quotaLastAttempt = old, auto, manual })
+}
+
+func TestUnverifiedCodexUsageDefersWorkDuringCooldown(t *testing.T) {
+	for _, failure := range []error{errors.New("offline"), nil} {
+		t.Run(fmt.Sprint(failure), func(t *testing.T) {
+			calls := 0
+			staleCodex(t, func(context.Context) (accountQuota, error) {
+				calls++
+				if calls > 1 {
+					return accountQuota{Provider: "codex", ObservedAt: time.Now(), WeeklyPercent: 40}, nil
+				}
+				return accountQuota{Provider: "codex", ObservedAt: time.Now(), WeeklyPercent: -1}, failure
+			})
+			startShift(1)
+			for i := 0; i < 2; i++ {
+				tick()
+				if calls != 1 || st.WeeklyPct != 31 || canWork() == "" || !strings.Contains(live.Reason, "reserve") {
+					t.Fatalf("unverified usage allowed: calls=%d usage=%v reason=%q", calls, st.WeeklyPct, live.Reason)
+				}
+			}
+			quotaLastAuto = time.Now().Add(-16 * time.Minute)
+			freshenUsage()
+			if calls != 2 || st.WeeklyPct != 40 || canWork() != "" {
+				t.Fatalf("verified retry did not allow work: calls=%d usage=%v reason=%q", calls, st.WeeklyPct, canWork())
+			}
+		})
+	}
+}
+
+func TestStartWaitsForDashboardUsage(t *testing.T) {
+	started, release := make(chan struct{}), make(chan struct{})
+	staleCodex(t, func(context.Context) (accountQuota, error) {
+		close(started)
+		<-release
+		return accountQuota{Provider: "codex", ObservedAt: time.Now(), WeeklyPercent: 80}, nil
+	})
+	r := httptest.NewRequest(http.MethodPost, "http://localhost/api/usage/freshen", nil)
+	r.Header.Set("X-SC", "1")
+	w := httptest.NewRecorder()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		newMux().ServeHTTP(w, r)
+	}()
+	select {
+	case <-started:
+	case <-done:
+		t.Fatalf("dashboard check not started: %d", w.Code)
+	}
+	startShift(1)
+	if canWork() == "" {
+		t.Error("admitted work during the check")
+	}
+	ticked := make(chan struct{})
+	go func() { tick(); close(ticked) }()
+	select {
+	case <-ticked:
+		t.Error("scheduler did not wait for the dashboard check")
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(release)
+	<-done
+	<-ticked
+	if w.Code != 200 || !strings.Contains(live.Reason, "Keeping your last 25%") {
+		t.Fatalf("new reading not enforced: %d %q", w.Code, live.Reason)
+	}
+}
+
+func TestUsageRefreshRequiresConfigurationPost(t *testing.T) {
+	called := make(chan struct{}, 8)
+	staleCodex(t, func(context.Context) (accountQuota, error) {
+		called <- struct{}{}
+		return accountQuota{WeeklyPercent: 80, ObservedAt: time.Now()}, nil
+	})
+	mux := newMux()
+	cfg.LinkSecret = "test-control-key"
+	for _, host := range []string{"viewer.example", "relay.example", "localhost"} {
+		for _, path := range []string{"state", "usage/refresh", "usage/freshen"} {
+			method, want := http.MethodPost, http.StatusForbidden
+			if path == "state" {
+				method, want = http.MethodGet, http.StatusOK
+			}
+			r := httptest.NewRequest(method, "http://"+host+"/api/"+path, nil)
+			r.Header.Set("X-SC", "1")
+			if host == "localhost" {
+				r.Header.Set("Origin", "https://other.example")
+			} else if host == "relay.example" {
+				r.Header.Set("X-SC-Remote", "1")
+				r.Header.Set("X-SC-Key", cfg.LinkSecret)
+			}
+			w := httptest.NewRecorder()
+			mux.ServeHTTP(w, r)
+			if w.Code != want {
+				t.Fatalf("%s %s: got %d want %d", host, path, w.Code, want)
+			}
+		}
+	}
+	select {
+	case <-called:
+		t.Fatal("a viewer or cross-origin request started the usage reader")
+	case <-time.After(50 * time.Millisecond):
 	}
 }

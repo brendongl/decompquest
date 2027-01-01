@@ -542,17 +542,20 @@ func settle(p Project) error {
 func prWatcher() {
 	last := time.Now()
 	for {
-		if !disableHandIn {
-			_ = refreshPolicy()
-		}
+		last = refreshProjectStatus(last)
 		time.Sleep(policyRetry)
-		if time.Since(last) >= 30*time.Minute {
-			last = time.Now()
-			if refreshPRs() {
-				sendStats()
-			}
-		}
 	}
+}
+
+func refreshProjectStatus(lastPRCheck time.Time) time.Time {
+	_ = refreshPolicy() // Public team listings also change in builds that cannot send work.
+	if time.Since(lastPRCheck) < 30*time.Minute {
+		return lastPRCheck
+	}
+	if refreshPRs() {
+		sendStats()
+	}
+	return time.Now()
 }
 
 // refreshPRs reports whether any piece was accepted or closed.

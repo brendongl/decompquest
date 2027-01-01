@@ -79,7 +79,7 @@ func main() {
 		_ = json.NewDecoder(resp.Body).Decode(&pi)
 		resp.Body.Close()
 		if pi.App == "sparecycles" {
-			if !*noWindow {
+			if !*noWindow && !focusAppWindow(false) {
 				openAppWindow(url)
 			}
 			return
