@@ -153,6 +153,6 @@ func registerUpdateRoutes(get func(string, func(http.ResponseWriter, *http.Reque
 		}
 		// The independent helper survives this process. No active work is
 		// allowed past the installation gate, and normal paused state is saved.
-		go func() { time.Sleep(400 * time.Millisecond); os.Exit(0) }()
+		go func() { time.Sleep(400 * time.Millisecond); exitDesktop() }()
 	})
 }

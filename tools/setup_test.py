@@ -4,6 +4,7 @@
 Runs the app in demo mode with fresh storage: no AI, game files or credentials.
 """
 import argparse
+from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 import os
@@ -225,6 +226,38 @@ def check_first_run(browser, app_bin, width, height):
                 proc.wait()
 
 
+def check_automatic_usage(browser, base):
+    page = browser.new_page()
+    state = page.request.get(base + "api/state").json()
+    state["config"]["provider"] = "codex"
+    assert state["canConfigure"] and state["config"]["setupDone"]
+    requests = []
+    renewed = 0
+
+    def poll(route):
+        nonlocal renewed
+        now = datetime.now(timezone.utc)
+        if requests:
+            renewed += 1
+        state["usage"].update(provider="codex", refreshDue=not requests, resetAt="",
+                              observedAt=(now if requests else now - timedelta(hours=2)).isoformat(),
+                              weeklyPct=30 + renewed if requests else 16)
+        route.fulfill(json=state)
+
+    def refresh_usage(route):
+        requests.append((route.request.method, route.request.headers.get("x-sc")))
+        route.fulfill(status=204)
+
+    page.route("**/api/state", poll)
+    page.route("**/api/usage/auto", refresh_usage)
+    page.goto(base)
+    for used in (16, 31, 32):
+        page.wait_for_function("used => document.querySelector('#app').innerText.includes(used + '% of your week is used')",
+                               arg=used, timeout=10_000)
+    assert requests == [("POST", "1")], requests
+    page.close()
+
+
 def main():
     args = argparse.ArgumentParser()
     args.add_argument("--app-bin", required=True)
@@ -249,6 +282,8 @@ def main():
                 try:
                     for width, height in [(1440, 900), (390, 844)] if opts.part != "settings" else []:
                         check_first_run(browser, opts.app_bin, width, height)
+                    if opts.part != "first-run":
+                        check_automatic_usage(browser, base)
                     for width, height in [(900, 820), (390, 844)] if opts.part != "first-run" else []:
                         page = browser.new_page(viewport={"width": width, "height": height})
                         errors = []
@@ -485,7 +520,12 @@ def main():
                         page.evaluate("S.usage.observedAt = new Date(Date.now() - 3 * 864e5).toISOString(); render()")
                         assert 'was used when last checked, 3 days ago' in page.locator('#app').inner_text()
                         page.evaluate("S.usage.resetAt = new Date(Date.now() - 864e5).toISOString(); render()")
+                        said = page.locator('#app').inner_text()
+                        assert 'retry automatically' in said and 'Settings → Check now' in said and '16% of your week' not in said
+                        assert 'shows here after the next piece' not in said
+                        page.evaluate("S.config.provider = 'claude'; render()")
                         assert 'shows here after the next piece' in page.locator('#app').inner_text()
+                        page.evaluate("S.config.provider = 'codex'; render()")
                         assert page.evaluate("getComputedStyle(document.documentElement).colorScheme") == 'dark'
                         assert 'Leftover used for games' not in page.locator('#app').inner_text()
                         # What the pages say has to agree with what is going on.

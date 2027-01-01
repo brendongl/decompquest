@@ -206,6 +206,22 @@ async def browser_checks(base: str) -> None:
         await page.wait_for_selector("text=DecompQuest is closed", state="detached", timeout=15_000)
         check(len(before) > 40 and len(await page.inner_text("#app")) > 40, "the open page comes back by itself")
 
+        # The connection stays open but never delivers state. Each poll must
+        # time out, and a later successful poll must restore the controls.
+        stalled = []
+
+        async def hold_state(route):
+            stalled.append(route)
+
+        await page.route("**/api/state", hold_state)
+        await page.wait_for_selector("text=DecompQuest is closed", timeout=20_000)
+        check(bool(stalled) and not await page.locator("#app button").count(), "unanswered polls replace dead controls")
+        await page.unroute("**/api/state", hold_state)
+        for route in stalled:
+            await route.abort()
+        await page.wait_for_selector("[data-act=settings]", timeout=15_000)
+        check("DecompQuest is closed" not in await page.inner_text("#app"), "polling recovers after a stalled connection")
+
         await context.close()
         await browser.close()
 

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -45,8 +46,20 @@ func openBrowser(u string) {
 	_ = c.Start()
 }
 
+var appWindowMu sync.Mutex
+
+// Quit and the update helper both need the browser profile released before
+// the server exits. Ignore any more Open requests during shutdown.
+func exitDesktop() {
+	appWindowMu.Lock()
+	closeAppWindow()
+	os.Exit(0)
+}
+
 // openAppWindow shows the UI in an app-style window (Edge/Chrome --app), else a browser tab.
 func openAppWindow(u string) {
+	appWindowMu.Lock()
+	defer appWindowMu.Unlock()
 	if focusAppWindow() {
 		return
 	}
@@ -61,6 +74,7 @@ func openAppWindow(u string) {
 	var cands []string
 	switch runtime.GOOS {
 	case "windows":
+		args = append(args, "--disable-background-mode")
 		for _, base := range []string{os.Getenv("ProgramFiles(x86)"), os.Getenv("ProgramFiles"), os.Getenv("LocalAppData")} {
 			if base == "" {
 				continue

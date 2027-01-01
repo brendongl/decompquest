@@ -314,41 +314,59 @@ func trackAppBrowser(cmd *exec.Cmd) {
 	}()
 }
 
-// A title and class can match another instance. Only target our own live browser processes.
-func findAppWindow() uintptr {
-	var found uintptr
-	text, class := u32.NewProc("GetWindowTextW"), u32.NewProc("GetClassNameW")
-	visible := u32.NewProc("IsWindowVisible")
-	owner := u32.NewProc("GetWindowThreadProcessId")
-	cb := syscall.NewCallback(func(h, _ uintptr) uintptr {
+// Windows callbacks are never freed. EnumWindows passes each synchronous
+// lookup its own result pointer so all lookups can share one callback.
+var (
+	windowOwner       = u32.NewProc("GetWindowThreadProcessId")
+	windowVisible     = u32.NewProc("IsWindowVisible")
+	windowText        = u32.NewProc("GetWindowTextW")
+	windowClass       = u32.NewProc("GetClassNameW")
+	enumWindows       = u32.NewProc("EnumWindows")
+	appWindowCallback = syscall.NewCallback(func(h uintptr, found *uintptr) uintptr {
 		var pid uint32
-		owner.Call(h, uintptr(unsafe.Pointer(&pid)))
+		windowOwner.Call(h, uintptr(unsafe.Pointer(&pid)))
 		if _, ok := appBrowsers.Load(pid); !ok {
 			return 1
 		}
-		if v, _, _ := visible.Call(h); v == 0 {
+		if v, _, _ := windowVisible.Call(h); v == 0 {
 			return 1
 		}
 		var b [256]uint16
-		text.Call(h, uintptr(unsafe.Pointer(&b[0])), 256)
+		windowText.Call(h, uintptr(unsafe.Pointer(&b[0])), 256)
 		if syscall.UTF16ToString(b[:]) != "DecompQuest" {
 			return 1
 		}
-		class.Call(h, uintptr(unsafe.Pointer(&b[0])), 256)
+		windowClass.Call(h, uintptr(unsafe.Pointer(&b[0])), 256)
 		if !strings.HasPrefix(syscall.UTF16ToString(b[:]), "Chrome_WidgetWin") {
 			return 1
 		}
-		found = h
+		*found = h
 		return 0
 	})
-	u32.NewProc("EnumWindows").Call(cb, 0)
+)
+
+// A title and class can match another instance. Only target our own live browser processes.
+func findAppWindow() uintptr {
+	var found uintptr
+	enumWindows.Call(appWindowCallback, uintptr(unsafe.Pointer(&found)))
 	return found
 }
 
-// closeAppWindow: after Quit the window would stay open with nothing behind it.
+// Wait for Chromium to release the dedicated profile before the updater
+// relaunches us. A browser still starting may not have a window yet.
 func closeAppWindow() {
-	if h := findAppWindow(); h != 0 {
-		u32.NewProc("PostMessageW").Call(h, 0x0010, 0, 0) // WM_CLOSE
+	var closing uintptr
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); {
+		active := false
+		appBrowsers.Range(func(_, _ any) bool { active = true; return false })
+		if !active {
+			return
+		}
+		if h := findAppWindow(); h != 0 && h != closing {
+			u32.NewProc("PostMessageW").Call(h, 0x0010, 0, 0) // WM_CLOSE
+			closing = h
+		}
+		time.Sleep(50 * time.Millisecond)
 	}
 }
 

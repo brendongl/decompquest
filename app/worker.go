@@ -203,6 +203,19 @@ func scheduler() {
 	}
 }
 
+// usageLimitLocked covers confirmed limits that also interrupt work in progress.
+// A pending refresh or a stale reading alone only holds up new work.
+func usageLimitLocked(c Config, now time.Time) string {
+	if (st.LimitProvider == "" || st.LimitProvider == c.Provider) && now.Before(st.LimitUntil) {
+		return "Out of AI usage until " + st.LimitUntil.Format("Mon 15:04")
+	}
+	if c.Provider != "api" && (st.UsageProvider == "" || st.UsageProvider == c.Provider) &&
+		st.WeeklyPct >= 0 && st.WeeklyPct >= float64(100-c.ReservePct) && (st.ResetAt.IsZero() || now.Before(st.ResetAt)) {
+		return fmt.Sprintf("Keeping your last %d%% for you until the weekly reset", c.ReservePct)
+	}
+	return ""
+}
+
 // canWork decides whether the AI may run right now. Returns "" when OK, else a plain reason.
 func canWork() string {
 	c := getConfig()
@@ -216,22 +229,20 @@ func canWork() string {
 		return "Set a positive weekly spending cap in Settings before starting API work"
 	}
 	stMu.Lock()
-	end, limit, wk, reset, spend := st.ShiftEnd, st.LimitUntil, st.WeeklyPct, st.ResetAt, st.SpendWeek
+	end, wk, reset, spend := st.ShiftEnd, st.WeeklyPct, st.ResetAt, st.SpendWeek
 	now := time.Now()
+	limit := usageLimitLocked(c, now)
 	checking, current := quotaRefreshing, codexUsageCurrentLocked(now)
 	if st.UsageProvider != "" && st.UsageProvider != c.Provider {
 		wk = -1
-	}
-	if st.LimitProvider != "" && st.LimitProvider != c.Provider {
-		limit = time.Time{}
 	}
 	stMu.Unlock()
 	if !end.IsZero() && now.After(end) {
 		go stopShift("Shift timer finished")
 		return "Shift timer finished"
 	}
-	if now.Before(limit) {
-		return "Out of AI usage until " + limit.Format("Mon 15:04")
+	if limit != "" {
+		return limit
 	}
 	if c.Provider == "codex" {
 		if checking {
@@ -243,9 +254,6 @@ func canWork() string {
 	}
 	if why := paceReason(c.PaceWeek && c.Provider != "api", wk, float64(100-c.ReservePct), reset, now); why != "" {
 		return why
-	}
-	if c.Provider != "api" && wk >= 0 && wk >= float64(100-c.ReservePct) && (reset.IsZero() || now.Before(reset)) {
-		return fmt.Sprintf("Keeping your last %d%% for you until the weekly reset", c.ReservePct)
 	}
 	if c.Provider == "api" && c.MoneyCap > 0 && spend >= c.MoneyCap {
 		return fmt.Sprintf("Spent this week's $%.2f cap", c.MoneyCap)
@@ -271,10 +279,14 @@ func stopReason() string {
 	}
 	stMu.Lock()
 	end, spend := st.ShiftEnd, st.SpendWeek
+	limit := usageLimitLocked(c, time.Now())
 	stMu.Unlock()
 	if !end.IsZero() && time.Now().After(end) {
 		go stopShift("Shift timer finished")
 		return "Shift timer finished"
+	}
+	if limit != "" {
+		return limit
 	}
 	if c.Provider == "api" && c.MoneyCap > 0 && spend >= c.MoneyCap {
 		return "Money cap reached"

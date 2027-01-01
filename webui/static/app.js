@@ -14,12 +14,12 @@ const REOPEN = !HERE ? 'Make sure the computer is on and DecompQuest is open the
 const LOST = `${HERE ? 'DecompQuest is not running.' : 'This device cannot reach DecompQuest.'} ${REOPEN}`;
 const keepLogo = new Image(); keepLogo.src = 'logo.svg'; // loaded now, because a closed app cannot send it any more
 const closedPage = () => `<div class="wiz closed" role="status"><div style="margin-bottom:6px">${LOGO(56)}</div><h1>${HERE ? 'DecompQuest is closed' : 'DecompQuest is offline'}</h1><p class="sub">${REOPEN} Your finished work is safe. This page comes back by itself.</p></div>`;
-async function api(path, body) {
+async function api(path, body, signal) {
   const opt = body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-SC': '1' }, body: JSON.stringify(body) };
   let r;
-  try { r = await fetch(path, opt); }
+  try { r = await fetch(path, { ...opt, signal }); }
   catch (err) { throw new Error(LOST); }
-  const j = await r.json().catch(() => ({}));
+  const j = await r.json().catch(err => { if (signal) throw err; return {}; });
   if (!r.ok) throw new Error(j.error || `DecompQuest could not finish that action. Reload the page and try again. The service returned error ${r.status}.`);
   return j;
 }
@@ -47,8 +47,23 @@ const ART = {
 // Drawn, because the pause sign is missing or tiny in many fonts.
 const ICON = { pause: '<svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="2" width="4" height="12" rx="1"/><rect x="9" y="2" width="4" height="12" rx="1"/></svg>', play: '<svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.2v11.6a.8.8 0 0 0 1.2.7l9-5.8a.8.8 0 0 0 0-1.4l-9-5.8A.8.8 0 0 0 4 2.2z"/></svg>' };
 
+let statePoll = null;
 async function refresh() {
-  try { S = await api('api/state'); offline = false; lostAt = 0; if (W.err === LOST) W.err = ''; } catch (e) { offline = true; lostAt ||= Date.now(); render(); return; }
+  const started = Date.now();
+  statePoll?.abort(); // a user action needs a new reading, even during a slow poll
+  const poll = statePoll = new AbortController();
+  const timeout = setTimeout(() => poll.abort(), 5000);
+  try {
+    const next = await api('api/state', undefined, poll.signal);
+    if (poll !== statePoll) return;
+    S = next; offline = false; lostAt = 0; if (W.err === LOST) W.err = '';
+  } catch (e) {
+    if (poll !== statePoll) return;
+    offline = true; lostAt ||= started; render(); return;
+  } finally {
+    clearTimeout(timeout);
+    if (poll === statePoll) statePoll = null;
+  }
   window.SpareCyclesPWA?.observe(S);
   if (S.canConfigure && S.usage.refreshDue) api('api/usage/auto', {}).catch(() => {}); // the next poll shows the result
   if (modal === settingsModal) { try { W.update = await api('api/update'); } catch (e) { W.update = {message: e.message}; } }
@@ -708,6 +723,7 @@ function aiBox(title = '') {
   const reset = date(u.resetAt), known = isApi || u.weeklyPct >= 0 && !(reset && reset < Date.now()), seen = date(u.observedAt), used = isApi ? (c.moneyCap ? Math.min(100, u.spendWeek / c.moneyCap * 100) : 0) : Math.max(0, Math.min(100, u.weeklyPct));
   const who = c.provider === 'codex' ? 'ChatGPT' : 'Claude';
   const line = isApi ? `$${u.spendWeek.toFixed(2)} of your $${(+c.moneyCap).toFixed(2)} limit spent this week.`
+    : !known && c.provider === 'codex' ? 'Waiting for ChatGPT usage before starting work. DecompQuest will retry automatically, or you can use Settings → Check now.'
     : !known ? `How much of your week is used shows here after the next piece.`
     : seen && Date.now() - seen > 864e5 ? `${used.toFixed(0)}% of your week was used when last checked, ${ago(u.observedAt)}.`
     : used >= stop ? `${used.toFixed(0)}% of your week is used, so DecompQuest has stopped. The rest is yours.` : `${used.toFixed(0)}% of your week is used, by all your apps together.`;
@@ -1025,7 +1041,7 @@ function pollGitHub() {
   const t = setInterval(async () => { W.github = await api('api/github').catch(() => W.github); render(); if ((W.github || {}).user || ++n > 200) clearInterval(t); }, 3000);
 }
 
-const timer = setInterval(() => { if (!document.hidden && !(document.activeElement && document.activeElement.type === 'range')) refresh(); }, 3000);
+const timer = setInterval(() => { if (!statePoll && !document.hidden && !(document.activeElement && document.activeElement.type === 'range')) refresh(); }, 3000);
 // a file dropped outside a drop zone must not navigate away from the dashboard
 window.addEventListener('dragover', e => e.preventDefault()); window.addEventListener('drop', e => e.preventDefault());
 refresh().then(loadStepData);

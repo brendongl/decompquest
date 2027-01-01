@@ -792,6 +792,9 @@ func attempt(ctx context.Context, p Project, base *Report, t FnInfo) error {
 // noteUsage records the provider's quota and spend after one AI session.
 func noteUsage(c Config, piece *Piece, res RunResult) {
 	withState(func() {
+		if res.WeeklyPct >= 0 || !res.ResetAt.IsZero() || res.LimitHit {
+			quotaRevision++
+		}
 		if res.WeeklyPct >= 0 {
 			st.WeeklyPct = res.WeeklyPct
 			st.UsageAt, st.UsageProvider = time.Now(), c.Provider

@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -61,6 +63,30 @@ func TestLoginUpdateGateFailureReleasesReference(t *testing.T) {
 
 func TestLoginUpdateGateRetainedUntilProcessExit(t *testing.T) {
 	isolateLoginUpdateGate(t)
+	// Change AI saves the provider before the CLI is ready. The first dashboard
+	// check fails and starts the normal cooldown.
+	oldReader, last := readCodexUsage, quotaLastAuto
+	t.Cleanup(func() { readCodexUsage, quotaLastAuto = oldReader, last })
+	quotaLastAuto = time.Time{}
+	calls := 0
+	readCodexUsage = func(context.Context) (accountQuota, error) {
+		calls++
+		if calls == 1 {
+			return accountQuota{}, errors.New("not signed in")
+		}
+		return accountQuota{ObservedAt: time.Now(), WeeklyPercent: 31}, nil
+	}
+	withConfig(func(c *Config) { c.Provider = "claude" })
+	freshenUsage()
+	if calls != 0 {
+		t.Fatal("checked ChatGPT before changing provider")
+	}
+	withConfig(func(c *Config) { c.Provider = "codex" })
+	freshenUsage()
+	freshenUsage()
+	if calls != 1 {
+		t.Fatalf("expected one failed check before login, got %d", calls)
+	}
 	// Build an isolated fake CLI that does no login/network work. Actual Codex
 	// and its credentials are never consulted because the local tool wins lookup.
 	src := filepath.Join(dataDir, "fake.go")
@@ -92,6 +118,11 @@ func TestLoginUpdateGateRetainedUntilProcessExit(t *testing.T) {
 		if active == 0 {
 			if !loginState().Done {
 				t.Fatal("login reference ended before completion")
+			}
+			startShift(0)
+			tick()
+			if why := canWork(); calls != 2 || why != "" {
+				t.Fatalf("sign-in left the shift waiting: %d checks, %q", calls, why)
 			}
 			return
 		}

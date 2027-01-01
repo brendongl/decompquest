@@ -9,16 +9,32 @@ import (
 
 // Guard these with stMu so admission sees the reading and refresh status together.
 var quotaRefreshing bool
+var quotaRevision uint64 // changed by a finishing session or a new sign-in
 var quotaLastAttempt time.Time
 var quotaLastAuto time.Time
 var readCodexUsage = refreshCodexQuota // tests replace it
 
+// The next poll or shift must check the newly connected account, even if a
+// check failed (or is still running) while the user was signing in.
+func codexConnected() {
+	withState(func() {
+		quotaRevision++
+		quotaLastAuto = time.Time{}
+		if st.UsageProvider == "codex" {
+			st.WeeklyPct, st.UsageAt, st.ResetAt = -1, time.Time{}, time.Time{}
+		}
+	})
+}
+
 // checkCodexUsage reads the account's usage and keeps it. The caller has already set quotaRefreshing.
 func checkCodexUsage(ctx context.Context) (accountQuota, int, error) {
+	stMu.Lock()
+	revision := quotaRevision
+	stMu.Unlock()
 	defer func() {
 		stMu.Lock()
 		quotaRefreshing = false
-		if !codexUsageCurrentLocked(time.Now()) {
+		if revision == quotaRevision && !codexUsageCurrentLocked(time.Now()) {
 			quotaLastAuto = time.Now()
 		}
 		stMu.Unlock()
@@ -31,30 +47,55 @@ func checkCodexUsage(ctx context.Context) (accountQuota, int, error) {
 	if err != nil {
 		return q, 400, err
 	}
-	if getConfig().Provider != "codex" {
+	c := getConfig()
+	if c.Provider != "codex" {
 		return q, 409, errors.New("Your selected provider changed during the check. The old account reading was not applied.")
 	}
-	if q.WeeklyPercent >= 0 {
-		withState(func() {
-			st.WeeklyPct, st.UsageProvider, st.UsageAt = q.WeeklyPercent, "codex", q.ObservedAt
-			st.ResetAt = time.Time{}
-			shortWindow, exhausted := false, q.WeeklyPercent >= 100
-			for _, window := range q.Windows {
-				if window.Bucket != "codex" {
-					continue
-				}
-				shortWindow = shortWindow || window.WindowDurationMins < 10080
-				exhausted = exhausted || window.UsedPercent >= 100
-				if window.WindowDurationMins == 10080 && window.UsedPercent == q.WeeklyPercent && window.ResetsAt > 0 {
-					st.ResetAt = time.Unix(window.ResetsAt, 0)
-				}
-			}
-			// A limit hit doesn't identify the window. Confirm both before ending a wait early.
-			if st.LimitProvider == "codex" && shortWindow && !exhausted && codexUsageCurrentLocked(time.Now()) {
-				st.LimitUntil = time.Time{}
-			}
-		})
+	stMu.Lock()
+	defer stMu.Unlock()
+	if revision != quotaRevision {
+		return q, 409, errors.New("Your account or usage changed during the check. The dashboard will show the latest reading.")
 	}
+	if q.WeeklyPercent >= 0 {
+		st.WeeklyPct, st.UsageProvider, st.UsageAt = q.WeeklyPercent, "codex", q.ObservedAt
+		st.ResetAt = time.Time{}
+	}
+	now := time.Now()
+	shortWindow, exhausted := false, q.WeeklyPercent >= 100
+	for _, window := range q.Windows {
+		if window.Bucket != "codex" {
+			continue
+		}
+		exhausted = exhausted || window.UsedPercent >= 100
+		if window.WindowDurationMins == 10080 && window.UsedPercent == q.WeeklyPercent && window.ResetsAt > 0 {
+			st.ResetAt = time.Unix(window.ResetsAt, 0)
+		}
+		if window.WindowDurationMins >= 10080 {
+			continue
+		}
+		shortWindow = true
+		if window.UsedPercent < 100 {
+			continue
+		}
+		until := time.Unix(window.ResetsAt, 0)
+		waiting := (st.LimitProvider == "" || st.LimitProvider == "codex") && now.Before(st.LimitUntil)
+		if !until.After(now) && !waiting {
+			until = now.Add(time.Hour) // no usable reset, wait for the next reading
+		}
+		if !waiting || until.After(st.LimitUntil) {
+			st.LimitProvider, st.LimitUntil = "codex", until
+		}
+	}
+	// A limit hit doesn't identify the window. Confirm both before ending a wait early.
+	if st.LimitProvider == "codex" && q.WeeklyPercent >= 0 && shortWindow && !exhausted && codexUsageCurrentLocked(now) {
+		st.LimitUntil = time.Time{}
+	}
+	if usageLimitLocked(c, now) != "" {
+		for _, cancel := range runners {
+			cancel()
+		}
+	}
+	saveStateLocked()
 	return q, 200, nil
 }
 

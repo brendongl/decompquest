@@ -240,3 +240,69 @@ func TestAutomaticUsagePreservesExhaustedShortWindow(t *testing.T) {
 		t.Fatalf("still waiting after both windows recovered: %q", why)
 	}
 }
+
+func TestRefreshStopsActiveWorkAtReserve(t *testing.T) {
+	staleCodexUsage(t)
+	startShift(0)
+	ctx, cancel := context.WithCancel(context.Background())
+	runners["active"] = cancel
+	defer func() { cancel(); delete(runners, "active") }()
+	readCodexUsage = func(context.Context) (accountQuota, error) {
+		if ctx.Err() != nil || stopReason() != "" {
+			t.Fatal("a pending check interrupted work before confirming a limit")
+		}
+		return accountQuota{ObservedAt: time.Now(), WeeklyPercent: 75}, nil
+	}
+	tick()
+	if ctx.Err() == nil || !strings.Contains(stopReason(), "Keeping your last 25%") || !getConfig().ShiftActive {
+		t.Fatalf("refresh did not interrupt the runner and leave the shift waiting: %v, %q", ctx.Err(), stopReason())
+	}
+}
+
+func TestDelayedRefreshCannotUndoSessionUsage(t *testing.T) {
+	for name, percent := range map[string]float64{"weekly reserve": 80, "limit without a percentage": -1} {
+		t.Run(name, func(t *testing.T) {
+			staleCodexUsage(t)
+			startShift(0)
+			observed, release, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+			readCodexUsage = func(context.Context) (accountQuota, error) {
+				q := accountQuota{ObservedAt: time.Now(), WeeklyPercent: 31, Windows: []quotaWindow{
+					{Bucket: "codex", WindowDurationMins: 300, UsedPercent: 10},
+					{Bucket: "codex", WindowDurationMins: 10080, UsedPercent: 31},
+				}}
+				close(observed)
+				<-release
+				return q, nil
+			}
+			go func() { defer close(done); freshenUsage() }()
+			select {
+			case <-observed:
+			case <-done:
+				t.Fatal("automatic check did not run")
+			}
+			reset := time.Now().Add(time.Hour)
+			noteUsage(getConfig(), &Piece{}, RunResult{WeeklyPct: percent, ResetAt: reset, LimitHit: percent < 0})
+			close(release)
+			<-done
+			if canWork() == "" || st.ResetAt != reset || (percent >= 0 && st.WeeklyPct != percent) || (percent < 0 && st.LimitUntil != reset) {
+				t.Fatalf("older check replaced session usage: %.0f%%, reset %v, limit %v", st.WeeklyPct, st.ResetAt, st.LimitUntil)
+			}
+		})
+	}
+}
+
+func TestAutomaticUsageStartsShortWindowWait(t *testing.T) {
+	staleCodexUsage(t)
+	startShift(0)
+	reset := time.Now().Add(2 * time.Hour).Unix()
+	readCodexUsage = func(context.Context) (accountQuota, error) {
+		return accountQuota{ObservedAt: time.Now(), WeeklyPercent: 31, Windows: []quotaWindow{
+			{Bucket: "codex", WindowDurationMins: 300, UsedPercent: 100, ResetsAt: reset},
+			{Bucket: "codex", WindowDurationMins: 10080, UsedPercent: 31},
+		}}, nil
+	}
+	freshenUsage()
+	if why := canWork(); !strings.Contains(why, "Out of AI usage") || st.LimitProvider != "codex" || st.LimitUntil.Unix() != reset {
+		t.Fatalf("missed the first exhausted five-hour window: %q, until %v", why, st.LimitUntil)
+	}
+}

@@ -20,9 +20,12 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
+	"unsafe"
 
 	"github.com/sparecycles/sparecycles/internal/releasemeta"
+	"golang.org/x/sys/windows"
 )
 
 const windowsAsset = "DecompQuest-windows-x64-experimental.exe"
@@ -73,6 +76,42 @@ func waitVersion(want string) bool {
 		time.Sleep(250 * time.Millisecond)
 	}
 	return false
+}
+
+// Count actual windows, including duplicates hosted by the same browser PID.
+var user32 = windows.NewLazySystemDLL("user32.dll")
+var countDashboard = syscall.NewCallback(func(h uintptr, found *[]uintptr) uintptr {
+	if visible, _, _ := user32.NewProc("IsWindowVisible").Call(h); visible != 0 {
+		var title [256]uint16
+		user32.NewProc("GetWindowTextW").Call(h, uintptr(unsafe.Pointer(&title[0])), 256)
+		if syscall.UTF16ToString(title[:]) == "DecompQuest" {
+			*found = append(*found, h)
+		}
+	}
+	return 1
+})
+
+func dashboards() []uintptr {
+	var found []uintptr
+	user32.NewProc("EnumWindows").Call(countDashboard, uintptr(unsafe.Pointer(&found)))
+	return found
+}
+
+func oneDashboard() uintptr {
+	for i := 0; i < 240; i++ {
+		if found := dashboards(); len(found) != 0 {
+			need(len(found) == 1, "exactly one dashboard window is open", found)
+			return found[0]
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+	check(fmt.Errorf("dashboard window did not open"))
+	return 0
+}
+
+func needDestroyed(h uintptr) {
+	valid, _, _ := user32.NewProc("IsWindow").Call(h)
+	need(valid == 0, "the previous dashboard window was destroyed")
 }
 
 func quit() {
@@ -155,8 +194,14 @@ func lifecycle(root string, releases [2]string, private ed25519.PrivateKey) {
 	open(installed, false)
 	need(waitVersion("0.0.1-ci"), "the installed copy opens from Windows with no approval step", runningVersion())
 
+	before := oneDashboard()
 	update(dir, installed, releases[1], "v0.0.2-ci", 2, private, false)
 	need(waitVersion("0.0.2-ci"), "the installed app is updated in place and restarted", runningVersion())
+	needDestroyed(before)
+	after := oneDashboard()
+	open(installed, false)
+	time.Sleep(4 * time.Second)
+	need(oneDashboard() == after, "opening the updated app again keeps the same window")
 	need(bytes.Equal(must(os.ReadFile(installed)), must(os.ReadFile(releases[1]))), "the installed file is exactly the new release")
 	need(!marked(installed), "the updated copy has no mark either")
 	need(!exists(installed+".previous") && !exists(installed+".update-journal.json"), "no update leftovers block the next one")
@@ -164,6 +209,8 @@ func lifecycle(root string, releases [2]string, private ed25519.PrivateKey) {
 	need(entry == "0.0.2-ci", "Installed apps shows the new version", entry)
 	quit()
 	need(waitVersion(""), "the updated app closes")
+	needDestroyed(after)
+	need(len(dashboards()) == 0, "Quit leaves no dashboard after an update")
 	open(installed, false)
 	need(waitVersion("0.0.2-ci"), "the updated copy opens from Windows with no approval step", runningVersion())
 

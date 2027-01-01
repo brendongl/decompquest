@@ -57,6 +57,15 @@ func TestUsageCountsRunningWork(t *testing.T) {
 	t.Fatal("busy work showed as no CPU or memory use")
 }
 
+func TestRepeatedWindowLookupReusesCallback(t *testing.T) {
+	// More lookups than the process-wide pool of Windows callbacks.
+	for i := 0; i < 2500; i++ {
+		if findAppWindow() != 0 {
+			t.Fatal("found a dashboard without launching a browser")
+		}
+	}
+}
+
 func TestShortcutOpensItsTarget(t *testing.T) {
 	target, err := exec.LookPath("cmd.exe")
 	if err != nil {
