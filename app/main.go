@@ -1,7 +1,9 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"net"
@@ -77,7 +79,7 @@ func main() {
 		_ = json.NewDecoder(resp.Body).Decode(&pi)
 		resp.Body.Close()
 		if pi.App == "sparecycles" {
-			if !*noWindow {
+			if !*noWindow && !requestAppWindow(*port) {
 				openAppWindow(url)
 			}
 			return
@@ -105,6 +107,9 @@ func main() {
 	}
 	listenAll = !isLoopbackHost(*listen)
 	_ = os.Chmod(dataDir, 0o700)
+	if !*noWindow {
+		watchAppWindowRequests(*port, url)
+	}
 	h := newMux()
 	logf("DecompQuest %s on %s (data %s)", version, url, dataDir)
 	fmt.Println("DecompQuest is running. Dashboard:", url)
@@ -113,6 +118,7 @@ func main() {
 		fmt.Printf("Open from another computer: http://<this-machine>:%d/?k=%s\n", *port, getConfig().LinkSecret)
 	}
 	if *demo {
+		readCodexUsage = func(context.Context) (accountQuota, error) { return accountQuota{}, errors.New("not in demo mode") }
 		startDemo()
 	} else {
 		go scheduler()

@@ -482,6 +482,11 @@ def main():
                         assert 'Interrupted' in page.evaluate("statusPill({status:'tricky', note:'Paused before it finished'})")
                         page.evaluate("S.usage.weeklyPct = 16; S.usage.observedAt = new Date().toISOString(); render()")
                         assert '16% of your week is used' in page.locator('#app').inner_text()
+                        page.evaluate("S.usage.observedAt = new Date(Date.now() - 3 * 864e5).toISOString(); render()")
+                        assert 'was used when last checked, 3 days ago' in page.locator('#app').inner_text()
+                        page.evaluate("S.usage.resetAt = new Date(Date.now() - 864e5).toISOString(); render()")
+                        assert 'shows here after the next piece' in page.locator('#app').inner_text()
+                        assert page.evaluate("getComputedStyle(document.documentElement).colorScheme") == 'dark'
                         assert 'Leftover used for games' not in page.locator('#app').inner_text()
                         # What the pages say has to agree with what is going on.
                         said = page.evaluate("""() => {

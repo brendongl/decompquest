@@ -594,6 +594,9 @@ func startLogin(provider string) error {
 		loginMu.Lock()
 		s.Running = false
 		s.Done = err == nil
+		if s.Done && s == login && provider == "codex" {
+			codexConnected()
+		}
 		if err != nil {
 			s.Error = "Sign-in stopped before it finished. Check the internet connection, then press Sign in and complete every step in the browser. More detail: " + tail(err.Error(), 180)
 		}
