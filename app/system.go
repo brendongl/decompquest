@@ -47,10 +47,14 @@ func openBrowser(u string) {
 }
 
 var appBrowsers sync.Map // live browser processes started by this instance, keyed by PID
+var appWindowMu sync.Mutex
+var appWindowClosing bool
 
 // openAppWindow shows the UI in an app-style window (Edge/Chrome --app), else a browser tab.
 func openAppWindow(u string) {
-	if focusAppWindow(true) {
+	appWindowMu.Lock()
+	defer appWindowMu.Unlock()
+	if appWindowClosing || focusAppWindow(true) {
 		return
 	}
 	profile := filepath.Join(dataDir, "window")
@@ -62,6 +66,7 @@ func openAppWindow(u string) {
 	var cands []string
 	switch runtime.GOOS {
 	case "windows":
+		args = append(args, "--disable-background-mode") // release the dedicated profile after WM_CLOSE
 		for _, base := range []string{os.Getenv("ProgramFiles(x86)"), os.Getenv("ProgramFiles"), os.Getenv("LocalAppData")} {
 			if base == "" {
 				continue

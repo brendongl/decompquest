@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"runtime"
 	"testing"
+	"time"
 )
 
 func TestDecompdecompOverlayNames(t *testing.T) {
@@ -70,6 +71,7 @@ func TestDecompdecompForwardsOnlyMatchingSessionLesson(t *testing.T) {
 		want     string
 	}{
 		{"match", []string{match}, "", "first lesson"},
+		{"near at reserve", []string{near}, "", ""},
 		{"miss", []string{miss}, "", ""},
 		{"matching retry", []string{near, match}, "second lesson", "second lesson"},
 		{"matching retry without lesson", []string{near, match}, "", ""},
@@ -78,6 +80,7 @@ func TestDecompdecompForwardsOnlyMatchingSessionLesson(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			isolateShift(t)
 			cfg.Provider, cfg.ShiftActive = "codex", true
+			st.UsageProvider, st.UsageAt, st.WeeklyPct = "codex", time.Now(), 0
 			st.Tried = make(map[string]int)
 			p := Project{ID: "game"}
 			for _, dir := range []string{scDir(p.ID), ddWorkDir(p.ID, 0)} {
@@ -104,11 +107,20 @@ func TestDecompdecompForwardsOnlyMatchingSessionLesson(t *testing.T) {
 				if err := os.WriteFile(filepath.Join(work, "attempt.c"), []byte(effort), 0600); err != nil {
 					t.Fatal(err)
 				}
+				if tc.name == "near at reserve" {
+					return RunResult{WeeklyPct: 75}
+				}
 				return RunResult{}
 			}
 			// Stop at the helper boundary, before saving a synthetic match.
 			accepted := errors.New("accept called")
-			helper := func(_ context.Context, _ Project, out any, input []byte, args ...string) error {
+			helper := func(ctx context.Context, _ Project, out any, input []byte, args ...string) error {
+				if tc.name == "near at reserve" {
+					// Exercise the same check as the runner's 15-second watcher.
+					if stopReason() != "" || ctx.Err() != nil || canWork() == "" || st.WeeklyPct != 75 {
+						t.Fatal("reserve must block the retry while allowing verification and saving")
+					}
+				}
 				switch args[0] {
 				case "verify":
 					if checks >= len(tc.verdicts) || len(input) != 0 {

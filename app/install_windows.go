@@ -307,42 +307,69 @@ func reopenDashboard(port int, url string) {
 	openBrowser(url)
 }
 
-// Only the instance that started the browser may close it, even when several windows have the same title.
-func findAppWindow(ownedOnly bool) uintptr {
-	var found uintptr
-	text, class := u32.NewProc("GetWindowTextW"), u32.NewProc("GetClassNameW")
-	visible := u32.NewProc("IsWindowVisible")
-	cb := syscall.NewCallback(func(h, _ uintptr) uintptr {
-		if v, _, _ := visible.Call(h); v == 0 {
-			return 1
-		}
-		var b [256]uint16
-		text.Call(h, uintptr(unsafe.Pointer(&b[0])), 256)
-		if syscall.UTF16ToString(b[:]) != "DecompQuest" {
-			return 1
-		}
-		class.Call(h, uintptr(unsafe.Pointer(&b[0])), 256)
-		if !strings.HasPrefix(syscall.UTF16ToString(b[:]), "Chrome_WidgetWin") {
-			return 1
-		}
-		if ownedOnly {
-			var pid uint32
-			u32.NewProc("GetWindowThreadProcessId").Call(h, uintptr(unsafe.Pointer(&pid)))
-			if _, ok := appBrowsers.Load(int(pid)); !ok {
-				return 1
-			}
-		}
-		found = h
-		return 0
-	})
-	u32.NewProc("EnumWindows").Call(cb, 0)
-	return found
+type appWindowSearch struct {
+	ownedOnly bool
+	found     uintptr
 }
 
-// closeAppWindow: after Quit the window would stay open with nothing behind it.
+// Go callbacks on Windows are permanent. EnumWindows runs synchronously and
+// passes the current search to the same callback on every reopen.
+var (
+	enumAppWindow = syscall.NewCallback(matchAppWindow)
+	windowVisible = u32.NewProc("IsWindowVisible")
+	windowText    = u32.NewProc("GetWindowTextW")
+	windowClass   = u32.NewProc("GetClassNameW")
+	windowPID     = u32.NewProc("GetWindowThreadProcessId")
+)
+
+func matchAppWindow(h uintptr, search *appWindowSearch) uintptr {
+	if v, _, _ := windowVisible.Call(h); v == 0 {
+		return 1
+	}
+	var b [256]uint16
+	windowText.Call(h, uintptr(unsafe.Pointer(&b[0])), 256)
+	if syscall.UTF16ToString(b[:]) != "DecompQuest" {
+		return 1
+	}
+	windowClass.Call(h, uintptr(unsafe.Pointer(&b[0])), 256)
+	if !strings.HasPrefix(syscall.UTF16ToString(b[:]), "Chrome_WidgetWin") {
+		return 1
+	}
+	if search.ownedOnly {
+		var pid uint32
+		windowPID.Call(h, uintptr(unsafe.Pointer(&pid)))
+		if _, ok := appBrowsers.Load(int(pid)); !ok {
+			return 1
+		}
+	}
+	search.found = h
+	return 0
+}
+
+func findAppWindow(ownedOnly bool) uintptr {
+	search := appWindowSearch{ownedOnly: ownedOnly}
+	u32.NewProc("EnumWindows").Call(enumAppWindow, uintptr(unsafe.Pointer(&search)))
+	return search.found
+}
+
+// On Quit or update, block reopens and let Chromium release the profile before
+// another server launches it. Never close a window owned by another instance.
 func closeAppWindow() {
-	if h := findAppWindow(true); h != 0 {
-		u32.NewProc("PostMessageW").Call(h, 0x0010, 0, 0) // WM_CLOSE
+	appWindowMu.Lock()
+	defer appWindowMu.Unlock()
+	appWindowClosing = true
+	var closing uintptr
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); {
+		running := false
+		appBrowsers.Range(func(_, _ any) bool { running = true; return false })
+		if !running {
+			return
+		}
+		if h := findAppWindow(true); h != 0 && h != closing {
+			u32.NewProc("PostMessageW").Call(h, 0x0010, 0, 0) // WM_CLOSE
+			closing = h
+		}
+		time.Sleep(100 * time.Millisecond)
 	}
 }
 

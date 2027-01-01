@@ -177,14 +177,18 @@ func TestPartnerFollowsNewerRegistryAndTeamFile(t *testing.T) {
 	rules, file := fmt.Sprintf(byFile, 3, 1, ""), teamText+`,"doNotTouch":["src/sdk/"]}`
 	http.DefaultTransport = toolDownloadTransport(func(r *http.Request) (*http.Response, error) {
 		body := rules
+		status := http.StatusOK
 		switch r.URL.String() {
 		case launchURL():
 		case teamRawBase + "/them/game/main/decompquest.json":
 			body = file
+			if file == "" {
+				status = http.StatusNotFound
+			}
 		default:
 			t.Fatalf("unexpected request: %s", r.URL)
 		}
-		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
+		return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(body))}, nil
 	})
 	check := func(want bool) {
 		t.Helper()
@@ -213,14 +217,27 @@ func TestPartnerFollowsNewerRegistryAndTeamFile(t *testing.T) {
 	rules = fmt.Sprintf(byFile, 3, 1, "")
 	refresh()
 	check(true)
-	delete(teamSeen, link)
-	file = teamText + `,"paused":true}`
-	if err := refreshTeamFile(p); err != nil {
-		t.Fatal(err)
+	readOriginal := func(body string) {
+		t.Helper()
+		file = body
+		last := teamSeen[link]
+		last.at = time.Now().Add(-2 * policyEvery)
+		teamSeen[link] = last
+		if err := refreshTeamFile(p); err != nil {
+			t.Fatal(err)
+		}
 	}
-	check(false)
-	refresh()
-	check(true)
+	for _, negative := range []string{teamText + `,"paused":true}`, "", strings.Replace(teamText, `"acceptsAI":true`, `"acceptsAI":false`, 1) + `}`} {
+		readOriginal(negative)
+		check(false)
+		refresh() // the same registry copy is still online
+		check(false)
+		if e := policyFor(p); e.agreed() && !e.Paused {
+			t.Fatal("registry download overrode the team's answer")
+		}
+		readOriginal(teamText + `}`)
+		check(true)
+	}
 }
 
 func TestPreviewWatcherRefreshesPartnersWithoutHandIn(t *testing.T) {

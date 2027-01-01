@@ -714,12 +714,13 @@ func attempt(ctx context.Context, p Project, base *Report, t FnInfo) error {
 	model, why := chooseModel(c, t.Size, piece.Attempts, used)
 	withState(func() { piece.Model, piece.ModelReason = model, why })
 	setLiveFor(p.ID, "working", "AI is working on: "+piece.Title)
-	res := runConfined(ctx, p, base, t, buildPrompt(p, t, listing)+resume, model, c.Provider, func(ln string) { liveLogFor(p.ID)(summarizeEvent(ln)) })
-	noteUsage(c, piece, res)
+	res, interrupted := runAISession(ctx, c, piece, func(ai context.Context) RunResult {
+		return runConfined(ai, p, base, t, buildPrompt(p, t, listing)+resume, model, c.Provider, func(ln string) { liveLogFor(p.ID)(summarizeEvent(ln)) })
+	})
 	if title, emoji := readTitle(src); title != "" {
 		withState(func() { piece.Title, piece.Emoji = title, emoji })
 	}
-	if ctx.Err() != nil || res.LimitHit {
+	if interrupted || ctx.Err() != nil || res.LimitHit {
 		note := "Paused before it finished"
 		if res.LimitHit {
 			note = "Ran out of AI usage mid-way; will retry"
@@ -792,12 +793,15 @@ func attempt(ctx context.Context, p Project, base *Report, t FnInfo) error {
 // noteUsage records the provider's quota and spend after one AI session.
 func noteUsage(c Config, piece *Piece, res RunResult) {
 	withState(func() {
-		if res.WeeklyPct >= 0 {
+		// A Codex rollout can predate an account refresh or another worker.
+		// Only the account reader can lower usage or confirm a new week.
+		older := c.Provider == "codex" && st.UsageProvider == "codex" && res.WeeklyPct <= st.WeeklyPct
+		if !older && res.WeeklyPct >= 0 {
 			st.WeeklyPct = res.WeeklyPct
 			st.UsageAt, st.UsageProvider = time.Now(), c.Provider
 			st.ResetAt = res.ResetAt
 		}
-		if !res.ResetAt.IsZero() {
+		if !older && !res.ResetAt.IsZero() {
 			st.ResetAt = res.ResetAt
 		}
 		if res.LimitHit {
@@ -805,9 +809,12 @@ func noteUsage(c Config, piece *Piece, res RunResult) {
 			if until.IsZero() || until.Before(time.Now()) {
 				until = time.Now().Add(time.Hour)
 			}
-			st.LimitUntil = until
-			st.LimitProvider = c.Provider
+			if st.LimitProvider != c.Provider || until.After(st.LimitUntil) {
+				st.LimitUntil = until
+				st.LimitProvider = c.Provider
+			}
 		}
+		enforceAILimitsLocked(c)
 		st.SpendWeek += res.CostUSD
 		piece.CostUSD += res.CostUSD
 	})

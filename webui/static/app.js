@@ -352,7 +352,7 @@ function wLater() {
 
 function wFiles() {
   const runs = c => S.projects.some(p => isAvailable(p) && p.console === c);
-  const sel = S.projects.filter(p => p.selected);
+  const sel = S.projects.filter(p => p.selected).sort(partnerFirst);
   const allOK = sel.length && sel.every(p => p.gameOk);
   const row = p => {
     const g = W.games[p.id] || {};
@@ -364,7 +364,7 @@ function wFiles() {
     const checking = g.busy ? (g.phase === 'checking' ? '<small class="check-explanation">File copied. Now opening the disc and checking its exact version. Keep this page open. No result is known yet.</small>' : `<small class="check-explanation">${copyETA(g)} for the copy. The disc is checked after that.</small>`) : '';
     const problem = g.msg ? `<div class="game-error" role="alert"><b>${esc(g.title || 'This file cannot be used')}</b><span>${esc(g.msg)}</span></div>` : '';
     return `<div class="card filerow" data-drop="${esc(p.id)}"><div class="filerow-top"><span class="cover" style="background:${col(p.color)}">${esc(p.emoji)}</span>
-      <div class="proj-t"><b>${esc(p.game)}</b><small>${esc(consoleOf(p))} · ${esc(versionWords(p))}</small>${file ? `<small class="mono clip">${esc(file)}${g.size ? ' · ' + esc(g.size) : ''}</small>` : ''}</div>${pill}</div>${checking}${problem}</div>`;
+      <div class="proj-t"><b>${star(p, true)} ${esc(p.game)}</b><small>${esc(consoleOf(p))} · ${esc(versionWords(p))}</small>${file ? `<small class="mono clip">${esc(file)}${g.size ? ' · ' + esc(g.size) : ''}</small>` : ''}</div>${pill}</div>${checking}${problem}</div>`;
   };
   return `${stepsBar()}
   ${askRow('Add your copy of the games', 'Your AI compares its work with your copy. It stays on this computer.')}
@@ -820,9 +820,9 @@ function phone(I, myTop, top, pieces, shiftBtn, mine) {
   else if (tab === 'work') body = `<h2 style="font-size:16px">Everything my AI worked on</h2>${workFirst().map(taskCard).join('') || '<div class="card"><small>Nothing yet.</small></div>'}
     ${S.live.log && S.live.log.length ? `<div class="card"><small>Live activity</small><div class="loglines">${esc(S.live.log.slice(-15).join('\n'))}</div></div>` : ''}`;
   else body = `${DQ.slot('communityPanel')}
-    <h2 style="font-size:16px;margin-top:4px">How far each game is</h2>${(S.projects.some(p => p.selected) ? S.projects.filter(p => p.selected) : S.projects.filter(p => p.supported)).sort((a, b) => (b.selected ? 1 : 0) - (a.selected ? 1 : 0)).slice(0, 6).map(p => {
+    <h2 style="font-size:16px;margin-top:4px">How far each game is</h2>${(mine.length ? mine : S.projects.filter(p => p.supported).sort(partnerFirst)).slice(0, 6).map(p => {
       const now = num(p.nowPct ?? p.progressPct), g = cm.byGame && Number.isFinite(+cm.byGame[p.id]) ? pct(+cm.byGame[p.id], 1) : now.toFixed(1) + '%';
-      return `<div class="card"><div style="display:flex;gap:12px;align-items:center"><div class="cover" style="background:${col(p.color)};width:44px;height:44px;font-size:20px">${esc(p.emoji)}</div><div style="flex:1;min-width:0"><b style="font-size:15px;display:block">${esc(p.game)}</b><div class="bar" style="margin-top:8px"><u style="width:${Math.min(100, now)}%"></u></div></div><b class="mono" style="font-size:13px">${g}</b></div></div>`;
+      return `<div class="card"><div style="display:flex;gap:12px;align-items:center"><div class="cover" style="background:${col(p.color)};width:44px;height:44px;font-size:20px">${esc(p.emoji)}</div><div style="flex:1;min-width:0"><b style="font-size:15px;display:block">${star(p, true)} ${esc(p.game)}</b><div class="bar" style="margin-top:8px"><u style="width:${Math.min(100, now)}%"></u></div></div><b class="mono" style="font-size:13px">${g}</b></div></div>`;
     }).join('')}`;
   const tabs = [['shift', '⌂', 'Home'], ['games', '🎮', 'Games'], ['work', '☰', 'Work'], ...(DQ.together && DQ.together() ? [['community', '🌍', 'Everyone']] : [])];
   return `<div class="m">${head}<div class="body">${body}</div><nav class="tabbar">${tabs.map(([k, i, n]) => `<button class="${tab === k ? 'on' : ''}" data-act="tab" data-t="${k}">${i}<br>${n}</button>`).join('')}</nav></div>`;

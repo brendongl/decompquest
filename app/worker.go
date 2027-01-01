@@ -263,7 +263,7 @@ func reserveReason(c Config, wk float64, reset time.Time) string {
 	return ""
 }
 
-// stopReason re-checks, while an attempt is running, the limits that must interrupt it right away.
+// stopReason enforces AI limits and returns only reasons to stop the entire runner.
 // Computer/AI activity is not a gate: the user controls Start and Pause.
 func stopReason() string {
 	c := getConfig()
@@ -275,16 +275,11 @@ func stopReason() string {
 	}
 	stMu.Lock()
 	end, spend := st.ShiftEnd, st.SpendWeek
-	wk, reset, provider := st.WeeklyPct, st.ResetAt, st.UsageProvider
+	enforceAILimitsLocked(c)
 	stMu.Unlock()
 	if !end.IsZero() && time.Now().After(end) {
 		go stopShift("Shift timer finished")
 		return "Shift timer finished"
-	}
-	if provider == "" || provider == c.Provider {
-		if why := reserveReason(c, wk, reset); why != "" {
-			return why
-		}
 	}
 	if c.Provider == "api" && c.MoneyCap > 0 && spend >= c.MoneyCap {
 		return "Money cap reached"

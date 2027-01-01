@@ -206,14 +206,12 @@ func registryPolicyFor(p Project) (launchEntry, time.Time) {
 // has not agreed to anything.
 func policyFor(p Project) launchEntry {
 	e, seen := registryPolicyFor(p)
-	return withTeamFile(e, seen, false)
+	return withTeamFile(e, seen)
 }
 
-// Promotion follows the latest observation. Hand-in still applies the team's
-// own restrictions and checks the original file before sending.
+// Promotion respects the same pauses and withdrawals as hand-in.
 func partnerURL(p Project) string {
-	e, seen := registryPolicyFor(p)
-	if rules := withTeamFile(e, seen, true); rules.agreed() && !rules.Paused {
+	if rules := policyFor(p); rules.agreed() && !rules.Paused {
 		return rules.ConsentURL
 	}
 	return ""

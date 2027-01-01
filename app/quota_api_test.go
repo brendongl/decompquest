@@ -97,8 +97,12 @@ func staleCodex(t *testing.T, reader func(context.Context) (accountQuota, error)
 }
 
 func TestRefreshStopsActiveWorkAtReserve(t *testing.T) {
+	observed := time.Now()
+	reset := observed.Add(24 * time.Hour).Unix()
 	staleCodex(t, func(context.Context) (accountQuota, error) {
-		return accountQuota{ObservedAt: time.Now(), WeeklyPercent: 75}, nil
+		return accountQuota{ObservedAt: observed, WeeklyPercent: 75, Windows: []quotaWindow{
+			{Bucket: "codex", WindowDurationMins: 10080, UsedPercent: 75, ResetsAt: reset},
+		}}, nil
 	})
 	startShift(1)
 	st.UsageAt = time.Now()
@@ -106,9 +110,16 @@ func TestRefreshStopsActiveWorkAtReserve(t *testing.T) {
 		t.Fatal(why)
 	}
 	started := make(chan context.Context, 1)
+	piece := &Piece{}
 	launch("active", func(ctx context.Context) {
-		started <- ctx
-		<-ctx.Done()
+		_, stopped := runAISession(ctx, getConfig(), piece, func(ai context.Context) RunResult {
+			started <- ai
+			<-ai.Done()
+			return RunResult{WeeklyPct: 70, ResetAt: observed.Add(-time.Hour), CostUSD: 1}
+		})
+		if !stopped || ctx.Err() != nil {
+			t.Error("refresh must cancel only the AI session")
+		}
 	})
 	defer stopRunner("active")
 	var ctx context.Context
@@ -122,7 +133,7 @@ func TestRefreshStopsActiveWorkAtReserve(t *testing.T) {
 	}
 	withState(func() { st.UsageAt = time.Now().Add(-2 * time.Hour) })
 	freshenUsage()
-	if ctx.Err() == nil || !strings.Contains(stopReason(), "Keeping your last 25%") {
+	if ctx.Err() == nil || !strings.Contains(canWork(), "Keeping your last 25%") {
 		t.Fatal("refresh did not stop work at the reserve")
 	}
 	for i := 0; i < 200 && running("active"); i++ {
@@ -130,6 +141,12 @@ func TestRefreshStopsActiveWorkAtReserve(t *testing.T) {
 	}
 	if running("active") {
 		t.Fatal("cancelled attempt still running")
+	}
+	if st.WeeklyPct != 75 || !st.UsageAt.Equal(observed) || st.ResetAt.Unix() != reset || !strings.Contains(canWork(), "Keeping your last 25%") {
+		t.Fatal("cancelled session replaced the account reading or reopened work")
+	}
+	if st.SpendWeek != 1 || piece.CostUSD != 1 {
+		t.Fatal("discarded the cancelled session's cost")
 	}
 }
 

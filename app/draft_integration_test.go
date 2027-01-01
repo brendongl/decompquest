@@ -24,6 +24,7 @@ func TestDraftAttemptIndependentVerification(t *testing.T) {
 	}
 	isolateShift(t)
 	cfg.Provider, cfg.CPUPct, cfg.RAMPct = "claude", 50, 25
+	cfg.ShiftActive = true
 	cfg.StatsOptIn = false
 	st.Tried = map[string]int{}
 	st.ProjectPct = map[string]float64{}

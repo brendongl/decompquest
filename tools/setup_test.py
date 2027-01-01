@@ -4,6 +4,7 @@
 Runs the app in demo mode with fresh storage: no AI, game files or credentials.
 """
 import argparse
+from datetime import datetime, timezone
 import hashlib
 import json
 import os
@@ -225,6 +226,38 @@ def check_first_run(browser, app_bin, width, height):
                 proc.wait()
 
 
+def check_auto_usage(browser, base):
+    """The paused dashboard requests a refresh, then displays the next state reading."""
+    for provider, configure in [("codex", True), ("codex", False), ("claude", True), ("api", True)]:
+        page = browser.new_page(service_workers="block")
+        requests = []
+
+        def state(route):
+            data = route.fetch().json()
+            data["config"].update(provider=provider, setupDone=True)
+            data["canConfigure"] = data["canControl"] = configure
+            data["shift"]["active"] = False
+            data["usage"].update(weeklyPct=42 if requests else 11, resetAt=None,
+                                 observedAt=datetime.now(timezone.utc).isoformat() if requests else "2020-01-01T00:00:00Z")
+            route.fulfill(json=data)
+
+        def freshen(route):
+            requests.append((route.request.method, route.request.headers.get("x-sc")))
+            route.fulfill(json={})
+
+        page.route("**/api/state", state)
+        page.route("**/api/usage/freshen", freshen)
+        page.goto(base, wait_until="networkidle")
+        page.locator(".aibox:visible").first.wait_for()
+        if provider == "codex" and configure:
+            page.locator(".aibox:visible").filter(has_text="42% of your week is used").first.wait_for(timeout=10000)
+            assert requests == [("POST", "1")], requests
+        else:
+            page.evaluate("refresh()")
+            assert not requests, (provider, configure, requests)
+        page.close()
+
+
 def check_partners(browser, base, width, height):
     page = browser.new_page(viewport={"width": width, "height": height}, service_workers="block")
     errors = []
@@ -277,6 +310,17 @@ def check_partners(browser, base, width, height):
         page.locator('[data-act="tab"][data-t="games"]').click()
     assert page.locator('.card:visible h2:has(.pill)').all_inner_texts() == ["Zoom Wii", "Alpha Wii"]
     follow(".partner a:visible")
+    if width < 600:
+        page.evaluate("""() => {
+            S.community = {known:true};
+            for (let i = 0; i < 5; i++) S.projects.unshift({...S.projects[0], id:'extra'+i, game:'Extra '+i});
+            render();
+        }""")
+        page.locator('[data-act="tab"][data-t="community"]').click()
+        games = page.locator(".m .body h2 ~ .card b:not(.mono)").all_inner_texts()
+        assert len(games) == 6 and games[0] == "★ Zoom", games
+        follow(".m .body a.starred")
+        page.evaluate("refresh()")
     page.evaluate("""() => {
         S.projects.forEach(p => p.selected = false);
         W.forceWizard = true; step = 'matches';
@@ -308,6 +352,18 @@ def check_partners(browser, base, width, height):
     assert "AI permission unconfirmed" in page.locator(".latergroup li").last.inner_text()
     follow(".latergroup a.starred", checking)
 
+    page.route("**/api/projects/select", lambda route: route.fulfill(json={}))
+    page.locator('[data-act="back"]').click()
+    page.locator('[data-act="showlist"]').click()
+    for game in ["local", "yes"]:
+        page.locator(f'.proj-main[data-id="{game}"]').click()
+    with page.expect_request("**/api/projects/select") as selected:
+        page.locator('[data-act="savegames"]').click()
+    assert selected.value.post_data_json["ids"] == ["local", "yes"]
+    page.locator(".filerow").first.wait_for()
+    assert page.locator(".filerow .proj-t b").all_inner_texts() == ["★ Zoom", "Alpha"]
+    follow(".filerow:first-child a.starred")
+
     picking = True
     page.evaluate("""() => {
         step = 'find'; W.team = {};
@@ -320,7 +376,6 @@ def check_partners(browser, base, width, height):
     assert page.evaluate("foundGroups()[0].best.id") == "fork"
     assert ids() == ["yes"] and page.locator(".proj-main").get_attribute("aria-checked") == "true"
     assert page.locator(".proj-more a.star").count() == 0
-    page.route("**/api/projects/select", lambda route: route.fulfill(json={}))
     page.route("**/api/library/import", lambda route: route.fulfill(json={}))
     with page.expect_request("**/api/projects/select") as selected, page.expect_request("**/api/library/import") as imported:
         page.locator('[data-act="usematches"]').click()
@@ -351,6 +406,8 @@ def main():
             with sync_playwright() as p:
                 browser = p.chromium.launch()
                 try:
+                    if opts.part != "first-run":
+                        check_auto_usage(browser, base)
                     for width, height in [(1440, 900), (390, 844)] if opts.part != "settings" else []:
                         check_first_run(browser, opts.app_bin, width, height)
                         check_partners(browser, base, width, height)

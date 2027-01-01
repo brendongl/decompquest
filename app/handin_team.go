@@ -41,9 +41,8 @@ func teamFileBranch(e launchEntry) string {
 	return branch
 }
 
-// A newer registry decision supersedes the file for promotion. For work and
-// hand-in, keep the file's restrictions but never undo a newer registry pause.
-func withTeamFile(e launchEntry, registryAt time.Time, promotion bool) launchEntry {
+// Downloading the registry again cannot undo restrictions in the original file.
+func withTeamFile(e launchEntry, registryAt time.Time) launchEntry {
 	if !e.agreed() || teamFileBranch(e) == "" {
 		return e
 	}
@@ -51,7 +50,7 @@ func withTeamFile(e launchEntry, registryAt time.Time, promotion bool) launchEnt
 	seen, ok := teamSeen[e.ConsentURL]
 	teamMu.Unlock()
 	older := seen.at.Before(registryAt)
-	if !ok || promotion && older {
+	if !ok {
 		return e
 	}
 	f := seen.file

@@ -70,10 +70,8 @@ func checkCodexUsage(ctx context.Context) (accountQuota, int, error) {
 				// A redeemed reset can end a wait early only when both windows have room.
 				st.LimitUntil = time.Time{}
 			}
+			enforceAILimitsLocked(c)
 		})
-		if reserveReason(c, q.WeeklyPercent, reset) != "" || !exhaustedUntil.IsZero() {
-			stopRunner("")
-		}
 	}
 	return q, 200, nil
 }

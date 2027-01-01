@@ -82,6 +82,24 @@ func quit() {
 	resp.Body.Close()
 }
 
+// Observe the dashboard independently of the server's in-memory ownership map.
+func dashboardWindow() string {
+	return run("powershell", "-NoProfile", "-Command", `Get-Process msedge,chrome -ErrorAction SilentlyContinue |
+		Where-Object { $_.MainWindowTitle -eq 'DecompQuest' } |
+		ForEach-Object { "$($_.Id)/$($_.MainWindowHandle)" }; exit 0`)
+}
+
+func waitDashboard() string {
+	for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); {
+		if window := dashboardWindow(); len(strings.Fields(window)) == 1 {
+			return window
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+	check(fmt.Errorf("expected one dashboard window, found %q", dashboardWindow()))
+	return ""
+}
+
 // start runs a program from its own folder without tying it to this one.
 func start(path string, args ...string) *exec.Cmd {
 	c := exec.Command(path, args...)
@@ -155,8 +173,16 @@ func lifecycle(root string, releases [2]string, private ed25519.PrivateKey) {
 	open(installed, false)
 	need(waitVersion("0.0.1-ci"), "the installed copy opens from Windows with no approval step", runningVersion())
 
+	before := waitDashboard()
 	update(dir, installed, releases[1], "v0.0.2-ci", 2, private, false)
 	need(waitVersion("0.0.2-ci"), "the installed app is updated in place and restarted", runningVersion())
+	after := waitDashboard()
+	need(after != before, "the restarted app opened its own dashboard")
+	for i := 0; i < 3; i++ {
+		check(start(installed).Wait())
+	}
+	time.Sleep(time.Second)
+	need(dashboardWindow() == after, "reopening after the update keeps the same dashboard")
 	need(bytes.Equal(must(os.ReadFile(installed)), must(os.ReadFile(releases[1]))), "the installed file is exactly the new release")
 	need(!marked(installed), "the updated copy has no mark either")
 	need(!exists(installed+".previous") && !exists(installed+".update-journal.json"), "no update leftovers block the next one")
@@ -164,6 +190,7 @@ func lifecycle(root string, releases [2]string, private ed25519.PrivateKey) {
 	need(entry == "0.0.2-ci", "Installed apps shows the new version", entry)
 	quit()
 	need(waitVersion(""), "the updated app closes")
+	need(dashboardWindow() == "", "Quit closes the restarted dashboard")
 	open(installed, false)
 	need(waitVersion("0.0.2-ci"), "the updated copy opens from Windows with no approval step", runningVersion())
 
