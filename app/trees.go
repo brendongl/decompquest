@@ -767,7 +767,7 @@ func attempt(ctx context.Context, p Project, base *Report, t FnInfo) error {
 				}
 			}
 		}
-		empty := note == "The AI didn't change anything"
+		empty := note == noteUnchanged
 		if empty && checksOf(piece.ID) > 0 { // it did the work and found nothing to improve: not a broken sign-in
 			empty, note = false, "The AI checked it, found no change that helps and handed it back"
 		}
@@ -820,6 +820,26 @@ func noteUsage(c Config, piece *Piece, res RunResult) {
 
 var asmRe = regexp.MustCompile(`(?i)\basm\b|__asm|#\s*pragma|_Pragma|\.incbin|\bopword\b|\bnofralloc\b`)
 
+const (
+	noteUnchanged = "The AI didn't change anything"
+	noteNoBuild   = "The project no longer builds"
+	// These come after a finished build, so our copy holds the compiled result of the try.
+	noteSize    = "Changed the size of the piece instead of matching it"
+	noteRemoved = "Removed another piece"
+	noteWorse   = "Made another piece worse"
+	noteOverall = "The overall match went down"
+	noteGotTo   = "Got to"
+)
+
+func noteAfterBuild(note string) bool {
+	for _, n := range []string{noteSize, noteRemoved, noteWorse, noteOverall, noteGotTo} {
+		if strings.HasPrefix(note, n) {
+			return true
+		}
+	}
+	return false
+}
+
 // verifyCandidate copies ONLY allowed source changes from the AI's folder into our verify/ copy,
 // rebuilds there and checks the result. Returns the accepted files (path -> content source) and deletions.
 func verifyCandidate(ctx context.Context, p Project, base *Report, t FnInfo) (bool, float64, string, map[string]string, []string) {
@@ -862,7 +882,7 @@ func verifyCandidate(ctx context.Context, p Project, base *Report, t FnInfo) (bo
 		return false, t.Match, "Touched a file it isn't allowed to (" + bad + ")", nil, nil
 	}
 	if len(files) == 0 && len(dels) == 0 {
-		return false, t.Match, "The AI didn't change anything", nil, nil
+		return false, t.Match, noteUnchanged, nil, nil
 	}
 	for rel, abs := range files {
 		if isCSource(rel) && addedLinesMatch(want[rel], abs, asmRe) {
@@ -909,7 +929,7 @@ func verifyCandidate(ctx context.Context, p Project, base *Report, t FnInfo) (bo
 		return false, t.Match, err.Error(), nil, nil
 	}
 	if err := buildIn(ctx, p, vd, false, liveLogFor(p.ID)); err != nil {
-		return false, t.Match, "The project no longer builds", nil, nil
+		return false, t.Match, noteNoBuild, nil, nil
 	}
 	after, err := readReportIn(p, vd)
 	if err != nil {
@@ -920,22 +940,22 @@ func verifyCandidate(ctx context.Context, p Project, base *Report, t FnInfo) (bo
 		return false, t.Match, "Couldn't find the piece after rebuild", nil, nil
 	}
 	if f.Size != t.Size {
-		return false, f.Match, "Changed the size of the piece instead of matching it", nil, nil
+		return false, f.Match, noteSize, nil, nil
 	}
 	for k, b := range base.Fns {
 		a, ok := after.Fns[k]
 		if !ok {
-			return false, f.Match, "Removed another piece (" + friendlyName(b.Pretty) + ")", nil, nil
+			return false, f.Match, noteRemoved + " (" + friendlyName(b.Pretty) + ")", nil, nil
 		}
 		if a.Match+0.0001 < b.Match {
-			return false, f.Match, "Made another piece worse (" + friendlyName(b.Pretty) + ")", nil, nil
+			return false, f.Match, noteWorse + " (" + friendlyName(b.Pretty) + ")", nil, nil
 		}
 	}
 	if after.MatchedCode < base.MatchedCode || after.TotalCode != base.TotalCode {
-		return false, f.Match, "The overall match went down", nil, nil
+		return false, f.Match, noteOverall, nil, nil
 	}
 	if f.Match < 100 {
-		return false, f.Match, fmt.Sprintf("Got to %s; the AI tried and handed it back", pctText(f.Match)), files, dels
+		return false, f.Match, fmt.Sprintf("%s %s; the AI tried and handed it back", noteGotTo, pctText(f.Match)), files, dels
 	}
 	if recipe, adapted := recipes.Lookup(p.Repo); adapted {
 		if recipe.ID == "ps2-stretch-panic" {
@@ -1126,7 +1146,9 @@ You have six tools and no command line: list_files, read_file, search, edit_file
 Paths are relative to the project folder. Game files and build output are not in it.
 edit_file and write_file do work here, and they are the only way to change a file. If you were told that your
 own filesystem or sandbox is read-only, that does not apply to these tools: make your changes with them.
-Check your work any time with the check tool. It compiles your files and prints MATCH nn%%%% or the compiler's errors.
+Check your work any time with the check tool. It compiles your files and prints MATCH nn%%%% with the
+instructions that still differ from the game's, or the compiler's errors. Run it before your first change too
+if the function is partly matched already.
 %s
 
 Rules (the app re-checks all of these in its own clean copy and throws the work away if any is broken):

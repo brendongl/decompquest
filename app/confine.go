@@ -21,6 +21,8 @@ import (
 	"strings"
 	"sync"
 	"unicode/utf8"
+
+	"github.com/sparecycles/sparecycles/internal/recipes"
 )
 
 const (
@@ -516,13 +518,28 @@ func confinedCheck(ctx context.Context, p Project, base *Report, t FnInfo) strin
 	if ok {
 		return "MATCH 100.000% for " + t.Name + ". Done: write the title line and stop."
 	}
-	if note == "The project no longer builds" {
+	built := false // whether our copy now holds the compiled result of the files being checked
+	switch note {
+	case noteNoBuild:
 		// Ninja repeats just the failed step, so this gets the compiler's message quickly.
 		if err := buildIn(ctx, p, verifyDir(p.ID), false, nil); err != nil {
 			return "build failed\n" + withoutPaths(p, tail(err.Error(), 6000))
 		}
+	case noteUnchanged:
+		// Nothing to judge yet, but the AI may want to see where the function stands before its first edit.
+		if _, adapted := recipes.Lookup(p.Repo); !adapted && t.Match > 0 {
+			built = syncTree(p.ID, verifyDir(p.ID), desired(p.ID)) == nil && buildIn(ctx, p, verifyDir(p.ID), false, nil) == nil
+		}
+	default:
+		built = noteAfterBuild(note)
 	}
-	return fmt.Sprintf("MATCH %.3f%% for %s. %s", match, t.Name, withoutPaths(p, note))
+	answer := fmt.Sprintf("MATCH %.3f%% for %s. %s", match, t.Name, withoutPaths(p, note))
+	if built {
+		if diff := compiledDifference(ctx, p, t); diff != "" {
+			answer += "\n" + withoutPaths(p, diff)
+		}
+	}
+	return answer
 }
 
 // withoutPaths takes the names of folders on this computer, which often hold the user's name, out of text.

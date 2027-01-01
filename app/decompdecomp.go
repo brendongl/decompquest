@@ -504,7 +504,7 @@ func ddAttemptWithRunners(ctx context.Context, p Project, s ddState, t ddTarget,
 	setLiveFor(p.ID, "verifying", "Double-checking the AI's work")
 	source, err := ddSource(work)
 	if err != nil || len(strings.TrimSpace(string(source))) == 0 {
-		finishPiece(piece, "tricky", 0, "The AI didn't change anything")
+		finishPiece(piece, "tricky", 0, noteUnchanged)
 		if recordEmptySession(true) {
 			stopShift("Many sessions in a row returned no code. Paused to protect your usage.")
 		}
