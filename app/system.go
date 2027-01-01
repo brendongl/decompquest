@@ -56,13 +56,7 @@ func exitDesktop() {
 	os.Exit(0)
 }
 
-// openAppWindow shows the UI in an app-style window (Edge/Chrome --app), else a browser tab.
-func openAppWindow(u string) {
-	appWindowMu.Lock()
-	defer appWindowMu.Unlock()
-	if focusAppWindow() {
-		return
-	}
+func windowProfile(u string) string {
 	profile := filepath.Join(dataDir, "window")
 	// Chromium hands new windows to the process already using the same profile.
 	if runtime.GOOS == "windows" {
@@ -70,6 +64,17 @@ func openAppWindow(u string) {
 			profile = filepath.Join(profile, "port-"+dashboard.Port())
 		}
 	}
+	return profile
+}
+
+// openAppWindow shows the UI in an app-style window (Edge/Chrome --app), else a browser tab.
+func openAppWindow(u string) {
+	appWindowMu.Lock()
+	defer appWindowMu.Unlock()
+	if focusAppWindow() {
+		return
+	}
+	profile := windowProfile(u)
 	args := []string{"--app=" + u, "--user-data-dir=" + profile, "--window-size=900,820", "--no-first-run", "--no-default-browser-check"}
 	var cands []string
 	switch runtime.GOOS {

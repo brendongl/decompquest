@@ -12,6 +12,7 @@ func watchAppWindowRequests(int, string) {}
 func trackAppBrowser(*exec.Cmd)          {}
 func focusAppWindow() bool               { return false }
 func closeAppWindow()                    {}
+func updateWindowOpen() *bool            { return nil }
 func fileBusy(error) bool                { return false }
 func smartAppControlOn() bool            { return false }
 func windowsDrives() []string            { return nil }

@@ -8,6 +8,7 @@ import json
 import re
 import sys
 import tempfile
+import unittest
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urlparse
@@ -195,10 +196,13 @@ def test_record() -> dict:
 
 
 def check_pages(out: Path) -> dict[str, PageParser]:
+    css = (out / "style.css").read_text(encoding="utf-8")
+    assert re.search(r"(?m)^html\s*\{[^}]*\bcolor-scheme:\s*dark\s*;", css), "the site needs dark scroll bars"
     pages = {path.name: parse(path) for path in out.glob("*.html")}
     assert set(pages) == {"index.html", "faq.html", "how-its-built.html", "terms.html", "add.html", "team-file.html"}
     for name, page in pages.items():
         raw = (out / name).read_text(encoding="utf-8")
+        assert '<link rel="stylesheet" href="style.css">' in raw, f"{name}: missing site stylesheet"
         # Only the form for game projects may use a script, its own one, and it says how to do without.
         assert page.scripts == raw.count('<script src="add.js" defer></script>') == (name == "add.html"), f"{name}: the site must work without scripts"
         assert "{{" not in raw, f"{name}: unfilled template value"
@@ -315,6 +319,11 @@ def main() -> None:
     check_readmes(config["mode"])
     print(f"Static site contract passed (live mode: {config['mode']}; "
           f"{len(missing)} launch placeholder(s) left)")
+
+
+class SiteContract(unittest.TestCase):
+    def test_preview_and_launch(self) -> None:
+        main()
 
 
 if __name__ == "__main__":

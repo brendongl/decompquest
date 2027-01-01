@@ -132,7 +132,7 @@ func newMux() http.Handler {
 	}
 
 	get("/api/ping", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, map[string]any{"app": "sparecycles", "version": version})
+		writeJSON(w, map[string]any{"app": "sparecycles", "version": version, "canControl": canControl(r)})
 	})
 	get("/api/state", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, buildState(r))

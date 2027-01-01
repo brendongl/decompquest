@@ -249,7 +249,7 @@ func canWork() string {
 			return "Checking ChatGPT usage before starting more work"
 		}
 		if !current {
-			return "Waiting for current weekly ChatGPT usage to protect your reserve. DecompQuest will retry automatically, or you can check now in Settings."
+			return "Waiting for current weekly ChatGPT usage to protect your reserve. DecompQuest will retry automatically."
 		}
 	}
 	if why := paceReason(c.PaceWeek && c.Provider != "api", wk, float64(100-c.ReservePct), reset, now); why != "" {
@@ -270,6 +270,16 @@ func canWork() string {
 // stopReason re-checks, while an attempt is running, the limits that must interrupt it right away.
 // Computer/AI activity is not a gate: the user controls Start and Pause.
 func stopReason() string {
+	if reason := projectStopReason(); reason != "" {
+		return reason
+	}
+	c := getConfig()
+	stMu.Lock()
+	defer stMu.Unlock()
+	return usageLimitLocked(c, time.Now())
+}
+
+func projectStopReason() string {
 	c := getConfig()
 	if !c.ShiftActive {
 		return "Shift is off"
@@ -279,14 +289,10 @@ func stopReason() string {
 	}
 	stMu.Lock()
 	end, spend := st.ShiftEnd, st.SpendWeek
-	limit := usageLimitLocked(c, time.Now())
 	stMu.Unlock()
 	if !end.IsZero() && time.Now().After(end) {
 		go stopShift("Shift timer finished")
 		return "Shift timer finished"
-	}
-	if limit != "" {
-		return limit
 	}
 	if c.Provider == "api" && c.MoneyCap > 0 && spend >= c.MoneyCap {
 		return "Money cap reached"

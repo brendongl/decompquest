@@ -29,7 +29,37 @@ type updateJob struct {
 	Envelope   []byte   `json:"envelope"`
 	ParentPID  int      `json:"parentPID"`
 	Args       []string `json:"args"`
+	WindowOpen *bool    `json:"windowOpen,omitempty"`
 	Nonce      string   `json:"nonce"`
+}
+
+// Windows login starts the server in the background. The user may have
+// opened or closed its dashboard since then. Preserve all other flags,
+// especially --no-window, and leave non-Windows and older jobs unchanged.
+func (job updateJob) restartArgs() []string {
+	if job.WindowOpen == nil {
+		return job.Args
+	}
+	var args []string
+	if !*job.WindowOpen {
+		args = append(args, "--background")
+	}
+	for i := 0; i < len(job.Args); i++ {
+		arg := job.Args[i]
+		if !strings.HasPrefix(arg, "-") || arg == "--" || arg == "-" {
+			return append(args, job.Args[i:]...)
+		}
+		name, _, inline := strings.Cut(strings.TrimLeft(arg, "-"), "=")
+		if name == "background" {
+			continue
+		}
+		args = append(args, arg)
+		if !inline && (name == "data" || name == "listen" || name == "port") && i+1 < len(job.Args) {
+			i++
+			args = append(args, job.Args[i])
+		}
+	}
+	return args
 }
 
 func currentUpdateSequence() uint64 { n, _ := strconv.ParseUint(updateSequence, 10, 64); return n }
@@ -126,7 +156,7 @@ func prepareDesktopUpdate(ctx context.Context, paused bool) error {
 	if _, err := rand.Read(nonce[:]); err != nil {
 		return err
 	}
-	job := updateJob{exe, candidate, envelope, os.Getpid(), os.Args[1:], hex.EncodeToString(nonce[:])}
+	job := updateJob{exe, candidate, envelope, os.Getpid(), os.Args[1:], updateWindowOpen(), hex.EncodeToString(nonce[:])}
 	b, err := json.Marshal(job)
 	if err != nil {
 		return err
@@ -237,6 +267,7 @@ func runUpdateHelper(jobPath string) error {
 	if err := validateUpdateJob(job, dir); err != nil {
 		return err
 	}
+	job.Args = job.restartArgs() // shared by the new version and a verified rollback
 	key, err := base64.StdEncoding.DecodeString(updatePublicKey)
 	if err != nil {
 		return err

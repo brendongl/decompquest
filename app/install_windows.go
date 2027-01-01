@@ -285,6 +285,7 @@ func requestAppWindow(port int) bool {
 }
 
 func watchAppWindowRequests(port int, url string) {
+	dashboardProfile = windowProfile(url)
 	event, err := windows.CreateEvent(nil, 0, 0, windowEventName(port))
 	if err != nil {
 		if event != 0 {
@@ -303,7 +304,31 @@ func watchAppWindowRequests(port int, url string) {
 	}()
 }
 
-var appBrowsers sync.Map // PID to launched browser, removed on exit
+var appBrowsers sync.Map    // PID to launched browser, removed on exit
+var dashboardProfile string // set once at desktop startup, empty for --no-window
+
+// Chromium routes launches through a message-only window named for the
+// user-data directory. Its owner may outlive the server that launched it.
+// Only consider that exact profile on this desktop, never a title alone.
+func profileBrowserPID() uint32 {
+	if dashboardProfile == "" {
+		return 0
+	}
+	const hwndMessage = ^uintptr(2) // HWND_MESSAGE (-3)
+	name := windows.StringToUTF16Ptr(dashboardProfile)
+	class := windows.StringToUTF16Ptr("Chrome_MessageWindow")
+	h, _, _ := u32.NewProc("FindWindowExW").Call(hwndMessage, 0, uintptr(unsafe.Pointer(class)), uintptr(unsafe.Pointer(name)))
+	var pid uint32
+	if h != 0 {
+		windowOwner.Call(h, uintptr(unsafe.Pointer(&pid)))
+	}
+	return pid
+}
+
+func updateWindowOpen() *bool {
+	open := findAppWindow() != 0
+	return &open
+}
 
 func trackAppBrowser(cmd *exec.Cmd) {
 	pid := uint32(cmd.Process.Pid)
@@ -314,6 +339,11 @@ func trackAppBrowser(cmd *exec.Cmd) {
 	}()
 }
 
+type windowLookup struct {
+	profilePID uint32
+	found      uintptr
+}
+
 // Windows callbacks are never freed. EnumWindows passes each synchronous
 // lookup its own result pointer so all lookups can share one callback.
 var (
@@ -322,10 +352,10 @@ var (
 	windowText        = u32.NewProc("GetWindowTextW")
 	windowClass       = u32.NewProc("GetClassNameW")
 	enumWindows       = u32.NewProc("EnumWindows")
-	appWindowCallback = syscall.NewCallback(func(h uintptr, found *uintptr) uintptr {
+	appWindowCallback = syscall.NewCallback(func(h uintptr, lookup *windowLookup) uintptr {
 		var pid uint32
 		windowOwner.Call(h, uintptr(unsafe.Pointer(&pid)))
-		if _, ok := appBrowsers.Load(pid); !ok {
+		if _, ok := appBrowsers.Load(pid); !ok && (pid == 0 || pid != lookup.profilePID) {
 			return 1
 		}
 		if v, _, _ := windowVisible.Call(h); v == 0 {
@@ -340,16 +370,16 @@ var (
 		if !strings.HasPrefix(syscall.UTF16ToString(b[:]), "Chrome_WidgetWin") {
 			return 1
 		}
-		*found = h
+		lookup.found = h
 		return 0
 	})
 )
 
 // A title and class can match another instance. Only target our own live browser processes.
 func findAppWindow() uintptr {
-	var found uintptr
-	enumWindows.Call(appWindowCallback, uintptr(unsafe.Pointer(&found)))
-	return found
+	lookup := windowLookup{profilePID: profileBrowserPID()}
+	enumWindows.Call(appWindowCallback, uintptr(unsafe.Pointer(&lookup)))
+	return lookup.found
 }
 
 // Wait for Chromium to release the dedicated profile before the updater
@@ -359,7 +389,7 @@ func closeAppWindow() {
 	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); {
 		active := false
 		appBrowsers.Range(func(_, _ any) bool { active = true; return false })
-		if !active {
+		if !active && profileBrowserPID() == 0 {
 			return
 		}
 		if h := findAppWindow(); h != 0 && h != closing {

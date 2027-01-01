@@ -465,7 +465,7 @@ func ddAttemptWithRunners(ctx context.Context, p Project, s ddState, t ddTarget,
 		}
 	}
 	lessonFile := "lesson.txt"
-	session := func(effort, note string) RunResult {
+	session := func(ctx context.Context, effort, note string) RunResult {
 		if c.Provider == "codex" {
 			return codex(ctx, work, ddPrompt(p, name, check, lessonFile)+note, model, effort, scDir(p.ID), onLine)
 		}
@@ -473,15 +473,14 @@ func ddAttemptWithRunners(ctx context.Context, p Project, s ddState, t ddTarget,
 			check: func(ctx context.Context) string { return ddTry(ctx, p, s.Slug, name, slot) }}
 		return runWorkbench(ctx, p, bench, ddPrompt(p, name, "", lessonFile)+note, model, c.Provider, onLine)
 	}
-	res := session("high", "")
-	noteUsage(c, piece, res)
+	res := runAI(ctx, c, piece, func(ai context.Context) RunResult { return session(ai, "high", "") })
 	if b, err := readSmall(filepath.Join(work, "title.txt")); err == nil {
 		parts := strings.SplitN(strings.TrimSpace(strings.Split(string(b), "\n")[0]), " ", 2)
 		if len(parts) == 2 && len(parts[0]) <= 8 && len(parts[1]) <= 90 {
 			withState(func() { piece.Emoji, piece.Title = parts[0], parts[1] })
 		}
 	}
-	if ctx.Err() != nil || res.LimitHit {
+	if ctx.Err() != nil || res.Err == context.Canceled || res.LimitHit {
 		note := "Paused before it finished"
 		if res.LimitHit {
 			note = "Ran out of AI usage mid-way; will retry"
@@ -537,8 +536,9 @@ func ddAttemptWithRunners(ctx context.Context, p Project, s ddState, t ddTarget,
 		// The retry shares the folder. Give it a fresh filename so it cannot inherit a failed lesson.
 		lessonFile = "lesson-" + randCode(12) + ".txt"
 		setLiveFor(p.ID, "working", "AI is taking a second, harder look at: "+piece.Title)
-		second := session("xhigh", fmt.Sprintf("\nAn earlier worker got this to %s; attempt.c holds that file. Keep a copy, work out why the remaining instructions differ, and improve on it.\n", pctText(v.Percent)))
-		noteUsage(c, piece, second)
+		second := runAI(ctx, c, piece, func(ai context.Context) RunResult {
+			return session(ai, "xhigh", fmt.Sprintf("\nAn earlier worker got this to %s; attempt.c holds that file. Keep a copy, work out why the remaining instructions differ, and improve on it.\n", pctText(v.Percent)))
+		})
 		if better, err := ddSource(work); err == nil && second.Err == nil && !bytes.Equal(better, source) {
 			first := v
 			if err := os.WriteFile(stage, better, 0644); err != nil {

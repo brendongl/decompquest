@@ -121,6 +121,15 @@ func quit() {
 	resp.Body.Close()
 }
 
+func openAfterLogin(installed, version string) (*exec.Cmd, uintptr) {
+	server := start(installed, "--background")
+	need(waitVersion(version), "the login command starts the server in the background")
+	time.Sleep(time.Second)
+	need(len(dashboards()) == 0, "login keeps the window closed")
+	open(installed, false)
+	return server, oneDashboard()
+}
+
 // start runs a program from its own folder without tying it to this one.
 func start(path string, args ...string) *exec.Cmd {
 	c := exec.Command(path, args...)
@@ -193,9 +202,22 @@ func lifecycle(root string, releases [2]string, private ed25519.PrivateKey) {
 	need(waitVersion(""), "the app closes")
 	open(installed, false)
 	need(waitVersion("0.0.1-ci"), "the installed copy opens from Windows with no approval step", runningVersion())
+	oneDashboard()
+	quit()
+	need(waitVersion(""), "the foreground instance exits before login")
 
-	before := oneDashboard()
+	server, before := openAfterLogin(installed, "0.0.1-ci")
+	// Simulate a crash or an older release exiting without closing Chromium.
+	check(server.Process.Kill())
+	_ = server.Wait()
+	need(waitVersion("") && oneDashboard() == before, "the dashboard survived the old server")
+	server = start(installed, "--background")
+	need(waitVersion("0.0.1-ci"), "the server restarts with the same browser profile")
+	open(installed, false)
+	time.Sleep(4 * time.Second)
+	need(oneDashboard() == before, "Open finds the surviving window without creating a duplicate")
 	update(dir, installed, releases[1], "v0.0.2-ci", 2, private, false)
+	check(server.Wait())
 	need(waitVersion("0.0.2-ci"), "the installed app is updated in place and restarted", runningVersion())
 	needDestroyed(before)
 	after := oneDashboard()
@@ -217,11 +239,18 @@ func lifecycle(root string, releases [2]string, private ed25519.PrivateKey) {
 	open(download, true)
 	time.Sleep(4 * time.Second)
 	need(runningVersion() == "0.0.2-ci" && bytes.Equal(must(os.ReadFile(installed)), must(os.ReadFile(releases[1]))), "opening the old download again does not undo the update")
+	oneDashboard()
+	quit()
+	need(waitVersion(""), "the updated foreground instance exits before login")
+	server, before = openAfterLogin(installed, "0.0.2-ci")
 
 	broken := filepath.Join(root, "broken.exe")
 	check(os.WriteFile(broken, []byte("not a program"), 0o755))
 	update(dir, installed, broken, "v0.0.3-ci", 3, private, true)
+	check(server.Wait())
 	need(waitVersion("0.0.2-ci"), "an update that cannot start is undone and the app comes back", runningVersion())
+	needDestroyed(before)
+	oneDashboard()
 	need(bytes.Equal(must(os.ReadFile(installed)), must(os.ReadFile(releases[1]))), "the previous version is restored byte for byte")
 
 	run(installed, "--uninstall", "--quiet")
@@ -254,7 +283,7 @@ func update(dir, installed, candidate, version string, sequence int, key ed25519
 	var parent int
 	must(fmt.Sscan(pid, &parent))
 	check(os.WriteFile(job, must(json.Marshal(map[string]any{"executable": installed, "candidate": staged, "envelope": envelope,
-		"parentPID": parent, "args": []string{}, "nonce": hex.EncodeToString(nonce)})), 0o600))
+		"parentPID": parent, "args": []string{"--background"}, "windowOpen": len(dashboards()) == 1, "nonce": hex.EncodeToString(nonce)})), 0o600))
 	was := sha256.Sum256(current)
 	check(os.WriteFile(installed+".update-journal.json", must(json.Marshal(map[string]any{"envelope": envelope, "originalSHA256": hex.EncodeToString(was[:])})), 0o600))
 	c := start(helper, "--decompquest-update-helper", job)

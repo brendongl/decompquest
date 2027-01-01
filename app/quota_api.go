@@ -9,7 +9,7 @@ import (
 
 // Guard these with stMu so admission sees the reading and refresh status together.
 var quotaRefreshing bool
-var quotaRevision uint64 // changed by a finishing session or a new sign-in
+var quotaRevision uint64 // changed by an account check, a finishing session or a new sign-in
 var quotaLastAttempt time.Time
 var quotaLastAuto time.Time
 var readCodexUsage = refreshCodexQuota // tests replace it
@@ -90,11 +90,9 @@ func checkCodexUsage(ctx context.Context) (accountQuota, int, error) {
 	if st.LimitProvider == "codex" && q.WeeklyPercent >= 0 && shortWindow && !exhausted && codexUsageCurrentLocked(now) {
 		st.LimitUntil = time.Time{}
 	}
-	if usageLimitLocked(c, now) != "" {
-		for _, cancel := range runners {
-			cancel()
-		}
-	}
+	quotaRevision++
+	revision = quotaRevision // the deferred cooldown still applies to this check
+	cancelLimitedAILocked(c)
 	saveStateLocked()
 	return q, 200, nil
 }

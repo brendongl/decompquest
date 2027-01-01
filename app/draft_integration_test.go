@@ -11,10 +11,8 @@ import (
 	"time"
 )
 
-// Exercise the actual provider process, attempt, independent build/verifier,
-// draft persistence and next-attempt restore. All inputs are synthetic: these
-// fixtures never invoke a real model, compiler, network endpoint or game file.
-func TestDraftAttemptIndependentVerification(t *testing.T) {
+func draftFixture(t *testing.T) (Project, *Report, FnInfo, string) {
+	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("fixture uses POSIX executable Python scripts; Windows runtime is separate evidence")
 	}
@@ -24,6 +22,7 @@ func TestDraftAttemptIndependentVerification(t *testing.T) {
 	}
 	isolateShift(t)
 	cfg.Provider, cfg.CPUPct, cfg.RAMPct = "claude", 50, 25
+	cfg.ShiftActive = true
 	cfg.StatsOptIn = false
 	st.Tried = map[string]int{}
 	st.ProjectPct = map[string]float64{}
@@ -65,6 +64,9 @@ print(json.dumps({"type":"result", "result":"synthetic test", "is_error":False})
 	write(filepath.Join(baseDir(p.ID), "configure.py"), `
 import os, pathlib, json
 value = pathlib.Path("src/test.c").read_text().strip()
+if value == "99.8":
+    import time
+    time.sleep(16)  # span a watchLimits check after the session hits the reserve
 match = 100 if value == "invalid-size" else float(value)
 size = "101" if value == "invalid-size" else "100"
 report = {"measures":{"total_code":"200", "matched_code":"0", "matched_code_percent":0},
@@ -81,6 +83,14 @@ with open(os.environ["DQ_DRAFT_BUILDS"], "a") as f: f.write(str(pathlib.Path.cwd
 	if err != nil {
 		t.Fatal(err)
 	}
+	return p, base, target, fingerprint
+}
+
+// Exercise the actual provider process, attempt, independent build/verifier,
+// draft persistence and next-attempt restore. All inputs are synthetic: these
+// fixtures never invoke a real model, compiler, network endpoint or game file.
+func TestDraftAttemptIndependentVerification(t *testing.T) {
+	p, base, target, fingerprint := draftFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	for i, mode := range []string{"99.5", "unchanged", "99.2", "99", "invalid-size"} {
@@ -126,5 +136,46 @@ with open(os.environ["DQ_DRAFT_BUILDS"], "a") as f: f.write(str(pathlib.Path.cwd
 		if dir != verifyDir(p.ID) {
 			t.Fatalf("verification ran in agent tree: %s", dir)
 		}
+	}
+}
+
+func TestReserveAllowsSlowVerification(t *testing.T) {
+	p, base, target, fingerprint := draftFixture(t)
+	cfg.Provider = "codex"
+	st.WeeklyPct, st.UsageProvider, st.UsageAt = 31, "codex", time.Now()
+	if err := resetSrc(p.ID); err != nil {
+		t.Fatal(err)
+	}
+	launch(p.ID, func(ctx context.Context) {
+		piece := &Piece{Project: p.ID}
+		res := runAI(ctx, getConfig(), piece, func(context.Context) RunResult {
+			return RunResult{WeeklyPct: 75, Err: os.WriteFile(os.Getenv("DQ_DRAFT_SOURCE"), []byte("99.8\n"), 0600)}
+		})
+		if res.Err != nil {
+			t.Error(res.Err)
+			return
+		}
+		runAI(ctx, getConfig(), piece, func(context.Context) RunResult {
+			t.Error("started another session at the reserve")
+			return RunResult{WeeklyPct: -1}
+		})
+		_, match, note, files, dels := verifyCandidate(ctx, p, base, target)
+		if files == nil || match != 99.8 {
+			t.Errorf("independent rebuild failed: %s", note)
+			return
+		}
+		if err := saveDraft(p.ID, target, fingerprint, match, files, dels); err != nil {
+			t.Error(err)
+		}
+	})
+	for deadline := time.Now().Add(30 * time.Second); running(p.ID); {
+		if time.Now().After(deadline) {
+			stopRunner(p.ID)
+			t.Fatal("slow rebuild did not finish")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if d := loadDraft(p.ID, target, fingerprint); d == nil || d.Match != 99.8 || !strings.Contains(canWork(), "Keeping your last 25%") {
+		t.Fatalf("reserve must preserve the verified draft and block more AI work: %+v, %q", d, canWork())
 	}
 }

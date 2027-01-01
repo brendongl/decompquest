@@ -523,6 +523,10 @@ def main():
                         said = page.locator('#app').inner_text()
                         assert 'retry automatically' in said and 'Settings → Check now' in said and '16% of your week' not in said
                         assert 'shows here after the next piece' not in said
+                        page.evaluate("S.canConfigure = false; render()")
+                        remote = page.locator('#app').inner_text()
+                        assert 'computer running DecompQuest' in remote and 'Settings → Check now' not in remote
+                        page.evaluate("S.canConfigure = true")
                         page.evaluate("S.config.provider = 'claude'; render()")
                         assert 'shows here after the next piece' in page.locator('#app').inner_text()
                         page.evaluate("S.config.provider = 'codex'; render()")

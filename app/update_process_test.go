@@ -4,10 +4,32 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 )
+
+func TestUpdateRestoresDashboardForRestartAndRollback(t *testing.T) {
+	open, closed := true, false
+	for _, tc := range []struct {
+		args   []string
+		window *bool
+		want   []string
+	}{
+		{[]string{"--background"}, &open, nil},
+		{[]string{"--background"}, &closed, []string{"--background"}},
+		{nil, &closed, []string{"--background"}},
+		{[]string{"--background"}, nil, []string{"--background"}},
+		{[]string{"--data", "--background", "-background=true", "--port=6789", "--no-window"}, &open,
+			[]string{"--data", "--background", "--port=6789", "--no-window"}},
+	} {
+		job := updateJob{Args: tc.args, WindowOpen: tc.window}
+		if got := job.restartArgs(); !slices.Equal(got, tc.want) {
+			t.Fatalf("restart %q: got %q, want %q", tc.args, got, tc.want)
+		}
+	}
+}
 
 func TestUpdateJobPathConfinement(t *testing.T) {
 	root := t.TempDir()

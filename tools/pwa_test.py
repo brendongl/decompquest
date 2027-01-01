@@ -206,19 +206,36 @@ async def browser_checks(base: str) -> None:
         await page.wait_for_selector("text=DecompQuest is closed", state="detached", timeout=15_000)
         check(len(before) > 40 and len(await page.inner_text("#app")) > 40, "the open page comes back by itself")
 
-        # The connection stays open but never delivers state. Each poll must
-        # time out, and a later successful poll must restore the controls.
+        # A slow state read must not hide Pause while the service still answers.
         stalled = asyncio.Event()
 
         async def hold_state(_route):
             # Leave the request unanswered. The page's timeout aborts it.
             stalled.set()
 
+        await page.evaluate("async () => { await api('api/shift', {action:'start'}); await refresh(); }")
+        await page.wait_for_selector("[data-act=pause]")
         await page.route("**/api/state", hold_state)
+        await page.wait_for_selector("text=Dashboard unavailable", timeout=15_000)
+        check(stalled.is_set() and "DecompQuest is closed" not in await page.inner_text("#app"),
+              "a stalled state poll does not imply shutdown")
+        async with page.expect_response("**/api/shift") as stopped:
+            await page.click("[data-act=pause]")
+        response = await stopped.value
+        check(response.ok and response.request.post_data_json == {"action": "stop"},
+              "Pause reaches the running service without a state response")
+        await page.wait_for_selector("text=DecompQuest confirmed your Pause request.")
+
+        # If neither endpoint answers, repeated timeouts must remove dead controls.
+        stalled.clear()
+        await page.route("**/api/ping", hold_state)
+        await page.evaluate("refresh()")
         await page.wait_for_selector("text=DecompQuest is closed", timeout=20_000)
         check(stalled.is_set() and not await page.locator("#app button").count(), "unanswered polls replace dead controls")
+        await page.unroute("**/api/ping", hold_state)
         await page.unroute("**/api/state", hold_state)
         await page.wait_for_selector("[data-act=settings]", timeout=15_000)
+        await page.wait_for_selector("[data-act=start]", timeout=15_000)
         check("DecompQuest is closed" not in await page.inner_text("#app"), "polling recovers after a stalled connection")
 
         await context.close()

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
@@ -47,6 +48,17 @@ func TestCanConfigureSeparatesLANFromInternet(t *testing.T) {
 	internet.Header.Set("X-SC-Remote", "1")
 	if canConfigure(internet) {
 		t.Fatal("internet viewer must not be able to configure even with the control key")
+	}
+	// When dashboard state is unavailable, ping decides who sees Pause.
+	mux := newMux()
+	for req, want := range map[*http.Request]bool{loopback: true, lan: true, withoutKey: false, internet: true} {
+		req.URL.Path = "/api/ping"
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, req)
+		var ping map[string]any
+		if json.Unmarshal(w.Body.Bytes(), &ping) != nil || ping["canControl"] != want || len(ping) != 3 {
+			t.Fatalf("unexpected fallback controls for %s: %s", req.Host, w.Body)
+		}
 	}
 }
 

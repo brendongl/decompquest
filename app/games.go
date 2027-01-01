@@ -11,8 +11,9 @@ import (
 )
 
 var (
-	lives   = map[string]*Live{}              // project -> what is happening there; guarded by stMu
-	runners = map[string]context.CancelFunc{} // projects being worked on now; guarded by stMu
+	lives    = map[string]*Live{}              // project -> what is happening there; guarded by stMu
+	runners  = map[string]context.CancelFunc{} // projects being worked on now; guarded by stMu
+	sessions = map[*Piece]context.CancelFunc{} // only the AI calls, including parallel pieces; guarded by stMu
 
 	checkMu sync.Mutex // rechecks of waiting pieces share folders and maps, so they run one at a time
 	toolsMu sync.Mutex // two games must not install the same tool at once
@@ -120,23 +121,53 @@ func launch(id string, work func(ctx context.Context)) {
 	go func() {
 		defer endUpdateActivity()
 		defer done()
-		go watchLimits(ctx, cancel, id)
+		go watchLimits(ctx, cancel, id, projectStopReason)
 		work(ctx)
 	}()
 }
 
 // watchLimits stops an attempt halfway when a limit is hit.
-func watchLimits(ctx context.Context, cancel context.CancelFunc, id string) {
+func watchLimits(ctx context.Context, cancel context.CancelFunc, id string, reason func() string) {
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-time.After(15 * time.Second):
-			if r := stopReason(); r != "" {
+			if r := reason(); r != "" {
 				liveLogFor(id)("Stopping: " + r)
 				cancel()
 				return
 			}
+		}
+	}
+}
+
+// A reserve stops AI calls, including retries, but the project still owns
+// independent verification and saving. Pause cancels both through parent.
+func runAI(parent context.Context, c Config, piece *Piece, run func(context.Context) RunResult) RunResult {
+	ctx, cancel := context.WithCancel(parent)
+	defer cancel()
+	stMu.Lock()
+	revision := quotaRevision
+	sessions[piece] = cancel
+	stMu.Unlock()
+	// Register before the last admission check so a concurrent refresh cannot miss us.
+	res := RunResult{WeeklyPct: -1, Err: context.Canceled}
+	if canWork() == "" && getConfig().Provider == c.Provider && ctx.Err() == nil {
+		go watchLimits(ctx, cancel, piece.Project, stopReason)
+		res = run(ctx)
+		if ctx.Err() != nil && res.Err != nil {
+			res.Err = context.Canceled
+		}
+	}
+	noteUsage(c, piece, res, revision)
+	return res
+}
+
+func cancelLimitedAILocked(c Config) {
+	if usageLimitLocked(c, time.Now()) != "" {
+		for _, cancel := range sessions {
+			cancel()
 		}
 	}
 }

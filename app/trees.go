@@ -714,12 +714,13 @@ func attempt(ctx context.Context, p Project, base *Report, t FnInfo) error {
 	model, why := chooseModel(c, t.Size, piece.Attempts, used)
 	withState(func() { piece.Model, piece.ModelReason = model, why })
 	setLiveFor(p.ID, "working", "AI is working on: "+piece.Title)
-	res := runConfined(ctx, p, base, t, buildPrompt(p, t, listing)+resume, model, c.Provider, func(ln string) { liveLogFor(p.ID)(summarizeEvent(ln)) })
-	noteUsage(c, piece, res)
+	res := runAI(ctx, c, piece, func(ai context.Context) RunResult {
+		return runConfined(ai, p, base, t, buildPrompt(p, t, listing)+resume, model, c.Provider, func(ln string) { liveLogFor(p.ID)(summarizeEvent(ln)) })
+	})
 	if title, emoji := readTitle(src); title != "" {
 		withState(func() { piece.Title, piece.Emoji = title, emoji })
 	}
-	if ctx.Err() != nil || res.LimitHit {
+	if ctx.Err() != nil || res.Err == context.Canceled || res.LimitHit {
 		note := "Paused before it finished"
 		if res.LimitHit {
 			note = "Ran out of AI usage mid-way; will retry"
@@ -790,29 +791,39 @@ func attempt(ctx context.Context, p Project, base *Report, t FnInfo) error {
 }
 
 // noteUsage records the provider's quota and spend after one AI session.
-func noteUsage(c Config, piece *Piece, res RunResult) {
+func noteUsage(c Config, piece *Piece, res RunResult, revision uint64) {
 	withState(func() {
-		if res.WeeklyPct >= 0 || !res.ResetAt.IsZero() || res.LimitHit {
-			quotaRevision++
-		}
-		if res.WeeklyPct >= 0 {
+		delete(sessions, piece)
+		st.SpendWeek += res.CostUSD
+		piece.CostUSD += res.CostUSD
+		// An overlapping session can report an earlier sample after a new
+		// account check. Never lower or re-date that reading on completion.
+		changed := revision == quotaRevision && (res.WeeklyPct >= 0 || !res.ResetAt.IsZero())
+		if changed {
+			st.ResetAt = res.ResetAt
+			if res.WeeklyPct >= 0 {
+				st.WeeklyPct = res.WeeklyPct
+				st.UsageAt, st.UsageProvider = time.Now(), c.Provider
+			}
+		} else if res.Err != context.Canceled && st.UsageProvider == c.Provider && st.WeeklyPct >= 0 && res.WeeklyPct > st.WeeklyPct {
+			// A parallel worker may have already spent more of the same week.
 			st.WeeklyPct = res.WeeklyPct
-			st.UsageAt, st.UsageProvider = time.Now(), c.Provider
-			st.ResetAt = res.ResetAt
+			changed = true
 		}
-		if !res.ResetAt.IsZero() {
-			st.ResetAt = res.ResetAt
+		if changed || res.LimitHit {
+			quotaRevision++
 		}
 		if res.LimitHit {
 			until := res.ResetAt
 			if until.IsZero() || until.Before(time.Now()) {
 				until = time.Now().Add(time.Hour)
 			}
-			st.LimitUntil = until
-			st.LimitProvider = c.Provider
+			if st.LimitProvider != c.Provider || until.After(st.LimitUntil) {
+				st.LimitUntil = until
+				st.LimitProvider = c.Provider
+			}
 		}
-		st.SpendWeek += res.CostUSD
-		piece.CostUSD += res.CostUSD
+		cancelLimitedAILocked(c)
 	})
 }
 

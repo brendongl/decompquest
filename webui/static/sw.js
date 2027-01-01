@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE = 'spare-cycles-shell-v24';
+const CACHE = 'spare-cycles-shell-v25';
 const SHELL = [
   './',
   'index.html',

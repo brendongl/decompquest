@@ -244,18 +244,32 @@ func TestAutomaticUsagePreservesExhaustedShortWindow(t *testing.T) {
 func TestRefreshStopsActiveWorkAtReserve(t *testing.T) {
 	staleCodexUsage(t)
 	startShift(0)
-	ctx, cancel := context.WithCancel(context.Background())
+	project, cancel := context.WithCancel(context.Background())
 	runners["active"] = cancel
 	defer func() { cancel(); delete(runners, "active") }()
-	readCodexUsage = func(context.Context) (accountQuota, error) {
-		if ctx.Err() != nil || stopReason() != "" {
-			t.Fatal("a pending check interrupted work before confirming a limit")
+	st.UsageAt = time.Now()
+	observed := time.Now()
+	piece := &Piece{Project: "active"}
+	res := runAI(project, getConfig(), piece, func(ctx context.Context) RunResult {
+		st.UsageAt = time.Now().Add(-2 * time.Hour)
+		readCodexUsage = func(context.Context) (accountQuota, error) {
+			if ctx.Err() != nil || stopReason() != "" {
+				t.Fatal("a pending check interrupted work before confirming a limit")
+			}
+			return accountQuota{ObservedAt: observed, WeeklyPercent: 75}, nil
 		}
-		return accountQuota{ObservedAt: time.Now(), WeeklyPercent: 75}, nil
-	}
+		tick()
+		if ctx.Err() == nil || !strings.Contains(stopReason(), "Keeping your last 25%") || !getConfig().ShiftActive {
+			t.Fatalf("refresh did not interrupt the AI and leave the shift waiting: %v, %q", ctx.Err(), stopReason())
+		}
+		return RunResult{WeeklyPct: 31, ResetAt: time.Now().Add(time.Hour), CostUSD: 1, Err: errors.New("interrupted")}
+	})
 	tick()
-	if ctx.Err() == nil || !strings.Contains(stopReason(), "Keeping your last 25%") || !getConfig().ShiftActive {
-		t.Fatalf("refresh did not interrupt the runner and leave the shift waiting: %v, %q", ctx.Err(), stopReason())
+	if res.Err != context.Canceled || project.Err() != nil || piece.CostUSD != 1 || st.SpendWeek != 1 {
+		t.Fatalf("unexpected cancellation or accounting: %+v, %v, %v", res, project.Err(), st.SpendWeek)
+	}
+	if st.WeeklyPct != 75 || st.UsageAt != observed || !st.ResetAt.IsZero() || !strings.Contains(canWork(), "Keeping your last 25%") {
+		t.Fatalf("cancelled session undid the account reading: %.0f%%, %v, %v", st.WeeklyPct, st.UsageAt, st.ResetAt)
 	}
 }
 
@@ -281,7 +295,7 @@ func TestDelayedRefreshCannotUndoSessionUsage(t *testing.T) {
 				t.Fatal("automatic check did not run")
 			}
 			reset := time.Now().Add(time.Hour)
-			noteUsage(getConfig(), &Piece{}, RunResult{WeeklyPct: percent, ResetAt: reset, LimitHit: percent < 0})
+			noteUsage(getConfig(), &Piece{}, RunResult{WeeklyPct: percent, ResetAt: reset, LimitHit: percent < 0}, quotaRevision)
 			close(release)
 			<-done
 			if canWork() == "" || st.ResetAt != reset || (percent >= 0 && st.WeeklyPct != percent) || (percent < 0 && st.LimitUntil != reset) {

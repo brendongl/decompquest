@@ -11,7 +11,7 @@ const LOGO = (s = 22) => `<img src="${s <= 32 ? 'icon.svg' : 'logo.svg'}" width=
 // The page is alive but the program behind it does not answer. On the same computer that nearly always means it was closed.
 const HERE = ['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname);
 const REOPEN = !HERE ? 'Make sure the computer is on and DecompQuest is open there.' : /Win/.test(navigator.platform) ? 'Open DecompQuest from the Start menu to carry on.' : 'Open DecompQuest again to carry on.';
-const LOST = `${HERE ? 'DecompQuest is not running.' : 'This device cannot reach DecompQuest.'} ${REOPEN}`;
+const LOST = 'DecompQuest did not answer. Check the connection and try again.';
 const keepLogo = new Image(); keepLogo.src = 'logo.svg'; // loaded now, because a closed app cannot send it any more
 const closedPage = () => `<div class="wiz closed" role="status"><div style="margin-bottom:6px">${LOGO(56)}</div><h1>${HERE ? 'DecompQuest is closed' : 'DecompQuest is offline'}</h1><p class="sub">${REOPEN} Your finished work is safe. This page comes back by itself.</p></div>`;
 async function api(path, body, signal) {
@@ -26,6 +26,7 @@ async function api(path, body, signal) {
 
 let S = null;            // /api/state
 let offline = false, lostAt = 0; // lostAt: when it stopped answering
+let stateUnavailable = null; // ping succeeded, but we cannot show current shift data
 let step = 'first';      // wizard screen, see wizard()
 let tab = 'shift';       // phone tab
 let W = { provider: null, hw: null, projects: null, filter: 'All', search: '', selected: null, games: {}, err: '', trail: [], team: {}, folders: null, library: null };
@@ -51,15 +52,24 @@ let statePoll = null;
 async function refresh() {
   const started = Date.now();
   statePoll?.abort(); // a user action needs a new reading, even during a slow poll
-  const poll = statePoll = new AbortController();
+  let poll = statePoll = new AbortController();
   const timeout = setTimeout(() => poll.abort(), 5000);
   try {
     const next = await api('api/state', undefined, poll.signal);
     if (poll !== statePoll) return;
-    S = next; offline = false; lostAt = 0; if (W.err === LOST) W.err = '';
+    S = next; stateUnavailable = null; offline = false; lostAt = 0; if (W.err === LOST) W.err = '';
   } catch (e) {
     if (poll !== statePoll) return;
-    offline = true; lostAt ||= started; render(); return;
+    clearTimeout(timeout);
+    poll = statePoll = new AbortController();
+    const deadline = setTimeout(() => poll.abort(), 2000);
+    const ping = await api('api/ping', undefined, poll.signal).catch(() => null);
+    clearTimeout(deadline);
+    if (poll !== statePoll) return;
+    stateUnavailable = ping?.app === 'sparecycles' ? {canControl: ping.canControl, paused: stateUnavailable?.paused} : null;
+    offline = !stateUnavailable;
+    lostAt = offline ? lostAt || started : 0;
+    render(); return;
   } finally {
     clearTimeout(timeout);
     if (poll === statePoll) statePoll = null;
@@ -93,7 +103,11 @@ function html() {
   // An update restarts the program within a few seconds, so wait a little before saying it is closed.
   // An open pop-up stays: it may hold a report or something half typed.
   if (offline && (!S || !modal && Date.now() - lostAt > 8000)) return closedPage();
-  if (!S) page = '';
+  if (stateUnavailable && !modal) page = `<div class="wiz closed" role="status"><h1>Dashboard unavailable</h1>
+    <p class="sub">DecompQuest is running, but its status could not load. This page will retry automatically.</p>
+    <p>${stateUnavailable.paused ? 'DecompQuest confirmed your Pause request.' : 'Your shift may still be using AI.'}</p>
+    ${stateUnavailable.canControl ? `<button class="btn" data-act="pause">${ICON.pause}Pause</button>` : '<p>To pause, use the computer running DecompQuest.</p>'}</div>`;
+  else if (!S) page = '';
   else if (S && ((!S.config.setupDone && S.canConfigure) || W.showDone || W.forceWizard)) page = wizard();
   else if (S) page = `${offline ? '<div class="offline">Reconnecting…</div>' : ''}${dashboard()}${modal ? modal() : ''}`;
   const problem = W.err ? `<div class="app-error" role="alert"><div><b>DecompQuest could not finish that action</b><p>${esc(W.err)}</p></div><div class="err-acts"><button class="btn ghost sm" data-act="report">Report this</button><button class="btn ghost sm" data-act="dismiss-error">Dismiss</button></div></div>` : '';
@@ -723,7 +737,7 @@ function aiBox(title = '') {
   const reset = date(u.resetAt), known = isApi || u.weeklyPct >= 0 && !(reset && reset < Date.now()), seen = date(u.observedAt), used = isApi ? (c.moneyCap ? Math.min(100, u.spendWeek / c.moneyCap * 100) : 0) : Math.max(0, Math.min(100, u.weeklyPct));
   const who = c.provider === 'codex' ? 'ChatGPT' : 'Claude';
   const line = isApi ? `$${u.spendWeek.toFixed(2)} of your $${(+c.moneyCap).toFixed(2)} limit spent this week.`
-    : !known && c.provider === 'codex' ? 'Waiting for ChatGPT usage before starting work. DecompQuest will retry automatically, or you can use Settings → Check now.'
+    : !known && c.provider === 'codex' ? 'Waiting for ChatGPT usage before starting work. DecompQuest will retry automatically. ' + (S.canConfigure ? 'You can also use Settings → Check now.' : 'To check now, use the computer running DecompQuest.')
     : !known ? `How much of your week is used shows here after the next piece.`
     : seen && Date.now() - seen > 864e5 ? `${used.toFixed(0)}% of your week was used when last checked, ${ago(u.observedAt)}.`
     : used >= stop ? `${used.toFixed(0)}% of your week is used, so DecompQuest has stopped. The rest is yours.` : `${used.toFixed(0)}% of your week is used, by all your apps together.`;
@@ -985,7 +999,10 @@ document.addEventListener('click', async e => {
       case 'copy': { let ok = false; try { if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(el.dataset.v); ok = true; } } catch (err) { }
         if (!ok) { const ta = document.createElement('textarea'); ta.value = el.dataset.v; document.body.appendChild(ta); ta.select(); try { ok = document.execCommand('copy'); } catch (err) { } ta.remove(); }
         el.textContent = ok ? 'Copied ✓' : 'Select and copy the link'; break; }
-      case 'pause': await api('api/shift', { action: 'stop' }); await refresh(); break;
+      case 'pause':
+        await api('api/shift', { action: 'stop' });
+        if (stateUnavailable) { stateUnavailable.paused = true; render(); }
+        await refresh(); break;
       case 'start': if (!S.config.consentAt && S.canConfigure) { W.consent = false; modal = consentModal; render(); break; } await api('api/shift', { action: 'start' }); await refresh(); break;
       case 'retrypiece': await api('api/piece/retry',{id:el.dataset.id}); await refresh(); break;
       case 'gametoggle': await api('api/project/toggle', { id: el.dataset.id, enabled: el.dataset.on === '1' }); await refresh(); if (el.dataset.all && !S.shift.active) $('[data-act="start"]').click(); break;

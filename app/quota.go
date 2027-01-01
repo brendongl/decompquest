@@ -63,6 +63,7 @@ func refreshCodexQuota(ctx context.Context) (accountQuota, error) {
 		select {
 		case <-ctx.Done():
 			killTree(cmd)
+			output.Close() // a helper outside the process group can retain stdout
 		case <-stop:
 		}
 	}()
