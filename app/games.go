@@ -140,7 +140,8 @@ func runAISession(ctx context.Context, c Config, piece *Piece, run func(context.
 		stMu.Unlock()
 	}()
 	// Register before the final check so a concurrent refresh cannot miss us.
-	if ai.Err() != nil || canWork() != "" {
+	current := getConfig()
+	if ai.Err() != nil || current.Provider != c.Provider || canWorkWithConfig(current) != "" {
 		return RunResult{WeeklyPct: -1}, true
 	}
 	res := run(ai)

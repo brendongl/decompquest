@@ -72,6 +72,7 @@ func TestDecompdecompForwardsOnlyMatchingSessionLesson(t *testing.T) {
 	}{
 		{"match", []string{match}, "", "first lesson"},
 		{"near at reserve", []string{near}, "", ""},
+		{"provider switched at reserve", []string{near}, "", ""},
 		{"miss", []string{miss}, "", ""},
 		{"matching retry", []string{near, match}, "second lesson", "second lesson"},
 		{"matching retry without lesson", []string{near, match}, "", ""},
@@ -91,6 +92,9 @@ func TestDecompdecompForwardsOnlyMatchingSessionLesson(t *testing.T) {
 			sessions, checks := 0, 0
 			codex := func(_ context.Context, work, prompt, _, effort, _ string, _ func(string)) RunResult {
 				sessions++
+				if sessions > 1 && tc.name == "provider switched at reserve" {
+					t.Fatal("Codex retried using Claude's allowance")
+				}
 				file := lessonName.FindString(prompt)
 				if file == "" {
 					t.Fatal("prompt omitted the lesson filename")
@@ -107,7 +111,7 @@ func TestDecompdecompForwardsOnlyMatchingSessionLesson(t *testing.T) {
 				if err := os.WriteFile(filepath.Join(work, "attempt.c"), []byte(effort), 0600); err != nil {
 					t.Fatal(err)
 				}
-				if tc.name == "near at reserve" {
+				if tc.name == "near at reserve" || tc.name == "provider switched at reserve" {
 					return RunResult{WeeklyPct: 75}
 				}
 				return RunResult{}
@@ -123,6 +127,15 @@ func TestDecompdecompForwardsOnlyMatchingSessionLesson(t *testing.T) {
 				}
 				switch args[0] {
 				case "verify":
+					if tc.name == "provider switched at reserve" {
+						if canWork() == "" || st.WeeklyPct != 75 {
+							t.Fatal("Codex did not reach the reserve")
+						}
+						withConfig(func(c *Config) { c.Provider = "claude" })
+						if canWork() != "" {
+							t.Fatal("Claude should have room for work")
+						}
+					}
 					if checks >= len(tc.verdicts) || len(input) != 0 {
 						t.Fatalf("unexpected verification %d with input %q", checks+1, input)
 					}

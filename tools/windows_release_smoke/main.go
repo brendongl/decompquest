@@ -126,7 +126,9 @@ func main() {
 		releases[i] = filepath.Join(out, windowsAsset)
 	}
 	fmt.Println("--- unsigned release, as downloaded with Edge")
-	lifecycle(root, releases, private)
+	lifecycle(root, releases, private, false)
+	fmt.Println("--- background startup, reopen, then update")
+	lifecycle(root, releases, private, true)
 
 	// The same with a Windows signature, from a certificate made now and thrown away with the machine.
 	thumbprint := run("powershell", "-NoProfile", "-Command", "$c = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=DecompQuest CI test, not a release' -CertStoreLocation Cert:\\CurrentUser\\My; $c.Thumbprint")
@@ -140,7 +142,7 @@ func main() {
 		need(err == nil && meta.Sequence == uint64(i+1), fmt.Sprintf("release %d is still a valid DecompQuest release after signing", i+1), err)
 	}
 	fmt.Println("--- the same release with a Windows signature")
-	lifecycle(root, releases, private)
+	lifecycle(root, releases, private, false)
 	_ = exec.Command("powershell", "-NoProfile", "-Command", "Remove-Item Cert:\\CurrentUser\\My\\"+thumbprint).Run()
 	_ = os.RemoveAll(root)
 }
@@ -158,7 +160,7 @@ func open(path string, approved bool) {
 	check(c.Run())
 }
 
-func lifecycle(root string, releases [2]string, private ed25519.PrivateKey) {
+func lifecycle(root string, releases [2]string, private ed25519.PrivateKey, background bool) {
 	download := filepath.Join(root, "DecompQuest-download.exe")
 	check(os.WriteFile(download, must(os.ReadFile(releases[0])), 0o755))
 	check(os.WriteFile(download+":Zone.Identifier", []byte("[ZoneTransfer]\r\nZoneId=3\r\nHostUrl=https://github.com/\r\n"), 0o644))
@@ -170,11 +172,19 @@ func lifecycle(root string, releases [2]string, private ed25519.PrivateKey) {
 	need(!marked(installed), "the installed copy has no such mark")
 	quit()
 	need(waitVersion(""), "the app closes")
+	var args []string
+	if background {
+		args = []string{"--background"}
+		check(start(installed, args...).Process.Release())
+		need(waitVersion("0.0.1-ci"), "background instance started")
+		time.Sleep(time.Second)
+		need(dashboardWindow() == "", "background startup leaves the dashboard closed")
+	}
 	open(installed, false)
 	need(waitVersion("0.0.1-ci"), "the installed copy opens from Windows with no approval step", runningVersion())
 
 	before := waitDashboard()
-	update(dir, installed, releases[1], "v0.0.2-ci", 2, private, false)
+	update(dir, installed, releases[1], "v0.0.2-ci", 2, private, false, args...)
 	need(waitVersion("0.0.2-ci"), "the installed app is updated in place and restarted", runningVersion())
 	after := waitDashboard()
 	need(after != before, "the restarted app opened its own dashboard")
@@ -215,7 +225,7 @@ func exists(p string) bool { _, err := os.Lstat(p); return err == nil }
 
 // update hands the app's own update helper a signed update, the way the running app does after a download.
 // Fetching it from GitHub is the only part left out: these releases are never published.
-func update(dir, installed, candidate, version string, sequence int, key ed25519.PrivateKey, fails bool) {
+func update(dir, installed, candidate, version string, sequence int, key ed25519.PrivateKey, fails bool, args ...string) {
 	b := must(os.ReadFile(candidate))
 	sum := sha256.Sum256(b)
 	payload := must(json.Marshal(map[string]any{"version": version, "sequence": sequence, "expires": time.Now().Add(time.Hour).UTC(),
@@ -234,7 +244,7 @@ func update(dir, installed, candidate, version string, sequence int, key ed25519
 	var parent int
 	must(fmt.Sscan(pid, &parent))
 	check(os.WriteFile(job, must(json.Marshal(map[string]any{"executable": installed, "candidate": staged, "envelope": envelope,
-		"parentPID": parent, "args": []string{}, "nonce": hex.EncodeToString(nonce)})), 0o600))
+		"parentPID": parent, "args": args, "dashboardOpen": dashboardWindow() != "", "nonce": hex.EncodeToString(nonce)})), 0o600))
 	was := sha256.Sum256(current)
 	check(os.WriteFile(installed+".update-journal.json", must(json.Marshal(map[string]any{"envelope": envelope, "originalSHA256": hex.EncodeToString(was[:])})), 0o600))
 	c := start(helper, "--decompquest-update-helper", job)

@@ -793,9 +793,14 @@ func attempt(ctx context.Context, p Project, base *Report, t FnInfo) error {
 // noteUsage records the provider's quota and spend after one AI session.
 func noteUsage(c Config, piece *Piece, res RunResult) {
 	withState(func() {
-		// A Codex rollout can predate an account refresh or another worker.
-		// Only the account reader can lower usage or confirm a new week.
-		older := c.Provider == "codex" && st.UsageProvider == "codex" && res.WeeklyPct <= st.WeeklyPct
+		// Workers may finish out of order. Only an account check can lower Codex
+		// usage. Claude reports its own new week after the previous reset.
+		sameWeek := st.ResetAt.IsZero() || time.Now().Before(st.ResetAt)
+		older := st.UsageProvider == c.Provider && res.WeeklyPct <= st.WeeklyPct &&
+			(c.Provider == "codex" || c.Provider == "claude" && sameWeek)
+		if c.Provider == "codex" && (res.LimitHit || !older && res.WeeklyPct >= 0) {
+			codexWorkerRevision++
+		}
 		if !older && res.WeeklyPct >= 0 {
 			st.WeeklyPct = res.WeeklyPct
 			st.UsageAt, st.UsageProvider = time.Now(), c.Provider

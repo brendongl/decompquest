@@ -180,8 +180,7 @@ var (
 
 func launchPolicyPath() string { return filepath.Join(dataDir, "launch.json") }
 
-// Return the registry entry and its observation time from the same snapshot.
-func registryPolicyFor(p Project) (launchEntry, time.Time) {
+func registryPolicyFor(p Project) launchEntry {
 	polMu.Lock()
 	defer polMu.Unlock()
 	if pol == nil {
@@ -199,14 +198,13 @@ func registryPolicyFor(p Project) (launchEntry, time.Time) {
 	if !ok || !strings.EqualFold(e.Repo, p.Repo) {
 		e = launchEntry{ID: p.ID, Repo: p.Repo, Consent: "none", MaxOpen: defaultOpen, Batch: defaultBatch}
 	}
-	return e, polSeen
+	return e
 }
 
 // policyFor gives the rules for p. A project without rules, or rules written for another repository,
 // has not agreed to anything.
 func policyFor(p Project) launchEntry {
-	e, seen := registryPolicyFor(p)
-	return withTeamFile(e, seen)
+	return withTeamFile(registryPolicyFor(p))
 }
 
 // Promotion respects the same pauses and withdrawals as hand-in.

@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+from urllib.parse import parse_qs, urlsplit
 
 from playwright.sync_api import sync_playwright
 from pwa_test import free_port, wait_for_app
@@ -363,6 +364,21 @@ def check_partners(browser, base, width, height):
     page.locator(".filerow").first.wait_for()
     assert page.locator(".filerow .proj-t b").all_inner_texts() == ["★ Zoom", "Alpha"]
     follow(".filerow:first-child a.starred")
+    page.route("**/api/game/upload?*", lambda route: route.fulfill(json={"ok": True}))
+    for method in ("picker", "drop"):
+        with page.expect_request("**/api/game/upload?*") as upload, page.expect_response("**/api/state"):
+            if method == "picker":
+                with page.expect_file_chooser() as chooser:
+                    page.locator("#drop").click()
+                chooser.value.set_files({"name": "zoom.iso", "mimeType": "application/octet-stream", "buffer": b"test"})
+            else:
+                page.locator("#drop").evaluate("""el => {
+                    const dataTransfer = new DataTransfer();
+                    dataTransfer.items.add(new File(['test'], 'zoom.iso'));
+                    el.dispatchEvent(new DragEvent('drop', {dataTransfer}));
+                }""")
+        assert parse_qs(urlsplit(upload.value.url).query)["project"] == ["yes"], method
+        page.locator('.filerow:first-child [data-act="choosefile"]').wait_for()
 
     picking = True
     page.evaluate("""() => {

@@ -24,12 +24,13 @@ import (
 var updateSequence = "0"
 
 type updateJob struct {
-	Executable string   `json:"executable"`
-	Candidate  string   `json:"candidate"`
-	Envelope   []byte   `json:"envelope"`
-	ParentPID  int      `json:"parentPID"`
-	Args       []string `json:"args"`
-	Nonce      string   `json:"nonce"`
+	Executable    string   `json:"executable"`
+	Candidate     string   `json:"candidate"`
+	Envelope      []byte   `json:"envelope"`
+	ParentPID     int      `json:"parentPID"`
+	Args          []string `json:"args"`
+	Nonce         string   `json:"nonce"`
+	DashboardOpen *bool    `json:"dashboardOpen,omitempty"`
 }
 
 func currentUpdateSequence() uint64 { n, _ := strconv.ParseUint(updateSequence, 10, 64); return n }
@@ -126,7 +127,10 @@ func prepareDesktopUpdate(ctx context.Context, paused bool) error {
 	if _, err := rand.Read(nonce[:]); err != nil {
 		return err
 	}
-	job := updateJob{exe, candidate, envelope, os.Getpid(), os.Args[1:], hex.EncodeToString(nonce[:])}
+	job := updateJob{
+		Executable: exe, Candidate: candidate, Envelope: envelope, ParentPID: os.Getpid(),
+		Args: os.Args[1:], Nonce: hex.EncodeToString(nonce[:]), DashboardOpen: updateDashboardOpen(),
+	}
 	b, err := json.Marshal(job)
 	if err != nil {
 		return err
@@ -265,8 +269,7 @@ func runUpdateHelper(jobPath string) error {
 	if err != nil {
 		// Use the digest captured by THIS helper, never an unsigned journal hash.
 		if archiveRestoredUpdate(job, originalHash) == nil {
-			cmd := exec.Command(job.Executable, job.Args...)
-			cmd.Env = cleanUpdateEnvironment(os.Environ())
+			cmd := job.restartCommand()
 			if cmd.Start() == nil {
 				_ = cmd.Process.Release()
 			}
@@ -319,14 +322,25 @@ func archiveRestoredUpdate(job updateJob, originalHash string) error {
 	return nil
 }
 
+// Carry the owned window's state through both restart and rollback. The original
+// command line may describe a background launch before the user opened it.
+func (job updateJob) restartCommand() *exec.Cmd {
+	cmd := exec.Command(job.Executable, job.Args...)
+	cmd.Env = cleanUpdateEnvironment(os.Environ())
+	if job.DashboardOpen != nil {
+		cmd.Env = append(cmd.Env, "DECOMPQUEST_UPDATE_DASHBOARD="+strconv.FormatBool(*job.DashboardOpen))
+	}
+	return cmd
+}
+
 func startUpdatedApp(job updateJob, m updateManifest, readyPath string, timeout time.Duration) error {
 	// Reject stale handshakes before launching: this receipt belongs to one
 	// attempt only and a replay must not make a failed startup look healthy.
 	if _, err := os.Lstat(readyPath); !os.IsNotExist(err) {
 		return errors.New("A startup receipt already exists; refusing to reuse it.")
 	}
-	cmd := exec.Command(job.Executable, job.Args...)
-	cmd.Env = append(cleanUpdateEnvironment(os.Environ()), "DECOMPQUEST_UPDATE_READY="+readyPath, "DECOMPQUEST_UPDATE_NONCE="+job.Nonce, "DECOMPQUEST_UPDATE_VERSION="+m.Version)
+	cmd := job.restartCommand()
+	cmd.Env = append(cmd.Env, "DECOMPQUEST_UPDATE_READY="+readyPath, "DECOMPQUEST_UPDATE_NONCE="+job.Nonce, "DECOMPQUEST_UPDATE_VERSION="+m.Version)
 	if err := cmd.Start(); err != nil {
 		return err
 	}

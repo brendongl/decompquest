@@ -91,6 +91,61 @@ func TestTeamFileAllowsAndIsNotReadTooOften(t *testing.T) {
 	}
 }
 
+func TestHandInKeepsRegistryPauseInEitherRefreshOrder(t *testing.T) {
+	for _, first := range []string{"registry", "team"} {
+		t.Run(first+" first", func(t *testing.T) {
+			f, _, asked := agreedByFile(t)
+			pc := f.verified("a", "src/a.c", "int a;\n")
+			if first == "team" {
+				if err := refreshTeamFile(f.p); err != nil {
+					t.Fatal(err)
+				}
+			}
+			f.rules = strings.Replace(f.rules, `"batch":1`, `"batch":1,"paused":true,"pauseReason":"release"`, 1)
+			polSeen, polTried = time.Time{}, time.Time{}
+			wantWait(t, f.tick(), "paused", "release")
+			if *asked != 1 || partnerURL(f.p) != "" || pc.Status != "ready" || len(f.writes) != 0 {
+				t.Fatal("team file overrode the registry pause")
+			}
+		})
+	}
+}
+
+func TestWatcherRechecksBlockedTeamBeforeHandIn(t *testing.T) {
+	for name, body := range map[string]string{
+		"paused":    teamText + `,"paused":true}`,
+		"deleted":   "",
+		"withdrawn": strings.Replace(teamText, `"acceptsAI":true`, `"acceptsAI":false`, 1) + `}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, file, asked := agreedByFile(t)
+			link := partnerURL(f.p)
+			*file = body
+			pc := f.verified("a", "src/a.c", "int a;\n")
+			if f.tick() == nil || partnerURL(f.p) != "" || len(f.writes) != 0 {
+				t.Fatal("team's answer did not block hand-in")
+			}
+			refreshProjectStatus(time.Now())
+			if *asked != 1 {
+				t.Fatal("watcher reread a fresh answer")
+			}
+			last := teamSeen[link]
+			last.at = time.Now().Add(-2 * policyEvery)
+			teamSeen[link] = last
+			*file = "down"
+			refreshProjectStatus(time.Now())
+			if partnerURL(f.p) != "" || f.tick() == nil || len(f.writes) != 0 {
+				t.Fatal("failed check cleared the team's answer")
+			}
+			*file = teamText + `,"batch":1}`
+			refreshProjectStatus(time.Now())
+			if *asked != 3 || partnerURL(f.p) != link || f.tick() != nil || pc.Status != "sent" {
+				t.Fatal("watcher did not restore promotion and hand-in after the team resumed")
+			}
+		})
+	}
+}
+
 func TestAgreementElsewhereNeedsNoFile(t *testing.T) {
 	f := setupHandIn(t)
 	if err := refreshTeamFile(f.p); err != nil || !policyFor(f.p).agreed() {
@@ -202,6 +257,11 @@ func TestPartnerFollowsNewerRegistryAndTeamFile(t *testing.T) {
 		polSeen, polTried = time.Time{}, time.Time{}
 		refreshProjectStatus(time.Now())
 	}
+	expireTeam := func() {
+		last := teamSeen[link]
+		last.at = time.Now().Add(-2 * policyEvery)
+		teamSeen[link] = last
+	}
 	refresh()
 	check(true)
 	if err := refreshTeamFile(p); err != nil {
@@ -214,15 +274,16 @@ func TestPartnerFollowsNewerRegistryAndTeamFile(t *testing.T) {
 	if !policyFor(p).Paused || !offLimits(p, "src/sdk/os.c") {
 		t.Fatal("work must respect both the newer pause and the team's file restrictions")
 	}
+	expireTeam()
+	refresh() // registry first, then the unchanged team file
+	check(false)
 	rules = fmt.Sprintf(byFile, 3, 1, "")
 	refresh()
 	check(true)
 	readOriginal := func(body string) {
 		t.Helper()
 		file = body
-		last := teamSeen[link]
-		last.at = time.Now().Add(-2 * policyEvery)
-		teamSeen[link] = last
+		expireTeam()
 		if err := refreshTeamFile(p); err != nil {
 			t.Fatal(err)
 		}
@@ -235,7 +296,9 @@ func TestPartnerFollowsNewerRegistryAndTeamFile(t *testing.T) {
 		if e := policyFor(p); e.agreed() && !e.Paused {
 			t.Fatal("registry download overrode the team's answer")
 		}
-		readOriginal(teamText + `}`)
+		file = teamText + `}`
+		expireTeam()
+		refreshProjectStatus(time.Now())
 		check(true)
 	}
 }

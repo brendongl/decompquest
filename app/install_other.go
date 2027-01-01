@@ -8,6 +8,7 @@ func desktopUninstall(bool)             {}
 func listenForReopen(int, string)       {}
 func reopenDashboard(_ int, url string) { openAppWindow(url) }
 func focusAppWindow(bool) bool          { return false }
+func updateDashboardOpen() *bool        { return nil }
 func closeAppWindow()                   {}
 func fileBusy(error) bool               { return false }
 func smartAppControlOn() bool           { return false }

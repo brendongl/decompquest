@@ -350,9 +350,11 @@ function wLater() {
   ${bar('<button class="btn ghost" data-act="back">Back</button>', '<span></span>')}`;
 }
 
+const fileProjects = () => S.projects.filter(p => p.selected).sort(partnerFirst);
+
 function wFiles() {
   const runs = c => S.projects.some(p => isAvailable(p) && p.console === c);
-  const sel = S.projects.filter(p => p.selected).sort(partnerFirst);
+  const sel = fileProjects();
   const allOK = sel.length && sel.every(p => p.gameOk);
   const row = p => {
     const g = W.games[p.id] || {};
@@ -945,7 +947,7 @@ function uploadGame(id, file) {
 }
 
 let pendingFileFor = null;
-function pendingGame() { const p = S.projects.find(p => p.selected && !p.gameOk); return p && p.id; }
+function pendingGame() { const p = fileProjects().find(p => !p.gameOk); return p && p.id; }
 
 function bind() {
   DQ.slot('bind');

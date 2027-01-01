@@ -548,7 +548,13 @@ func prWatcher() {
 }
 
 func refreshProjectStatus(lastPRCheck time.Time) time.Time {
-	_ = refreshPolicy() // Public team listings also change in builds that cannot send work.
+	if refreshPolicy() == nil {
+		// A cached withdrawal blocks hand-in before it can reread the file.
+		// Recheck only files already consulted, keeping the last answer on error.
+		for _, p := range allProjects() {
+			_ = readTeamFile(registryPolicyFor(p), true)
+		}
+	}
 	if time.Since(lastPRCheck) < 30*time.Minute {
 		return lastPRCheck
 	}

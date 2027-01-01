@@ -352,6 +352,11 @@ func findAppWindow(ownedOnly bool) uintptr {
 	return search.found
 }
 
+func updateDashboardOpen() *bool {
+	open := findAppWindow(true) != 0
+	return &open
+}
+
 // On Quit or update, block reopens and let Chromium release the profile before
 // another server launches it. Never close a window owned by another instance.
 func closeAppWindow() {

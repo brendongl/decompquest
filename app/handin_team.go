@@ -24,6 +24,7 @@ type teamAnswer struct {
 
 var (
 	teamMu      sync.Mutex
+	teamFetch   sync.Mutex                // serialize watcher and hand-in reads without blocking policyFor
 	teamSeen    = map[string]teamAnswer{} // by consentUrl
 	teamRawBase = "https://raw.githubusercontent.com"
 )
@@ -41,15 +42,14 @@ func teamFileBranch(e launchEntry) string {
 	return branch
 }
 
-// Downloading the registry again cannot undo restrictions in the original file.
-func withTeamFile(e launchEntry, registryAt time.Time) launchEntry {
+// A pause in either source holds until that source clears it.
+func withTeamFile(e launchEntry) launchEntry {
 	if !e.agreed() || teamFileBranch(e) == "" {
 		return e
 	}
 	teamMu.Lock()
 	seen, ok := teamSeen[e.ConsentURL]
 	teamMu.Unlock()
-	older := seen.at.Before(registryAt)
 	if !ok {
 		return e
 	}
@@ -59,7 +59,7 @@ func withTeamFile(e launchEntry, registryAt time.Time) launchEntry {
 	}
 	target := e.TargetBranch
 	e.MaxOpen, e.Batch, e.Rules = *f.MaxOpen, *f.Batch, f.Rules
-	if !older || !e.Paused {
+	if !e.Paused {
 		e.Paused, e.PauseReason = f.Paused, f.PauseReason
 	}
 	e.ClaimIssue, e.ClaimTitle, e.PullTitle, e.BranchPrefix = f.Claim == "issue", f.ClaimTitle, f.PullTitle, f.BranchPrefix
@@ -72,15 +72,20 @@ func withTeamFile(e launchEntry, registryAt time.Time) launchEntry {
 
 // refreshTeamFile makes sure the team's own file was read within the last hour. Sending waits when it fails.
 func refreshTeamFile(p Project) error {
-	e, _ := registryPolicyFor(p)
+	return readTeamFile(registryPolicyFor(p), false)
+}
+
+func readTeamFile(e launchEntry, cachedOnly bool) error {
 	branch := teamFileBranch(e)
 	if !e.agreed() || branch == "" {
 		return nil // agreed in another way: the copy is all there is
 	}
+	teamFetch.Lock()
+	defer teamFetch.Unlock()
 	teamMu.Lock()
-	seen := teamSeen[e.ConsentURL]
+	seen, ok := teamSeen[e.ConsentURL]
 	teamMu.Unlock()
-	if time.Since(seen.at) < policyEvery {
+	if cachedOnly && !ok || time.Since(seen.at) < policyEvery {
 		return nil
 	}
 	parts := strings.Split(branch, "/")
@@ -109,7 +114,7 @@ func refreshTeamFile(p Project) error {
 		if f, err := teamfile.Parse(b, e.Repo); err == nil {
 			next.file = &f
 		} else {
-			logf("%s: %s cannot be used: %v", p.ID, teamfile.Name, err)
+			logf("%s: %s cannot be used: %v", e.ID, teamfile.Name, err)
 		}
 	default:
 		return errors.New("GitHub answered " + resp.Status)

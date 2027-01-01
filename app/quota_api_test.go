@@ -96,6 +96,95 @@ func staleCodex(t *testing.T, reader func(context.Context) (accountQuota, error)
 	t.Cleanup(func() { readCodexUsage, quotaLastAuto, quotaLastAttempt = old, auto, manual })
 }
 
+func TestClaudeCancelledWorkerKeepsReserveAndCosts(t *testing.T) {
+	isolateShift(t)
+	cfg.Provider, cfg.ShiftActive = "claude", true
+	c := getConfig()
+	reset := time.Now().Add(24 * time.Hour)
+	first, peer := &Piece{}, &Piece{}
+	started, done := make(chan struct{}), make(chan bool, 1)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() {
+		_, stopped := runAISession(ctx, c, peer, func(ai context.Context) RunResult {
+			earlier := RunResult{WeeklyPct: 70, ResetAt: reset, CostUSD: 1}
+			close(started)
+			<-ai.Done()
+			return earlier
+		})
+		done <- stopped
+	}()
+	select {
+	case <-started:
+	case <-done:
+		t.Fatal("peer did not start")
+	}
+	runAISession(ctx, c, first, func(context.Context) RunResult {
+		return RunResult{WeeklyPct: 75, ResetAt: reset, CostUSD: 2}
+	})
+	select {
+	case stopped := <-done:
+		if !stopped {
+			t.Fatal("peer was not interrupted")
+		}
+	case <-time.After(time.Second):
+		cancel()
+		<-done
+		t.Fatal("reserve did not cancel the peer")
+	}
+	if st.WeeklyPct != 75 || !st.ResetAt.Equal(reset) || !strings.Contains(canWork(), "Keeping your last 25%") {
+		t.Fatal("cancelled Claude session reopened work")
+	}
+	if st.SpendWeek != 3 || first.CostUSD != 2 || peer.CostUSD != 1 {
+		t.Fatal("missing session costs")
+	}
+	st.ResetAt = time.Now().Add(-time.Minute)
+	noteUsage(c, first, RunResult{WeeklyPct: 5, ResetAt: reset.Add(7 * 24 * time.Hour)})
+	if st.WeeklyPct != 5 || canWork() != "" {
+		t.Fatal("Claude usage did not reset for the new week")
+	}
+}
+
+func TestPendingAccountCheckCannotUndoWorkerStop(t *testing.T) {
+	for _, limit := range []bool{false, true} {
+		t.Run(fmt.Sprintf("limit=%t", limit), func(t *testing.T) {
+			reset := time.Now().Add(time.Hour)
+			var worker func()
+			staleCodex(t, func(context.Context) (accountQuota, error) {
+				if worker != nil {
+					worker()
+					worker = nil
+				}
+				return accountQuota{ObservedAt: time.Now(), WeeklyPercent: 40, Windows: []quotaWindow{
+					{Bucket: "codex", WindowDurationMins: 300, UsedPercent: 10},
+					{Bucket: "codex", WindowDurationMins: 10080, UsedPercent: 40},
+				}}, nil
+			})
+			startShift(1)
+			worker = func() {
+				res := RunResult{WeeklyPct: 75, ResetAt: reset}
+				if limit {
+					res.WeeklyPct, res.LimitHit = -1, true
+				}
+				noteUsage(getConfig(), &Piece{}, res)
+			}
+			freshenUsage()
+			if limit {
+				if !st.LimitUntil.Equal(reset) || !strings.Contains(canWork(), "Out of AI usage") {
+					t.Fatal("pending account check cleared a worker limit")
+				}
+			} else if st.WeeklyPct != 75 || !st.ResetAt.Equal(reset) || !strings.Contains(canWork(), "Keeping your last 25%") {
+				t.Fatal("pending account check lowered the worker's reserve reading")
+			}
+			st.UsageAt, quotaLastAuto = time.Time{}, time.Time{}
+			freshenUsage()
+			if st.WeeklyPct != 40 || canWork() != "" {
+				t.Fatal("a later account check could not confirm recovery")
+			}
+		})
+	}
+}
+
 func TestRefreshStopsActiveWorkAtReserve(t *testing.T) {
 	observed := time.Now()
 	reset := observed.Add(24 * time.Hour).Unix()

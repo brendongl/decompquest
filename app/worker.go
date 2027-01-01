@@ -205,7 +205,10 @@ func scheduler() {
 
 // canWork decides whether the AI may run right now. Returns "" when OK, else a plain reason.
 func canWork() string {
-	c := getConfig()
+	return canWorkWithConfig(getConfig())
+}
+
+func canWorkWithConfig(c Config) string {
 	if !c.SetupDone {
 		return "Finish setup first"
 	}

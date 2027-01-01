@@ -46,6 +46,10 @@ func main() {
 	portable := flag.Bool("portable", false, "run from this folder without installing (Windows)")
 	disableHandInFlag := flag.Bool("disable-hand-in", false, "verify work but never submit it (safe testing)")
 	flag.Parse()
+	if open, err := strconv.ParseBool(os.Getenv("DECOMPQUEST_UPDATE_DASHBOARD")); err == nil {
+		*background = !open
+		os.Unsetenv("DECOMPQUEST_UPDATE_DASHBOARD")
+	}
 	disableHandIn = handInBuild != "true" || *disableHandInFlag || os.Getenv("SPARECYCLES_DISABLE_HANDIN") == "1"
 	if v := os.Getenv("SPARECYCLES_DATA"); v != "" && *data == "" {
 		*data = v

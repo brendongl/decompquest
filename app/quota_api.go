@@ -12,6 +12,7 @@ var quotaMu sync.Mutex
 var quotaRefreshing chan struct{} // closed after the reading has been applied
 var quotaLastAttempt time.Time
 var quotaLastAuto time.Time
+var codexWorkerRevision uint64         // guarded by stMu
 var readCodexUsage = refreshCodexQuota // tests replace it
 
 // checkCodexUsage reads the account's usage and keeps it. The caller has already set quotaRefreshing.
@@ -26,6 +27,9 @@ func checkCodexUsage(ctx context.Context) (accountQuota, int, error) {
 		return accountQuota{}, 409, errors.New("Wait for the app update to finish before checking usage.")
 	}
 	defer endUpdateActivity()
+	stMu.Lock()
+	before := codexWorkerRevision
+	stMu.Unlock()
 	q, err := readCodexUsage(ctx)
 	if err != nil {
 		return q, 400, err
@@ -58,7 +62,10 @@ func checkCodexUsage(ctx context.Context) (accountQuota, int, error) {
 	}
 	if q.WeeklyPercent >= 0 || !exhaustedUntil.IsZero() {
 		withState(func() {
-			if q.WeeklyPercent >= 0 {
+			// A worker may have reached a limit while the account request was
+			// in flight. Only a subsequent check can relax that decision.
+			unchanged := before == codexWorkerRevision
+			if q.WeeklyPercent >= 0 && (unchanged || st.UsageProvider != "codex" || q.WeeklyPercent > st.WeeklyPct) {
 				st.WeeklyPct, st.UsageProvider, st.UsageAt = q.WeeklyPercent, "codex", q.ObservedAt
 				st.ResetAt = reset
 			}
@@ -66,7 +73,7 @@ func checkCodexUsage(ctx context.Context) (accountQuota, int, error) {
 				if st.LimitProvider != "codex" || exhaustedUntil.After(st.LimitUntil) {
 					st.LimitProvider, st.LimitUntil = "codex", exhaustedUntil
 				}
-			} else if st.LimitProvider == "codex" && shortKnown && q.WeeklyPercent >= 0 && q.WeeklyPercent < 100 {
+			} else if unchanged && st.LimitProvider == "codex" && shortKnown && q.WeeklyPercent >= 0 && q.WeeklyPercent < 100 {
 				// A redeemed reset can end a wait early only when both windows have room.
 				st.LimitUntil = time.Time{}
 			}
