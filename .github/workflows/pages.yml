@@ -42,6 +42,12 @@ jobs:
           --fallback-url https://decompquest.com/record.json
       - name: Build
         run: python3 tools/build_site.py --record "$RUNNER_TEMP/record.json" --out "$RUNNER_TEMP/site"
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Build the browser demo
+        run: python3 tools/build_try.py --out "$RUNNER_TEMP/site/try"
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5
         with:
           path: ${{ runner.temp }}/site

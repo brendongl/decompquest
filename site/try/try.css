@@ -1,0 +1,8 @@
+.try-wait{min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center}
+.try-wait h1{margin:0;font-size:clamp(28px,5vw,44px)}
+.try-wait p{margin:0;color:var(--mute)}
+.try-wait a{color:var(--acc2)}
+.demo-top a.btn{text-decoration:none}
+/* On a phone the question moves below the demo, where there is room. */
+.try-ask{display:none;justify-content:center;margin:14px 0 6px}
+@media (max-width:760px){.demo-top .try-top{display:none}.try-ask{display:flex}}

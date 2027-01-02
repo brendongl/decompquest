@@ -12,11 +12,26 @@
 > project whose team has agreed, and no team has yet. Windows test downloads are experimental, not supported releases. The hosted phone
 > link and macOS releases are not part of this preview.
 
+![A fighter punches a creature made of squares, and the squares turn green](docs/fight.gif)
+
+*Real app footage, staged and sped up. Each creature is one piece of a game's code.*
+
 **Put your leftover AI time to work.**
 DecompQuest turns it into verified game decompilation ("decomp") work for open-source projects
 that are rebuilding classic games, so they can be preserved and run anywhere, forever.
 
-![Dashboard](mockups/dash2.png)
+## Try it in a minute, without a game or an AI account
+
+**[Try the demo in your browser](https://decompquest.com/try/)**. It rebuilds a small game made for DecompQuest and plays it as
+the pieces come back. The AI's answers in the demo are recorded; the compiler and the byte check are real. The same demo
+is in the app, under **Try the demo**.
+
+**I'm looking for first testers.** Tell me where you got stuck, even if you gave up after two minutes: on
+[Discord](https://discord.gg/2g5baCEQGQ) or in an [issue](../../issues/new/choose).
+
+![The dashboard during a real shift](docs/dashboard.png)
+
+*A real shift on 29 December 2026, with the app's own characters.*
 
 ## How it works
 

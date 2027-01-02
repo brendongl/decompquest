@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Watch a small game get its code back, piece by piece. Runs in your browser: no download, no game and no AI account.">
+  <meta name="theme-color" content="#101225">
+  <meta property="og:title" content="DecompQuest — try the one-minute demo">
+  <meta property="og:description" content="Watch a small game get its code back, piece by piece. Runs in your browser.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://decompquest.com/try/">
+  <meta property="og:image" content="https://decompquest.com/assets/social-card.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <title>DecompQuest — try the demo in your browser</title>
+  <link rel="canonical" href="https://decompquest.com/try/">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="app.css">
+  <link rel="stylesheet" href="demo.css">
+  <link rel="stylesheet" href="try.css">
+</head>
+<body>
+  <main id="app" class="try-wait">
+    <img src="icon.svg" width="64" height="64" alt="">
+    <h1>The one-minute demo</h1>
+    <p id="try-status" role="status">Loading about 1 MB…</p>
+    <noscript><p>The demo needs JavaScript. You can also <a href="https://github.com/brendongl/decompquest#downloads">download the app</a>.</p></noscript>
+    <p><a href="../">Back to the website</a></p>
+  </main>
+  <script src="dq.js"></script>
+  <script src="demo.js"></script>
+  <script src="wasm_exec.js"></script>
+  <script src="try.js"></script>
+</body>
+</html>
