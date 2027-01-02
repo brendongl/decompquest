@@ -22,9 +22,9 @@ that are rebuilding classic games, so they can be preserved and run anywhere, fo
 
 ## Try it in a minute, without a game or an AI account
 
-[Download it](../../releases) or start it with [Docker](#docker--nas), open the page and press **Try the demo**. It rebuilds
-a small game made for DecompQuest and plays it as the pieces come back. The AI's answers in the demo are recorded;
-the compiler and the byte check are real.
+**[Try the demo in your browser](https://decompquest.com/try/)**. It rebuilds a small game made for DecompQuest and plays it as
+the pieces come back. The AI's answers in the demo are recorded; the compiler and the byte check are real. The same demo
+is in the app, under **Try the demo**.
 
 **I'm looking for first testers.** Tell me where you got stuck, even if you gave up after two minutes: on
 [Discord](https://discord.gg/2g5baCEQGQ) or in an [issue](../../issues/new/choose).

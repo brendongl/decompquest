@@ -21,6 +21,8 @@ import statistics
 from pathlib import Path
 from typing import Any
 
+import build_try
+
 ROOT = Path(__file__).resolve().parents[1]
 SITE = ROOT / "site"
 CONFIG = SITE / "site.json"
@@ -288,6 +290,7 @@ def build(record: dict[str, Any], out: Path, mode: str, *, draft: bool = False) 
     out.mkdir(parents=True, exist_ok=True)
     shutil.copytree(SITE / "assets", out / "assets")
     shutil.copy(SITE / "style.css", out / "style.css")
+    build_try.static(out / "try")  # tools/build_try.py adds its compiler, which needs Go
     (out / ".nojekyll").write_text("", encoding="utf-8")
     (out / "record.json").write_text(json.dumps(record, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     shell = (SITE / "shell.html").read_text(encoding="utf-8")

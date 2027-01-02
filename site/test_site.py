@@ -231,7 +231,7 @@ def check_preview(out: Path) -> None:
                    "does not open pull requests yet", "No invented dates", "Your game file stays on your computer"):
         assert phrase in raw, f"missing required plain-English claim: {phrase}"
     # Nothing that is not released yet may be advertised.
-    for phrase in ("Download for Windows", "Try the demo", "one minute", "Demo recording"):
+    for phrase in ("Download for Windows", "one minute", "Demo recording"):
         for name, page in pages.items():
             assert phrase not in page.text, f"{name} advertises the unreleased launch: {phrase}"
 
