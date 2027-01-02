@@ -171,3 +171,10 @@
 - **Fix:** The app carries the exact versions this project needs and installs them once into its own Python, ready-made packages only. They are not read from the project, so a project cannot make the app install something (#70 tried that and needed far more code to stay safe).
 - **Verified:** See the pull request.
 - **Watch for:** When the project moves to other versions, its scripts stop with the same message. Update `projectPackages` in `app/adapters.go` before approving those scripts.
+
+## 2027-01-01: The AI was told how close it was, but not what was still wrong
+- **Symptom:** Reported by a reader of the code: on GameCube and Wii games the check only answered with a percentage or the compiler's errors, so the AI had to guess which instructions differ.
+- **Cause:** The check returned the number from the project's report. The PS2 path already listed the differing instructions, this one never did.
+- **Fix:** After each build the app disassembles the game's object file and the new one with the same tool, lines them up and adds the instructions that differ to the answer (at most 160 lines). A check before the first edit works too. Names and labels the tools make up are not counted as differences. Accepting a function still depends only on the rebuild and the byte check.
+- **Verified:** On 11,547 compiled functions of one real project: all 645 partly matched ones get an answer, and of 10,902 finished ones 1 is wrongly called different (an assembly label with two names).
+- **Watch for:** It is only a hint. Where the object files or the disassembler are missing, the answer is the percentage alone, as before.

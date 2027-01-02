@@ -49,7 +49,7 @@ func confinedTools() []toolSpec {
 			object(map[string]any{"path": text("File, relative to the project."), "old_text": text("Exact text to replace."), "new_text": text("Replacement."), "replace_all": map[string]any{"type": "boolean"}}, "path", "old_text", "new_text"), safe},
 		{"write_file", "Create a source file, or replace all of its text.",
 			object(map[string]any{"path": text("File, relative to the project."), "content": text("The whole new text.")}, "path", "content"), safe},
-		{"check", "Compile the current files and compare the function with the original. Prints MATCH nn% or the compiler's errors. Can take minutes.",
+		{"check", "Compile the current files and compare the function with the original. Prints MATCH nn% and the instructions that still differ, or the compiler's errors. Can take minutes.",
 			object(map[string]any{}), safe},
 	}
 }
