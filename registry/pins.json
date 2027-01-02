@@ -54,7 +54,7 @@
     {
       "repo": "doldecomp/sms",
       "repoId": 367915061,
-      "commit": "7dc7899cdd77c3f31176f086cdb9ca52f01ff7f6",
+      "commit": "352a9c3573dab68b8aec6e697901e8ae6b11a3a8",
       "scripts": "04dd2dcd911f0b2e4589407129ae59f93aa79a5c8ef33b486983a117b68a6999",
       "how": "starting point, not read by a person"
     },
@@ -148,7 +148,7 @@
       "scripts": "8a03ef72c5f3679aa6c3f97e485f8a07ca7cce63b88e6a307074906253169eba",
       "how": "starting point, not read by a person",
       "held": "The build scripts changed.",
-      "waiting": "8b15619dd2ee1b15515eed3ce1c9d99ccc494db74508735fa0036e5f0a8bb2c2",
+      "waiting": "8c2aeb6afefbe83d43ffa425b7207db733887493ac5fc3c50e3f898626a822c4",
       "look": [
         "tools/project.py differs from the public template.",
         "configure.py, line 20: it loads extra Python code.",
@@ -170,7 +170,17 @@
       "repoId": 1380401894,
       "commit": "3730ac9a8250d15cf1f601555fa9fd5256848544",
       "scripts": "1fd207ed1f29c2730ff9eebdd8fee4373a62aa2756042b5ac2dbef29fe03b504",
-      "how": "starting point, not read by a person"
+      "how": "starting point, not read by a person",
+      "held": "The build scripts changed.",
+      "waiting": "0251e1c8560212175b9496ce5b0ac2b3dc4235fddf87a6d97c65ec2fe91e7d37",
+      "look": [
+        "tools/project.py differs from the public template.",
+        "configure.py, line 20: it loads extra Python code.",
+        "configure.py, line 32: a setting calls a function.",
+        "configure.py, line 33: the list of game versions is not a plain list.",
+        "configure.py, line 34: a setting calls a function.",
+        "and more"
+      ]
     },
     {
       "repo": "naari3/mkgp2-decomp",
