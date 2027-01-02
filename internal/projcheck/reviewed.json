@@ -1,4 +1,13 @@
 {
   "schema": 1,
-  "projects": []
+  "projects": [
+    {
+      "repo": "InusualZ/mhtri-decomp",
+      "commit": "758b575a768b0981e655aa9f162a5f460b85d325",
+      "scripts": "8be945450dd9f668a26155bc00bcb11b19e03b269310130b3587d10131b5071e",
+      "by": "brendongl",
+      "at": "2027-01-02",
+      "note": "Approved by merging the review request."
+    }
+  ]
 }
