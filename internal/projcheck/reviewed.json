@@ -1,4 +1,13 @@
 {
   "schema": 1,
-  "projects": []
+  "projects": [
+    {
+      "repo": "TheSoraHD/TheLastStoryDecomp",
+      "commit": "d5f74f92752540395f63481e6b08ef76e303a099",
+      "scripts": "d7e0f6b97aca8ad32659929676d753e230bbac5847ba47b4e3f93dac6d0595d2",
+      "by": "brendongl",
+      "at": "2026-12-29",
+      "note": "Approved by merging the review request."
+    }
+  ]
 }
