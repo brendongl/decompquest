@@ -172,7 +172,7 @@
       "scripts": "1fd207ed1f29c2730ff9eebdd8fee4373a62aa2756042b5ac2dbef29fe03b504",
       "how": "starting point, not read by a person",
       "held": "The build scripts changed.",
-      "waiting": "107d66caf32d1f3ab71ffadeeb140ee38a7cf858535bee3a64bf05477b3bafd4",
+      "waiting": "4aa42439a659efa22921fe54121b9d0d719461ad1ed589b868d1cc16184f65b2",
       "look": [
         "tools/project.py differs from the public template.",
         "configure.py, line 20: it loads extra Python code.",
